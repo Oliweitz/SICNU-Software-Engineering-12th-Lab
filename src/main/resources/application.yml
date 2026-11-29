@@ -86,10 +86,15 @@ auth:
     # mock = 内置模拟统一身份认证；real = 对接学校 CAS Server
     mode: ${CAS_MODE:mock}
     server-url: ${CAS_SERVER_URL:}
+    # CAS 登录/校验路径（相对 server-url；金智 authserver 可用 /login、/serviceValidate 或 /p3/serviceValidate）
+    login-path: ${CAS_LOGIN_PATH:/login}
+    validate-path: ${CAS_VALIDATE_PATH:/serviceValidate}
     # CAS 回调地址（必须与学校 CAS 登记的一致）
     service-url: ${CAS_SERVICE_URL:http://localhost:8080/api/v1/auth/cas/callback}
     # 登录成功后前端路由
     frontend-callback-url: ${FRONTEND_URL:http://localhost:5173/sso-callback}
+    # 模拟 IdP 登录态 Cookie 有效期（分钟，仅 mock 模式）：已登录时再次 SSO 可免密
+    mock-session-minutes: 30
   seed:
     # 是否在启动时创建演示账号（仅开发环境开启）
     enabled: false

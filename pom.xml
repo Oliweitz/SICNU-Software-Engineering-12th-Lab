@@ -54,6 +54,12 @@
       <artifactId>spring-boot-starter-security</artifactId>
     </dependency>
 
+    <!-- AOP：系统日志切面（自动记录操作 / 登录 / 异常日志） -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-aop</artifactId>
+    </dependency>
+
     <!-- WebSocket：虚拟课堂文字事件流（迭代 4，依赖先行引入） -->
     <dependency>
       <groupId>org.springframework.boot</groupId>

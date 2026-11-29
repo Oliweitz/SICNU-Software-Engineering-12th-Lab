@@ -70,6 +70,9 @@ public final class PermissionCodes {
     /** 维护角色与权限 */
     public static final String PERMISSION_MANAGE = "permission:manage";
 
+    /** 查看系统日志 */
+    public static final String LOG_READ = "log:read";
+
     /** 全部权限码（与 init.sql 种子行数一致） */
     public static final Set<String> ALL =
             Set.copyOf(
@@ -93,7 +96,8 @@ public final class PermissionCodes {
                                     STATS_CLASS,
                                     STATS_GLOBAL,
                                     CERT_READ,
-                                    PERMISSION_MANAGE)));
+                                    PERMISSION_MANAGE,
+                                    LOG_READ)));
 
     private PermissionCodes() {}
 }

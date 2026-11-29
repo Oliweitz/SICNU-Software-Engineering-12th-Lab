@@ -93,6 +93,12 @@ public class AuthProperties {
         /** 真实 CAS Server 根地址 */
         private String serverUrl = "";
 
+        /** CAS 登录路径（相对 serverUrl，常用 /login） */
+        private String loginPath = "/login";
+
+        /** CAS 校验路径（相对 serverUrl，常用 /serviceValidate 或 /p3/serviceValidate） */
+        private String validatePath = "/serviceValidate";
+
         /** 回调地址 */
         private String serviceUrl = "http://localhost:8080/api/v1/auth/cas/callback";
 
@@ -104,6 +110,9 @@ public class AuthProperties {
 
         /** state 有效期（分钟） */
         private int stateExpireMinutes = 5;
+
+        /** 模拟 IdP 登录态 Cookie 有效期（分钟，仅 mock 模式） */
+        private int mockSessionMinutes = 30;
     }
 
     @Data

@@ -1,0 +1,92 @@
+package com.example.module.log.support;
+
+import com.example.common.util.MaskUtil;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.Iterator;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * 日志参数脱敏工具
+ *
+ * <p>日志会记录请求参数，但密码、验证码、票据、令牌等凭证类字段不得落库； 手机号、邮箱按《数据库设计规范》要求脱敏。字段名大小写不敏感，按包含关系匹配， 因此 {@code
+ * newPassword} / {@code smsCode} / {@code accessToken} 都能被覆盖。
+ */
+public final class LogSanitizer {
+
+    /** 凭证类字段统一替换值 */
+    private static final String SECRET_MASK = "******";
+
+    private LogSanitizer() {}
+
+    /** 递归脱敏整棵 JSON 树；不修改入参 */
+    public static JsonNode sanitize(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return node;
+        }
+        if (node.isObject()) {
+            ObjectNode result = JsonNodeFactory.instance.objectNode();
+            Iterator<Map.Entry<String, JsonNode>> fields = node.fields();
+            while (fields.hasNext()) {
+                Map.Entry<String, JsonNode> field = fields.next();
+                result.set(field.getKey(), sanitizeValue(field.getKey(), field.getValue()));
+            }
+            return result;
+        }
+        if (node.isArray()) {
+            ArrayNode result = JsonNodeFactory.instance.arrayNode();
+            node.forEach(item -> result.add(sanitize(item)));
+            return result;
+        }
+        return node;
+    }
+
+    /** 字符串截断，保证不超长（数据库列有长度上限） */
+    public static String truncate(String value, int maxLength) {
+        if (value == null || value.length() <= maxLength) {
+            return value;
+        }
+        int keep = Math.max(0, maxLength - 3);
+        return value.substring(0, keep) + "...";
+    }
+
+    private static JsonNode sanitizeValue(String key, JsonNode value) {
+        if (value == null || value.isNull()) {
+            return value;
+        }
+        if (value.isTextual()) {
+            return JsonNodeFactory.instance.textNode(maskText(key, value.asText()));
+        }
+        return sanitize(value);
+    }
+
+    private static String maskText(String key, String value) {
+        String normalized = key.toLowerCase(Locale.ROOT).replace("_", "");
+        if (normalized.contains("password")
+                || normalized.equals("code")
+                || normalized.endsWith("code")
+                || normalized.contains("ticket")
+                || normalized.contains("token")
+                || normalized.contains("secret")
+                || normalized.contains("apikey")
+                || normalized.contains("authorization")) {
+            return SECRET_MASK;
+        }
+        if (normalized.contains("phone") || normalized.contains("mobile")) {
+            return MaskUtil.maskPhone(value);
+        }
+        if (normalized.contains("email")) {
+            return MaskUtil.maskEmail(value);
+        }
+        if (normalized.equals("contact")) {
+            return MaskUtil.maskContact(value);
+        }
+        if (normalized.contains("idcard") || normalized.contains("idnumber")) {
+            return SECRET_MASK;
+        }
+        return value;
+    }
+}

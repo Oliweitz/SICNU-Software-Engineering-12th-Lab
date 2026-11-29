@@ -20,8 +20,10 @@ import com.example.module.user.enums.CodeScene;
 import com.example.module.user.mapper.UserMapper;
 import com.example.module.user.service.AuthService;
 import com.example.module.user.service.CaptchaService;
+import com.example.module.user.service.CasIdentity;
 import com.example.module.user.service.LoginAttemptService;
 import com.example.module.user.service.RbacService;
+import com.example.module.user.service.UserIdentityService;
 import com.example.module.user.service.VerificationCodeService;
 import com.example.security.JwtUtil;
 import com.example.security.LoginUser;
@@ -64,6 +66,8 @@ public class AuthServiceImpl implements AuthService {
     private final PasswordEncoder passwordEncoder;
 
     private final RbacService rbacService;
+
+    private final UserIdentityService userIdentityService;
 
     private final JwtUtil jwtUtil;
 
@@ -222,15 +226,30 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
-    public LoginResponse loginByCas(String username) {
-        String normalized = username == null ? "" : username.trim();
-        SysUser user = findByUsername(normalized);
-        if (user == null) {
-            log.warn("统一身份认证通过但本地未绑定账号: username={}", normalized);
-            throw new BizException(ResultCode.UNAUTHORIZED, "统一身份认证通过，但本地未绑定该学号/工号，请联系管理员");
+    public LoginResponse loginByCas(CasIdentity identity) {
+        if (identity == null || identity.externalId() == null) {
+            throw new BizException(ResultCode.UNAUTHORIZED, "统一身份认证返回的身份信息不完整");
         }
+        SysUser user =
+                userIdentityService
+                        .resolve(identity.provider(), identity.externalId())
+                        .orElseThrow(
+                                () -> {
+                                    log.warn(
+                                            "统一身份认证通过但本地未绑定账号: provider={}, externalId={}",
+                                            identity.provider(),
+                                            identity.externalId());
+                                    return new BizException(
+                                            ResultCode.UNAUTHORIZED,
+                                            "统一身份认证通过，但本地未绑定该学号/工号，请联系管理员");
+                                });
         loginAttemptService.reset(user.getUsername());
-        log.info("统一身份认证登录成功: userId={}, username={}", user.getId(), user.getUsername());
+        log.info(
+                "统一身份认证登录成功: provider={}, externalId={}, userId={}, username={}",
+                identity.provider(),
+                identity.externalId(),
+                user.getId(),
+                user.getUsername());
         return buildLoginResponse(user);
     }
 

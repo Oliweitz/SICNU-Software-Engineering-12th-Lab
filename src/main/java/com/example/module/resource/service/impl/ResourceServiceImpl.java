@@ -1,0 +1,258 @@
+package com.example.module.resource.service.impl;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.example.common.BizException;
+import com.example.common.PageResult;
+import com.example.common.ResultCode;
+import com.example.module.dict.dto.DictItemVO;
+import com.example.module.dict.service.DictService;
+import com.example.module.evaluate.RubricValidator;
+import com.example.module.resource.dto.QuestionBankQuery;
+import com.example.module.resource.dto.QuestionBankSaveRequest;
+import com.example.module.resource.dto.QuestionBankVO;
+import com.example.module.resource.dto.ResourceQuery;
+import com.example.module.resource.dto.ResourceSaveRequest;
+import com.example.module.resource.dto.ResourceVO;
+import com.example.module.resource.entity.QuestionBank;
+import com.example.module.resource.entity.Resource;
+import com.example.module.resource.mapper.QuestionBankMapper;
+import com.example.module.resource.mapper.ResourceMapper;
+import com.example.module.resource.service.ResourceService;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+
+/** 题库与教学资源实现 */
+@Service
+@RequiredArgsConstructor
+public class ResourceServiceImpl implements ResourceService {
+
+    private static final String RUBRIC = "RUBRIC";
+
+    private final ResourceMapper resourceMapper;
+
+    private final QuestionBankMapper questionBankMapper;
+
+    private final DictService dictService;
+
+    private final ObjectMapper objectMapper;
+
+    @Override
+    public PageResult<ResourceVO> pageResources(ResourceQuery query) {
+        LambdaQueryWrapper<Resource> wrapper = Wrappers.lambdaQuery();
+        if (StringUtils.hasText(query.getType())) {
+            wrapper.eq(Resource::getType, query.getType().trim());
+        }
+        if (StringUtils.hasText(query.getSubject())) {
+            wrapper.eq(Resource::getSubject, query.getSubject().trim());
+        }
+        if (StringUtils.hasText(query.getKeyword())) {
+            String keyword = query.getKeyword().trim();
+            wrapper.and(
+                    w ->
+                            w.like(Resource::getTitle, keyword)
+                                    .or()
+                                    .like(Resource::getContent, keyword));
+        }
+        wrapper.orderByDesc(Resource::getId);
+        Page<Resource> page =
+                resourceMapper.selectPage(
+                        new Page<>(query.getPageNum(), query.getPageSize()), wrapper);
+        return new PageResult<>(
+                page.getTotal(), page.getRecords().stream().map(this::toVO).toList());
+    }
+
+    @Override
+    public ResourceVO getResource(Long id) {
+        return toVO(findResource(id));
+    }
+
+    @Override
+    @Transactional
+    public Long createResource(ResourceSaveRequest request) {
+        validateResource(request);
+        Resource resource = new Resource();
+        applyResource(resource, request);
+        resourceMapper.insert(resource);
+        return resource.getId();
+    }
+
+    @Override
+    @Transactional
+    public void updateResource(Long id, ResourceSaveRequest request) {
+        Resource resource = findResource(id);
+        validateResource(request);
+        applyResource(resource, request);
+        resourceMapper.updateById(resource);
+    }
+
+    @Override
+    @Transactional
+    public void deleteResource(Long id) {
+        findResource(id);
+        resourceMapper.deleteById(id);
+    }
+
+    @Override
+    public PageResult<QuestionBankVO> pageQuestions(QuestionBankQuery query) {
+        LambdaQueryWrapper<QuestionBank> wrapper = Wrappers.lambdaQuery();
+        if (StringUtils.hasText(query.getSubject())) {
+            wrapper.eq(QuestionBank::getSubject, query.getSubject().trim());
+        }
+        if (StringUtils.hasText(query.getStage())) {
+            wrapper.eq(QuestionBank::getStage, query.getStage().trim());
+        }
+        if (StringUtils.hasText(query.getType())) {
+            wrapper.eq(QuestionBank::getType, query.getType().trim());
+        }
+        if (StringUtils.hasText(query.getKeyword())) {
+            String keyword = query.getKeyword().trim();
+            wrapper.and(
+                    w ->
+                            w.like(QuestionBank::getContent, keyword)
+                                    .or()
+                                    .like(QuestionBank::getAnswerHint, keyword));
+        }
+        wrapper.orderByDesc(QuestionBank::getId);
+        Page<QuestionBank> page =
+                questionBankMapper.selectPage(
+                        new Page<>(query.getPageNum(), query.getPageSize()), wrapper);
+        return new PageResult<>(
+                page.getTotal(), page.getRecords().stream().map(this::toVO).toList());
+    }
+
+    @Override
+    public QuestionBankVO getQuestion(Long id) {
+        return toVO(findQuestion(id));
+    }
+
+    @Override
+    @Transactional
+    public Long createQuestion(QuestionBankSaveRequest request) {
+        validateQuestion(request);
+        QuestionBank question = new QuestionBank();
+        applyQuestion(question, request);
+        questionBankMapper.insert(question);
+        return question.getId();
+    }
+
+    @Override
+    @Transactional
+    public void updateQuestion(Long id, QuestionBankSaveRequest request) {
+        QuestionBank question = findQuestion(id);
+        validateQuestion(request);
+        applyQuestion(question, request);
+        questionBankMapper.updateById(question);
+    }
+
+    @Override
+    @Transactional
+    public void deleteQuestion(Long id) {
+        findQuestion(id);
+        questionBankMapper.deleteById(id);
+    }
+
+    private void validateResource(ResourceSaveRequest request) {
+        validateDict("resource_type", request.getType(), "资源类型");
+        validateDict("subject", request.getSubject(), "学科");
+        if (RUBRIC.equals(request.getType())) {
+            validateRubricJson(request.getContent());
+        }
+    }
+
+    private void validateQuestion(QuestionBankSaveRequest request) {
+        validateDict("subject", request.getSubject(), "学科");
+        validateDict("stage", request.getStage(), "学段");
+        validateDict("question_type", request.getType(), "题目类型");
+    }
+
+    private void validateRubricJson(String content) {
+        if (!StringUtils.hasText(content)) {
+            throw new BizException(ResultCode.BAD_REQUEST, "评分细则模板必须填写 JSON 内容");
+        }
+        try {
+            JsonNode root = objectMapper.readTree(content);
+            RubricValidator.validate(root);
+        } catch (BizException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new BizException(ResultCode.BAD_REQUEST, "评分细则不是合法 JSON");
+        }
+    }
+
+    private void validateDict(String dictType, String value, String label) {
+        List<DictItemVO> items = dictService.listItems(dictType);
+        boolean valid = items.stream().anyMatch(item -> item.getValue().equals(value.trim()));
+        if (!valid) {
+            throw new BizException(ResultCode.BAD_REQUEST, label + "取值不合法：" + value);
+        }
+    }
+
+    private void applyResource(Resource resource, ResourceSaveRequest request) {
+        resource.setType(request.getType().trim());
+        resource.setSubject(request.getSubject().trim());
+        resource.setTitle(request.getTitle().trim());
+        resource.setContent(
+                StringUtils.hasText(request.getContent()) ? request.getContent() : null);
+        resource.setFilePath(
+                StringUtils.hasText(request.getFilePath()) ? request.getFilePath().trim() : null);
+    }
+
+    private void applyQuestion(QuestionBank question, QuestionBankSaveRequest request) {
+        question.setSubject(request.getSubject().trim());
+        question.setStage(request.getStage().trim());
+        question.setType(request.getType().trim());
+        question.setContent(request.getContent().trim());
+        question.setAnswerHint(
+                StringUtils.hasText(request.getAnswerHint())
+                        ? request.getAnswerHint().trim()
+                        : null);
+    }
+
+    private Resource findResource(Long id) {
+        Resource resource = id == null ? null : resourceMapper.selectById(id);
+        if (resource == null) {
+            throw new BizException(ResultCode.NOT_FOUND, "资源不存在");
+        }
+        return resource;
+    }
+
+    private QuestionBank findQuestion(Long id) {
+        QuestionBank question = id == null ? null : questionBankMapper.selectById(id);
+        if (question == null) {
+            throw new BizException(ResultCode.NOT_FOUND, "题目不存在");
+        }
+        return question;
+    }
+
+    private ResourceVO toVO(Resource resource) {
+        return ResourceVO.builder()
+                .id(resource.getId())
+                .type(resource.getType())
+                .subject(resource.getSubject())
+                .title(resource.getTitle())
+                .content(resource.getContent())
+                .filePath(resource.getFilePath())
+                .createdAt(resource.getCreatedAt())
+                .updatedAt(resource.getUpdatedAt())
+                .build();
+    }
+
+    private QuestionBankVO toVO(QuestionBank question) {
+        return QuestionBankVO.builder()
+                .id(question.getId())
+                .subject(question.getSubject())
+                .stage(question.getStage())
+                .type(question.getType())
+                .content(question.getContent())
+                .answerHint(question.getAnswerHint())
+                .createdAt(question.getCreatedAt())
+                .build();
+    }
+}

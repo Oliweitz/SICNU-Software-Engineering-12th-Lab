@@ -32,9 +32,10 @@ public interface AuthService {
     void resetPassword(ResetPasswordRequest request);
 
     /**
-     * 统一身份认证通过后，按本地学号/工号签发登录凭证
+     * 统一身份认证通过后，按外部身份绑定本地用户并签发登录凭证
      *
-     * <p>只允许在 CAS ticket 校验成功后调用，不能直接暴露为对外接口。
+     * <p>只允许在 CAS ticket 校验成功后调用，不能直接暴露为对外接口。 外部身份（CAS 学号/工号）先经 sys_user_identity 解析为本地 sys_user，
+     * 再加载本地 RBAC 权限；未绑定时拒绝，不自动创建账号。
      */
-    LoginResponse loginByCas(String username);
+    LoginResponse loginByCas(CasIdentity identity);
 }
