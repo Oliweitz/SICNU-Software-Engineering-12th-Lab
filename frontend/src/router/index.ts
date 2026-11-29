@@ -28,6 +28,100 @@ const router = createRouter({
       meta: { title: '找回密码' },
     },
     {
+      path: '/admin/user-permissions',
+      name: 'admin-user-permissions',
+      component: () => import('../views/UserPermissions.vue'),
+      meta: {
+        requiresAuth: true,
+        permission: 'permission:manage',
+        title: '权限管理',
+      },
+    },
+    {
+      path: '/admin/logs',
+      name: 'admin-logs',
+      component: () => import('../views/SystemLogs.vue'),
+      meta: {
+        requiresAuth: true,
+        permission: 'log:read',
+        title: '系统日志',
+      },
+    },
+    {
+      path: '/classes',
+      name: 'classes',
+      component: () => import('../views/Classes.vue'),
+      meta: { requiresAuth: true, title: '班级管理' },
+    },
+    {
+      path: '/tasks',
+      name: 'tasks',
+      component: () => import('../views/Tasks.vue'),
+      meta: { requiresAuth: true, title: '试讲任务' },
+    },
+    {
+      path: '/tasks/:id/submit',
+      name: 'trial-submit',
+      component: () => import('../views/TrialSubmit.vue'),
+      meta: {
+        requiresAuth: true,
+        permission: 'trial:submit',
+        title: '提交试讲',
+      },
+    },
+    {
+      path: '/trials',
+      name: 'trials',
+      component: () => import('../views/Trials.vue'),
+      meta: { requiresAuth: true, title: '试讲记录' },
+    },
+    {
+      path: '/reviews',
+      name: 'reviews',
+      component: () => import('../views/Reviews.vue'),
+      meta: { requiresAuth: true, title: '教师批阅' },
+    },
+    {
+      path: '/resources',
+      name: 'resources',
+      component: () => import('../views/Resources.vue'),
+      meta: { requiresAuth: true, title: '题库资源' },
+    },
+    {
+      path: '/stats',
+      name: 'stats',
+      component: () => import('../views/Stats.vue'),
+      meta: { requiresAuth: true, title: '统计分析' },
+    },
+    {
+      path: '/certs',
+      name: 'certs',
+      component: () => import('../views/Certificates.vue'),
+      meta: { requiresAuth: true, permission: 'cert:read', title: '达标证书' },
+    },
+    {
+      path: '/classroom',
+      name: 'classroom',
+      component: () => import('../views/Classroom.vue'),
+      meta: { requiresAuth: true, title: '虚拟课堂' },
+    },
+    {
+      path: '/reports/:trialId',
+      name: 'report-detail',
+      component: () => import('../views/ReportDetail.vue'),
+      meta: {
+        requiresAuth: true,
+        permission: 'report:read',
+        title: '评测报告',
+      },
+    },
+    {
+      path: '/profile',
+      name: 'profile',
+      component: () => import('../views/Profile.vue'),
+      meta: { requiresAuth: true, title: '个人资料' },
+    },
+    {
       path: '/sso-callback',
       name: 'sso-callback',
       component: () => import('../views/SsoCallback.vue'),
@@ -44,6 +138,20 @@ router.beforeEach((to) => {
   }
   if (hasToken && ['login', 'register', 'forgot-password'].includes(String(to.name))) {
     return { name: 'home' }
+  }
+  // 前端只做入口引导，最终以后端 @PreAuthorize 为准；缓存缺失时放行，由页面再拉 /rbac/me 判定
+  if (to.meta.permission) {
+    const rawUser = localStorage.getItem('auth_user')
+    if (rawUser) {
+      try {
+        const cached = JSON.parse(rawUser) as { permissions?: string[] }
+        if (!cached.permissions?.includes(to.meta.permission)) {
+          return { name: 'home' }
+        }
+      } catch {
+        // 缓存损坏时不拦截，页面会刷新授权并展示无权限兜底
+      }
+    }
   }
   return true
 })

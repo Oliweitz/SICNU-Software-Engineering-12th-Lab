@@ -1,0 +1,130 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useRouter } from 'vue-router'
+import { useAuthStore } from '../stores/auth'
+
+defineProps<{ subtitle?: string }>()
+
+const router = useRouter()
+const auth = useAuthStore()
+
+const roleLabels: Record<string, string> = {
+  ADMIN: '管理员',
+  TEACHER: '教师',
+  STUDENT: '师范生',
+}
+
+const roles = computed(() => (auth.user?.roles ?? []).map((role) => roleLabels[role] ?? role))
+
+function logout() {
+  auth.logout()
+  router.replace('/login')
+}
+</script>
+
+<template>
+  <header class="app-header">
+    <div class="brand-mini" @click="router.push('/')">
+      <div class="logo">AI</div>
+      <div class="brand-copy">
+        <strong>师范专业 AI 试讲台</strong>
+        <span>{{ subtitle || '虚拟课堂 · 智能评测 · 达标认证' }}</span>
+      </div>
+    </div>
+
+    <div class="user-menu">
+      <el-button text type="primary" @click="router.push('/')">返回工作台</el-button>
+      <el-button
+        v-if="auth.hasPermission('permission:manage')"
+        text
+        type="primary"
+        @click="router.push('/admin/user-permissions')"
+      >
+        权限管理
+      </el-button>
+      <el-button
+        v-if="auth.hasPermission('log:read')"
+        text
+        type="primary"
+        @click="router.push('/admin/logs')"
+      >
+        系统日志
+      </el-button>
+      <el-tag v-for="role in roles" :key="role" effect="plain" round>{{ role }}</el-tag>
+      <span class="user-name">{{ auth.user?.realName }}</span>
+      <el-button text @click="logout">退出登录</el-button>
+    </div>
+  </header>
+</template>
+
+<style scoped>
+.app-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 68px;
+  padding: 0 42px;
+  background: rgba(255, 255, 255, 0.92);
+  border-bottom: 1px solid #e8eef4;
+  backdrop-filter: blur(10px);
+}
+
+.brand-mini {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  cursor: pointer;
+}
+
+.brand-mini .logo {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(135deg, #14506f, #2fa5a5);
+  border-radius: 10px;
+  place-items: center;
+}
+
+.brand-copy {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.35;
+}
+
+.brand-copy strong {
+  font-size: 15px;
+  color: #16324a;
+}
+
+.brand-copy span {
+  font-size: 12px;
+  color: #7d93a8;
+}
+
+.user-menu {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.user-name {
+  font-size: 14px;
+  color: #35516b;
+}
+
+@media (max-width: 900px) {
+  .app-header {
+    padding: 0 18px;
+  }
+
+  .brand-copy span {
+    display: none;
+  }
+}
+</style>

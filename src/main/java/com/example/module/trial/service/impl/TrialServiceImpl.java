@@ -1,0 +1,500 @@
+package com.example.module.trial.service.impl;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.example.common.BizException;
+import com.example.common.PageResult;
+import com.example.common.ResultCode;
+import com.example.common.enums.Role;
+import com.example.module.cert.service.CertificateService;
+import com.example.module.clazz.entity.Clazz;
+import com.example.module.clazz.entity.ClazzStudent;
+import com.example.module.clazz.mapper.ClazzMapper;
+import com.example.module.clazz.mapper.ClazzStudentMapper;
+import com.example.module.evaluate.Dimension;
+import com.example.module.evaluate.DimensionScore;
+import com.example.module.evaluate.EvaluationEngine;
+import com.example.module.evaluate.EvaluationResult;
+import com.example.module.evaluate.IssueItem;
+import com.example.module.evaluate.TrialContext;
+import com.example.module.review.entity.Review;
+import com.example.module.review.mapper.ReviewMapper;
+import com.example.module.task.entity.Task;
+import com.example.module.task.mapper.TaskMapper;
+import com.example.module.trial.dto.ReportVO;
+import com.example.module.trial.dto.TrialDetailVO;
+import com.example.module.trial.dto.TrialSubmitRequest;
+import com.example.module.trial.dto.TrialVO;
+import com.example.module.trial.entity.EvaluationReport;
+import com.example.module.trial.entity.Trial;
+import com.example.module.trial.mapper.EvaluationReportMapper;
+import com.example.module.trial.mapper.TrialMapper;
+import com.example.module.trial.service.TrialService;
+import com.example.module.user.entity.SysUser;
+import com.example.module.user.mapper.UserMapper;
+import com.example.security.LoginUser;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+
+/** 试讲提交与查询实现 */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class TrialServiceImpl implements TrialService {
+
+    private static final String STATUS_PUBLISHED = "PUBLISHED";
+
+    private static final String TRIAL_SUBMITTED = "SUBMITTED";
+
+    private static final String TRIAL_EVALUATED = "EVALUATED";
+
+    private final TrialMapper trialMapper;
+
+    private final EvaluationReportMapper reportMapper;
+
+    private final TaskMapper taskMapper;
+
+    private final ClazzMapper clazzMapper;
+
+    private final ClazzStudentMapper clazzStudentMapper;
+
+    private final UserMapper userMapper;
+
+    private final ReviewMapper reviewMapper;
+
+    private final CertificateService certificateService;
+
+    private final EvaluationEngine evaluationEngine;
+
+    private final ObjectMapper objectMapper;
+
+    @Override
+    @Transactional
+    public ReportVO submit(TrialSubmitRequest request, LoginUser current) {
+        Task task = findTask(request.getTaskId());
+        if (!STATUS_PUBLISHED.equals(task.getStatus())) {
+            throw new BizException(ResultCode.BUSINESS_ERROR, "任务已关闭，不能提交试讲");
+        }
+        if (task.getDeadline() != null && task.getDeadline().isBefore(LocalDateTime.now())) {
+            throw new BizException(ResultCode.BUSINESS_ERROR, "任务已截止，不能提交试讲");
+        }
+        Long member =
+                clazzStudentMapper.selectCount(
+                        Wrappers.<ClazzStudent>lambdaQuery()
+                                .eq(ClazzStudent::getClazzId, task.getClazzId())
+                                .eq(ClazzStudent::getStudentId, current.getId()));
+        if (member == 0) {
+            throw new BizException(ResultCode.FORBIDDEN, "只有本班学生可以提交该任务");
+        }
+        Long exists =
+                trialMapper.selectCount(
+                        Wrappers.<Trial>lambdaQuery()
+                                .eq(Trial::getTaskId, task.getId())
+                                .eq(Trial::getStudentId, current.getId()));
+        if (exists > 0) {
+            throw new BizException(ResultCode.CONFLICT, "该任务已提交过试讲，不能重复提交");
+        }
+
+        Trial trial = new Trial();
+        trial.setTaskId(task.getId());
+        trial.setStudentId(current.getId());
+        trial.setScriptText(request.getScriptText().trim());
+        trial.setDurationActual(request.getDurationActual());
+        trial.setStageTimesJson(toJson(request.getStageTimes()));
+        trial.setSelfAssessmentJson(toJson(request.getSelfAssessment()));
+        trial.setStatus(TRIAL_SUBMITTED);
+        trialMapper.insert(trial);
+
+        RubricData rubric = parseRubric(task.getRubricJson());
+        Map<String, Integer> stageTimes = toIntMap(request.getStageTimes());
+        Map<String, Integer> selfAssessment = toIntMap(request.getSelfAssessment());
+        Integer durationSeconds = resolveDurationSeconds(request.getDurationActual(), stageTimes);
+
+        TrialContext context =
+                TrialContext.builder()
+                        .taskId(task.getId())
+                        .scriptText(trial.getScriptText())
+                        .knowledgePoints(rubric.knowledgePoints())
+                        .dimensionWeights(rubric.weights())
+                        .stageTimes(stageTimes)
+                        .durationSeconds(durationSeconds)
+                        .selfAssessment(selfAssessment)
+                        .build();
+
+        EvaluationResult result = evaluationEngine.evaluate(context);
+        if (!result.evaluated()) {
+            // 未评测不能落报告，否则会被进步曲线 / 达标判定当作 0 分
+            throw new BizException(ResultCode.BUSINESS_ERROR, "评测未完成：请补充试讲稿与环节时长");
+        }
+
+        EvaluationReport report = new EvaluationReport();
+        report.setTrialId(trial.getId());
+        report.setTotalScore(
+                BigDecimal.valueOf(result.getTotalScore()).setScale(1, RoundingMode.HALF_UP));
+        report.setDimensionScoresJson(toJson(result.getDimensions()));
+        report.setIssuesJson(toJson(result.getIssues()));
+        report.setSuggestionsJson(toJson(suggestions(result.getIssues())));
+        report.setEvaluatorType("RULE");
+        reportMapper.insert(report);
+
+        trial.setStatus(TRIAL_EVALUATED);
+        trialMapper.updateById(trial);
+
+        try {
+            certificateService.issueIfQualified(
+                    trial.getId(), trial.getStudentId(), task.getId(), result.getDimensions());
+        } catch (Exception e) {
+            // 证书颁发失败不应回滚试讲与评测报告
+            log.warn("证书自动颁发失败: trialId={}, studentId={}", trial.getId(), trial.getStudentId(), e);
+        }
+
+        SysUser student = userMapper.selectById(current.getId());
+        return toReportVO(report, trial, task, student);
+    }
+
+    @Override
+    public PageResult<TrialVO> page(
+            Long taskId, String status, long pageNum, long pageSize, LoginUser current) {
+        LambdaQueryWrapper<Trial> wrapper = Wrappers.lambdaQuery();
+        if (taskId != null) {
+            wrapper.eq(Trial::getTaskId, taskId);
+        }
+        if (StringUtils.hasText(status)) {
+            wrapper.eq(Trial::getStatus, status.trim());
+        }
+
+        if (isAdmin(current)) {
+            // 管理员：全部试讲
+        } else if (isTeacher(current)) {
+            List<Long> taskIds = visibleTaskIds(current.getId());
+            if (taskIds.isEmpty()) {
+                return new PageResult<>(0, List.of());
+            }
+            wrapper.in(Trial::getTaskId, taskIds);
+        } else {
+            wrapper.eq(Trial::getStudentId, current.getId());
+        }
+        wrapper.orderByDesc(Trial::getId);
+
+        Page<Trial> page = trialMapper.selectPage(new Page<>(pageNum, pageSize), wrapper);
+        return new PageResult<>(page.getTotal(), enrich(page.getRecords()));
+    }
+
+    @Override
+    public TrialDetailVO detail(Long id, LoginUser current) {
+        Trial trial = findTrial(id);
+        Task task = findTask(trial.getTaskId());
+        ensureVisible(trial, task, current);
+
+        SysUser student = userMapper.selectById(trial.getStudentId());
+        List<TrialVO> views = enrich(List.of(trial));
+        EvaluationReport report =
+                reportMapper.selectOne(
+                        Wrappers.<EvaluationReport>lambdaQuery()
+                                .eq(EvaluationReport::getTrialId, trial.getId()));
+        return TrialDetailVO.builder()
+                .trial(views.get(0))
+                .report(report == null ? null : toReportVO(report, trial, task, student))
+                .build();
+    }
+
+    private List<TrialVO> enrich(List<Trial> trials) {
+        if (trials.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, Task> tasks =
+                taskMapper
+                        .selectBatchIds(trials.stream().map(Trial::getTaskId).distinct().toList())
+                        .stream()
+                        .collect(Collectors.toMap(Task::getId, Function.identity()));
+        Map<Long, SysUser> students =
+                userMapper
+                        .selectBatchIds(
+                                trials.stream().map(Trial::getStudentId).distinct().toList())
+                        .stream()
+                        .collect(Collectors.toMap(SysUser::getId, Function.identity()));
+        Map<Long, EvaluationReport> reports =
+                reportMapper
+                        .selectList(
+                                Wrappers.<EvaluationReport>lambdaQuery()
+                                        .in(
+                                                EvaluationReport::getTrialId,
+                                                trials.stream().map(Trial::getId).toList()))
+                        .stream()
+                        .collect(
+                                Collectors.toMap(
+                                        EvaluationReport::getTrialId,
+                                        Function.identity(),
+                                        (left, right) -> left));
+        Map<Long, List<Review>> reviewsByTrial =
+                reviewMapper
+                        .selectList(
+                                Wrappers.<Review>lambdaQuery()
+                                        .in(
+                                                Review::getTrialId,
+                                                trials.stream().map(Trial::getId).toList()))
+                        .stream()
+                        .collect(Collectors.groupingBy(Review::getTrialId));
+        return trials.stream()
+                .map(
+                        trial -> {
+                            Task task = tasks.get(trial.getTaskId());
+                            SysUser student = students.get(trial.getStudentId());
+                            EvaluationReport report = reports.get(trial.getId());
+                            List<Review> reviews =
+                                    reviewsByTrial.getOrDefault(trial.getId(), List.of());
+                            Review latestReview =
+                                    reviews.stream()
+                                            .max(Comparator.comparing(Review::getId))
+                                            .orElse(null);
+                            BigDecimal reviewAvg =
+                                    reviews.isEmpty()
+                                            ? null
+                                            : reviews.stream()
+                                                    .map(Review::getScore)
+                                                    .reduce(BigDecimal.ZERO, BigDecimal::add)
+                                                    .divide(
+                                                            BigDecimal.valueOf(reviews.size()),
+                                                            1,
+                                                            RoundingMode.HALF_UP);
+                            return TrialVO.builder()
+                                    .id(trial.getId())
+                                    .taskId(trial.getTaskId())
+                                    .taskTitle(task == null ? null : task.getTitle())
+                                    .studentId(trial.getStudentId())
+                                    .studentName(
+                                            student == null
+                                                    ? null
+                                                    : StringUtils.hasText(student.getRealName())
+                                                            ? student.getRealName()
+                                                            : student.getUsername())
+                                    .status(trial.getStatus())
+                                    .durationActual(trial.getDurationActual())
+                                    .totalScore(report == null ? null : report.getTotalScore())
+                                    .reviewCount((long) reviews.size())
+                                    .latestReviewScore(
+                                            latestReview == null ? null : latestReview.getScore())
+                                    .reviewAvgScore(reviewAvg)
+                                    .createdAt(trial.getCreatedAt())
+                                    .build();
+                        })
+                .toList();
+    }
+
+    private ReportVO toReportVO(EvaluationReport report, Trial trial, Task task, SysUser student) {
+        return ReportVO.builder()
+                .id(report.getId())
+                .trialId(trial.getId())
+                .taskId(task.getId())
+                .taskTitle(task.getTitle())
+                .studentId(trial.getStudentId())
+                .studentName(
+                        student == null
+                                ? null
+                                : StringUtils.hasText(student.getRealName())
+                                        ? student.getRealName()
+                                        : student.getUsername())
+                .totalScore(report.getTotalScore())
+                .dimensions(parseDimensions(report.getDimensionScoresJson()))
+                .issues(parseIssues(report.getIssuesJson()))
+                .evaluatorType(report.getEvaluatorType())
+                .createdAt(report.getCreatedAt())
+                .build();
+    }
+
+    private List<DimensionScore> parseDimensions(String json) {
+        if (!StringUtils.hasText(json)) {
+            return List.of();
+        }
+        try {
+            return objectMapper.readValue(json, new TypeReference<List<DimensionScore>>() {});
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
+
+    private List<IssueItem> parseIssues(String json) {
+        if (!StringUtils.hasText(json)) {
+            return List.of();
+        }
+        try {
+            return objectMapper.readValue(json, new TypeReference<List<IssueItem>>() {});
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
+
+    private RubricData parseRubric(String json) {
+        if (!StringUtils.hasText(json)) {
+            return new RubricData(Map.of(), List.of());
+        }
+        try {
+            JsonNode root = objectMapper.readTree(json);
+            Map<Dimension, Integer> weights = new EnumMap<>(Dimension.class);
+            JsonNode dimensions = root.path("dimensions");
+            if (dimensions.isArray()) {
+                for (JsonNode item : dimensions) {
+                    Dimension.fromKey(item.path("key").asText(null))
+                            .ifPresent(
+                                    dimension ->
+                                            weights.put(
+                                                    dimension,
+                                                    Math.max(1, item.path("weight").asInt(1))));
+                }
+            }
+            List<String> knowledgePoints = new ArrayList<>();
+            JsonNode points = root.path("knowledgePoints");
+            if (points.isArray()) {
+                for (JsonNode point : points) {
+                    if (point.isTextual()) {
+                        knowledgePoints.add(point.asText());
+                    } else if (point.isObject() && point.hasNonNull("name")) {
+                        knowledgePoints.add(point.get("name").asText());
+                    }
+                }
+            }
+            return new RubricData(weights, knowledgePoints);
+        } catch (Exception e) {
+            return new RubricData(Map.of(), List.of());
+        }
+    }
+
+    private Map<String, Integer> toIntMap(JsonNode node) {
+        if (node == null || !node.isObject()) {
+            return Map.of();
+        }
+        Map<String, Integer> values = new LinkedHashMap<>();
+        node.fields()
+                .forEachRemaining(
+                        entry -> {
+                            if (entry.getValue().isNumber()) {
+                                values.put(entry.getKey(), entry.getValue().asInt());
+                            }
+                        });
+        return values;
+    }
+
+    private Integer resolveDurationSeconds(
+            Integer durationMinutes, Map<String, Integer> stageTimes) {
+        if (durationMinutes != null && durationMinutes > 0) {
+            return durationMinutes * 60;
+        }
+        int sum =
+                stageTimes.values().stream()
+                        .filter(Objects::nonNull)
+                        .mapToInt(Integer::intValue)
+                        .sum();
+        return sum > 0 ? sum : null;
+    }
+
+    private List<Map<String, Object>> suggestions(List<IssueItem> issues) {
+        if (issues == null) {
+            return List.of();
+        }
+        return issues.stream()
+                .map(
+                        issue ->
+                                Map.<String, Object>of(
+                                        "dimension", issue.getDimension(),
+                                        "title", issue.getTitle(),
+                                        "suggestion", issue.getSuggestion()))
+                .toList();
+    }
+
+    private String toJson(Object value) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void ensureVisible(Trial trial, Task task, LoginUser current) {
+        if (isAdmin(current) || Objects.equals(trial.getStudentId(), current.getId())) {
+            return;
+        }
+        if (isTeacher(current)) {
+            Clazz clazz = clazzMapper.selectById(task.getClazzId());
+            if (Objects.equals(task.getCreatedBy(), current.getId())
+                    || (clazz != null && Objects.equals(clazz.getTeacherId(), current.getId()))) {
+                return;
+            }
+        }
+        throw new BizException(ResultCode.FORBIDDEN, "无权查看该试讲");
+    }
+
+    private List<Long> visibleTaskIds(Long teacherId) {
+        List<Long> ownedClazzIds =
+                clazzMapper
+                        .selectList(
+                                Wrappers.<Clazz>lambdaQuery().eq(Clazz::getTeacherId, teacherId))
+                        .stream()
+                        .map(Clazz::getId)
+                        .toList();
+        return taskMapper
+                .selectList(
+                        Wrappers.<Task>lambdaQuery()
+                                .and(
+                                        w -> {
+                                            w.eq(Task::getCreatedBy, teacherId);
+                                            if (!ownedClazzIds.isEmpty()) {
+                                                w.or().in(Task::getClazzId, ownedClazzIds);
+                                            }
+                                        }))
+                .stream()
+                .map(Task::getId)
+                .toList();
+    }
+
+    private Trial findTrial(Long id) {
+        Trial trial = id == null ? null : trialMapper.selectById(id);
+        if (trial == null) {
+            throw new BizException(ResultCode.NOT_FOUND, "试讲记录不存在");
+        }
+        return trial;
+    }
+
+    private Task findTask(Long id) {
+        Task task = id == null ? null : taskMapper.selectById(id);
+        if (task == null) {
+            throw new BizException(ResultCode.NOT_FOUND, "试讲任务不存在");
+        }
+        return task;
+    }
+
+    private boolean isAdmin(LoginUser current) {
+        return current != null
+                && current.getRoles() != null
+                && current.getRoles().contains(Role.ADMIN.name());
+    }
+
+    private boolean isTeacher(LoginUser current) {
+        return current != null
+                && current.getRoles() != null
+                && current.getRoles().contains(Role.TEACHER.name());
+    }
+
+    private record RubricData(Map<Dimension, Integer> weights, List<String> knowledgePoints) {}
+}

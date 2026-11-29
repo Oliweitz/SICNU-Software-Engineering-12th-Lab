@@ -1,0 +1,270 @@
+package com.example.module.classroom.service.impl;
+
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.example.common.BizException;
+import com.example.common.ResultCode;
+import com.example.common.enums.Role;
+import com.example.module.classroom.dto.ClassroomCreateRequest;
+import com.example.module.classroom.dto.ClassroomEventVO;
+import com.example.module.classroom.dto.ClassroomScriptEvent;
+import com.example.module.classroom.dto.ClassroomSessionVO;
+import com.example.module.classroom.entity.ClassroomSession;
+import com.example.module.classroom.entity.StudentBehaviorEvent;
+import com.example.module.classroom.mapper.ClassroomSessionMapper;
+import com.example.module.classroom.mapper.StudentBehaviorEventMapper;
+import com.example.module.classroom.service.ClassroomScriptGenerator;
+import com.example.module.classroom.service.ClassroomService;
+import com.example.module.clazz.entity.Clazz;
+import com.example.module.clazz.mapper.ClazzMapper;
+import com.example.module.dict.dto.DictItemVO;
+import com.example.module.dict.service.DictService;
+import com.example.module.task.entity.Task;
+import com.example.module.task.mapper.TaskMapper;
+import com.example.module.trial.entity.Trial;
+import com.example.module.trial.mapper.TrialMapper;
+import com.example.module.user.entity.SysUser;
+import com.example.module.user.mapper.UserMapper;
+import com.example.security.LoginUser;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Objects;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+
+/** 虚拟课堂实现 */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class ClassroomServiceImpl implements ClassroomService {
+
+    private final ClassroomSessionMapper sessionMapper;
+
+    private final StudentBehaviorEventMapper eventMapper;
+
+    private final TrialMapper trialMapper;
+
+    private final TaskMapper taskMapper;
+
+    private final ClazzMapper clazzMapper;
+
+    private final UserMapper userMapper;
+
+    private final DictService dictService;
+
+    private final ObjectMapper objectMapper;
+
+    @Override
+    @Transactional
+    public ClassroomSessionVO create(ClassroomCreateRequest request, LoginUser current) {
+        Trial trial = findTrial(request.getTrialId());
+        Task task = findTask(trial.getTaskId());
+        ensureAccess(trial, task, current);
+        validateMode(request.getMode());
+
+        int studentCount = request.getStudentCount() == null ? 30 : request.getStudentCount();
+        List<ClassroomScriptEvent> script = ClassroomScriptGenerator.generate(studentCount);
+        ClassroomSession session = new ClassroomSession();
+        session.setTrialId(trial.getId());
+        session.setStudentCount(studentCount);
+        session.setMode(request.getMode().trim());
+        try {
+            session.setScriptJson(objectMapper.writeValueAsString(script));
+        } catch (Exception e) {
+            throw new BizException(ResultCode.INTERNAL_ERROR, "虚拟课堂脚本生成失败");
+        }
+        session.setStartedAt(LocalDateTime.now());
+        sessionMapper.insert(session);
+        return toVO(session);
+    }
+
+    @Override
+    public ClassroomSessionVO detail(Long id, LoginUser current) {
+        ClassroomSession session = findSession(id);
+        ensureAccess(
+                findTrial(session.getTrialId()),
+                findTask(findTrial(session.getTrialId()).getTaskId()),
+                current);
+        return toVO(session);
+    }
+
+    @Override
+    public List<ClassroomEventVO> events(Long id, LoginUser current) {
+        ClassroomSession session = findSession(id);
+        Trial trial = findTrial(session.getTrialId());
+        ensureAccess(trial, findTask(trial.getTaskId()), current);
+        return eventMapper
+                .selectList(
+                        Wrappers.<StudentBehaviorEvent>lambdaQuery()
+                                .eq(StudentBehaviorEvent::getSessionId, id)
+                                .orderByAsc(StudentBehaviorEvent::getOccurredAt)
+                                .orderByAsc(StudentBehaviorEvent::getId))
+                .stream()
+                .map(
+                        event ->
+                                ClassroomEventVO.builder()
+                                        .id(event.getId())
+                                        .sessionId(event.getSessionId())
+                                        .studentNo(event.getStudentNo())
+                                        .behavior(event.getBehavior())
+                                        .occurredAt(event.getOccurredAt())
+                                        .payload(parsePayload(event.getPayloadJson()))
+                                        .build())
+                .toList();
+    }
+
+    @Override
+    @Transactional
+    public ClassroomSessionVO end(Long id, LoginUser current) {
+        ClassroomSession session = findSession(id);
+        Trial trial = findTrial(session.getTrialId());
+        ensureAccess(trial, findTask(trial.getTaskId()), current);
+        if (session.getEndedAt() == null) {
+            session.setEndedAt(LocalDateTime.now());
+            sessionMapper.updateById(session);
+        }
+        return toVO(session);
+    }
+
+    @Override
+    public ClassroomSession sessionForWebSocket(Long id, LoginUser current) {
+        ClassroomSession session = findSession(id);
+        Trial trial = findTrial(session.getTrialId());
+        ensureAccess(trial, findTask(trial.getTaskId()), current);
+        return session;
+    }
+
+    @Override
+    public void recordEvent(Long sessionId, int studentNo, String behavior, String payloadJson) {
+        if (!isActive(sessionId)) {
+            return;
+        }
+        StudentBehaviorEvent event = new StudentBehaviorEvent();
+        event.setSessionId(sessionId);
+        event.setStudentNo(studentNo);
+        event.setBehavior(behavior);
+        event.setPayloadJson(payloadJson);
+        event.setOccurredAt(LocalDateTime.now());
+        eventMapper.insert(event);
+    }
+
+    @Override
+    public boolean isActive(Long sessionId) {
+        ClassroomSession session = sessionId == null ? null : sessionMapper.selectById(sessionId);
+        return session != null && session.getEndedAt() == null;
+    }
+
+    @Override
+    public void finish(Long sessionId) {
+        sessionMapper.update(
+                null,
+                Wrappers.<ClassroomSession>lambdaUpdate()
+                        .eq(ClassroomSession::getId, sessionId)
+                        .isNull(ClassroomSession::getEndedAt)
+                        .set(ClassroomSession::getEndedAt, LocalDateTime.now()));
+    }
+
+    private ClassroomSessionVO toVO(ClassroomSession session) {
+        Trial trial = trialMapper.selectById(session.getTrialId());
+        Task task = trial == null ? null : taskMapper.selectById(trial.getTaskId());
+        SysUser student = trial == null ? null : userMapper.selectById(trial.getStudentId());
+        Long eventCount =
+                eventMapper.selectCount(
+                        Wrappers.<StudentBehaviorEvent>lambdaQuery()
+                                .eq(StudentBehaviorEvent::getSessionId, session.getId()));
+        return ClassroomSessionVO.builder()
+                .id(session.getId())
+                .trialId(session.getTrialId())
+                .taskId(task == null ? null : task.getId())
+                .taskTitle(task == null ? null : task.getTitle())
+                .studentId(trial == null ? null : trial.getStudentId())
+                .studentName(studentName(student))
+                .studentCount(session.getStudentCount())
+                .mode(session.getMode())
+                .status(session.getEndedAt() == null ? "RUNNING" : "ENDED")
+                .startedAt(session.getStartedAt())
+                .endedAt(session.getEndedAt())
+                .eventCount(eventCount)
+                .build();
+    }
+
+    private JsonNode parsePayload(String json) {
+        if (!StringUtils.hasText(json)) {
+            return null;
+        }
+        try {
+            return objectMapper.readTree(json);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void validateMode(String mode) {
+        List<DictItemVO> items = dictService.listItems("teach_mode");
+        boolean valid = items.stream().anyMatch(item -> item.getValue().equals(mode.trim()));
+        if (!valid) {
+            throw new BizException(ResultCode.BAD_REQUEST, "课堂模式取值不合法：" + mode);
+        }
+    }
+
+    private void ensureAccess(Trial trial, Task task, LoginUser current) {
+        if (isAdmin(current) || Objects.equals(trial.getStudentId(), current.getId())) {
+            return;
+        }
+        if (isTeacher(current)) {
+            Clazz clazz = clazzMapper.selectById(task.getClazzId());
+            if (Objects.equals(task.getCreatedBy(), current.getId())
+                    || (clazz != null && Objects.equals(clazz.getTeacherId(), current.getId()))) {
+                return;
+            }
+        }
+        throw new BizException(ResultCode.FORBIDDEN, "无权访问该虚拟课堂");
+    }
+
+    private ClassroomSession findSession(Long id) {
+        ClassroomSession session = id == null ? null : sessionMapper.selectById(id);
+        if (session == null) {
+            throw new BizException(ResultCode.NOT_FOUND, "虚拟课堂不存在");
+        }
+        return session;
+    }
+
+    private Trial findTrial(Long id) {
+        Trial trial = id == null ? null : trialMapper.selectById(id);
+        if (trial == null) {
+            throw new BizException(ResultCode.NOT_FOUND, "试讲记录不存在");
+        }
+        return trial;
+    }
+
+    private Task findTask(Long id) {
+        Task task = id == null ? null : taskMapper.selectById(id);
+        if (task == null) {
+            throw new BizException(ResultCode.NOT_FOUND, "试讲任务不存在");
+        }
+        return task;
+    }
+
+    private String studentName(SysUser user) {
+        if (user == null) {
+            return null;
+        }
+        return StringUtils.hasText(user.getRealName()) ? user.getRealName() : user.getUsername();
+    }
+
+    private boolean isAdmin(LoginUser current) {
+        return current != null
+                && current.getRoles() != null
+                && current.getRoles().contains(Role.ADMIN.name());
+    }
+
+    private boolean isTeacher(LoginUser current) {
+        return current != null
+                && current.getRoles() != null
+                && current.getRoles().contains(Role.TEACHER.name());
+    }
+}

@@ -1,9 +1,13 @@
 package com.example.module.user.service;
 
+import com.example.common.PageResult;
 import com.example.common.enums.Role;
 import com.example.module.user.dto.PermissionVO;
 import com.example.module.user.dto.RolePermissionVO;
 import com.example.module.user.dto.UserAuthorityVO;
+import com.example.module.user.dto.UserPermissionDetailVO;
+import com.example.module.user.dto.UserPermissionOverrideRequest;
+import com.example.module.user.dto.UserPermissionSummaryVO;
 import com.example.module.user.entity.SysUser;
 import java.util.List;
 
@@ -39,4 +43,23 @@ public interface RbacService {
      * <p>注册默认分配 STUDENT，演示账号初始化按角色写入。
      */
     void assignRole(Long userId, Role role);
+
+    /**
+     * 管理员分页查询用户及其授权摘要（角色、有效权限数、覆盖数）
+     *
+     * @param keyword 登录名 / 真实姓名模糊搜索，可为空
+     */
+    PageResult<UserPermissionSummaryVO> pageUserAuthorities(
+            String keyword, long pageNum, long pageSize);
+
+    /** 管理员查看某用户逐权限点的角色基线、用户覆盖与最终结果 */
+    UserPermissionDetailVO getUserPermissionDetail(Long userId);
+
+    /**
+     * 整体替换某用户的个性化权限覆盖（管理员操作，事务内先删后插）
+     *
+     * <p>列表为空表示清空全部覆盖、恢复「继承角色」；不能调整操作者自己的权限， 避免管理员误操作把自己锁死。
+     */
+    void replaceUserPermissionOverrides(
+            Long userId, List<UserPermissionOverrideRequest.Item> overrides, Long operatorId);
 }

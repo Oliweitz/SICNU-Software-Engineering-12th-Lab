@@ -61,7 +61,9 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOriginPatterns(List.of("http://localhost:*"));
+        // 开发期同时放行 localhost 与 127.0.0.1：Vite 用 --host 127.0.0.1 启动时
+        // 浏览器会在 PUT/POST 上携带 Origin: http://127.0.0.1:5173，只放行 localhost 会被判为非法 CORS。
+        config.setAllowedOriginPatterns(List.of("http://localhost:*", "http://127.0.0.1:*"));
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("*"));
         config.setAllowCredentials(true);
@@ -81,6 +83,10 @@ public class SecurityConfig {
                 .authorizeHttpRequests(
                         auth ->
                                 auth.requestMatchers(HttpMethod.OPTIONS, "/**")
+                                        .permitAll()
+                                        .requestMatchers(HttpMethod.GET, "/api/v1/dicts/**")
+                                        .permitAll()
+                                        .requestMatchers("/ws/**")
                                         .permitAll()
                                         .requestMatchers(
                                                 "/api/v1/auth/captcha",

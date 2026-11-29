@@ -1,7 +1,7 @@
 # 师范专业 AI 试讲台系统
 
 > 软件工程课程设计 · 2024 级 · 选题：**师范专业 AI 试讲台系统**
-> 当前里程碑 `v0.1.0-iter1`（认证与授权完成）· 单元测试 48/48 通过 · 分支 `main`
+> 当前工作区：迭代 0~3 核心业务闭环、迭代 4 达标证书与虚拟课堂、系统日志中心已落地 · 单元测试 **73/73** 通过 · 迭代 4 剩余项与迭代 5 待实施
 
 面向师范类专业学生的 AI 虚拟试讲训练与考核平台：用虚拟学生 + AI 多维度评测替代/辅助真实课堂试讲，
 覆盖课前磨课、技能训练、教学评价、达标认证全流程。适用场景：微格教学、教师资格证面试训练、
@@ -14,7 +14,7 @@
 | 后端 | Spring Boot 3.5.4 + MyBatis-Plus 3.5.12 + Spring Security(JWT, jjwt 0.12.6) |
 | 数据库 | MySQL 8.x（本工程在 8.0.45 上验证；Redis 可选） |
 | 实时通信 | Spring WebSocket（虚拟课堂文字事件流） |
-| 前端 | Vue 3 + Vite + Element Plus + Pinia + Axios + ECharts（登录/注册/找回密码/工作台已落地） |
+| 前端 | Vue 3 + Vite + Element Plus + Pinia + Axios + ECharts（登录/注册/找回密码/工作台/用户权限管理已落地） |
 | 构建 | Maven 3.9.x / JDK 17 编译目标（21、24 等更高版本同样兼容）/ JUnit 5 |
 | 工程约束 | Spotless（Google Java Format AOSP，4 空格）+ EditorConfig + commit-msg 钩子 |
 
@@ -26,11 +26,11 @@
 
 | 文档 | 内容 | 权威性 |
 |---|---|---|
-| [技术方案.md](docs/技术方案.md) | 需求分析／架构／数据库摘要／评测引擎／接口／迭代计划 | 需求与架构的**唯一权威源** |
+| [技术方案.md](docs/技术方案.md) | 需求分析／架构／数据库摘要／评测引擎／接口／系统日志／迭代计划 | 需求与架构的**唯一权威源** |
 | [数据库设计规范.md](docs/数据库设计规范.md) | 命名／类型／索引／约束／字符集／注释／逻辑删除 / 变更流程 / **数据字典** | 数据库设计的**唯一权威源** |
 | [init.sql](docs/init.sql) | 建库建表 + 种子数据（含**数据字典**两表及其取值） | **表结构与枚举取值的唯一权威源** |
-| [migration/](docs/migration/) | 已有数据环境的增量变更脚本（V2 已合并至 `init.sql`；V3 RBAC；V4 认证字段） | 增量变更记录 |
-| [认证与授权设计.md](docs/认证与授权设计.md) | 登录流程、四种登录方式、验证码、注册/找回密码、统一提示、CAS 与 RBAC | 认证与授权的**实现与验收说明** |
+| [migration/](docs/migration/) | 已有数据环境的增量变更脚本（V2 已合并至 `init.sql`；V3 RBAC；V4 认证字段；V5 用户级权限覆盖；V6 模拟 IdP 与身份绑定；V7 系统日志与 `log:read`；V8 虚拟课堂） | 增量变更记录 |
+| [认证与授权设计.md](docs/认证与授权设计.md) | 登录流程、四种登录方式、验证码、注册/找回密码、统一提示、独立模拟 IdP、CAS 与 RBAC | 认证与授权的**实现与验收说明** |
 | [代码规范.md](docs/代码规范.md) | Java 分层／命名／异常日志／SQL／前端／测试规范 | 编码规约 |
 | [Git工作流与提交规范.md](docs/Git工作流与提交规范.md) | 分支模型／提交信息／评审流程／常见问题 | 协作规约 |
 | [环境配置.md](docs/环境配置.md) | 环境准备、组件安装、常见问题排查 | 环境说明 |
@@ -79,7 +79,15 @@ npm run dev
 | teacher | teacher123 | 教师 | 13900000001 | teacher@example.com |
 | student | student123 | 师范生 | 13900000002 | student@example.com |
 
-登录方式：账号密码（图形验证码）、手机短信验证码、邮箱验证码、统一身份认证（模拟 CAS）。
+模拟统一身份认证使用**另一套独立学校账号**（与本地账号密码无关，仅 dev 种子）：
+
+| 模拟学校账号 | 密码 | 绑定本地账号 | 本地角色 |
+|---|---|---|---|
+| 20240001 | school123 | student | 师范生 |
+| T0001 | school123 | teacher | 教师 |
+| admin001 | school123 | admin | 管理员 |
+
+登录方式：账号密码（图形验证码）、手机短信验证码、邮箱验证码、统一身份认证（独立模拟 IdP）。
 开发环境验证码会打印到后端日志，并随接口响应返回 `debugCode`，方便联调；生产必须关闭
 `auth.code.expose-in-response` / `auth.captcha.expose-in-response`。
 
@@ -106,7 +114,7 @@ npm run dev
 ## 常用命令
 
 ```bash
-mvn test                # 运行单元测试（当前 48/48 通过）
+mvn test                # 运行单元测试（当前 73/73 通过）
 cd frontend && npm run build   # 前端类型检查 + 生产构建
 mvn package             # 打包可执行 jar
 mvn spotless:apply      # 提交前格式化代码（必做）
@@ -128,42 +136,48 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 │   ├── 环境配置.md                 # 环境准备与常见问题
 │   ├── 代码规范.md                 # Java/前端/SQL 编码规范
 │   ├── Git工作流与提交规范.md       # 分支模型/提交信息/评审流程
-│   ├── 认证与授权设计.md            # 四种登录方式/验证码/注册找回/RBAC/统一提示
-│   ├── migration/                 # 增量变更脚本（V2 已合并至 init.sql；V3 RBAC；V4 手机/邮箱字段）
+│   ├── 认证与授权设计.md            # 四种登录方式/验证码/注册找回/独立模拟 IdP/RBAC
+│   ├── migration/                 # 增量变更脚本（V2 已合并至 init.sql；V3 RBAC；V4 手机/邮箱；V5 用户级权限覆盖；V6 模拟 IdP；V7 系统日志；V8 虚拟课堂）
 │   └── init.sql                   # 建库建表脚本 + 种子数据（表结构与枚举取值权威源）
-├── frontend/                      # Vue 3 前端（登录/注册/找回密码/SSO 回调/工作台）
-│   ├── src/api/                   # axios 实例 + 认证接口
+├── frontend/                      # Vue 3 前端（认证 + 班级/任务/试讲/报告/题库/批阅/统计 + 管理员日志）
+│   ├── src/api/                   # axios 实例 + 认证/权限/班级/任务/试讲/题库/批阅/统计/字典/日志接口
 │   ├── src/stores/auth.ts         # 登录态与权限（Pinia + localStorage）
 │   ├── src/router/                # 路由与登录守卫
-│   └── src/views/                 # Login / Register / ForgotPassword / SsoCallback / Home
+│   └── src/views/                 # Login / Register / ForgotPassword / SsoCallback / Home /
+│                                  # Classes / Tasks / TrialSubmit / Trials / ReportDetail /
+│                                  # Resources / Reviews / Stats / Certificates /
+│                                  # Classroom / Profile / UserPermissions / SystemLogs
 ├── src/main/java/com/example/
 │   ├── Application.java           # 启动类
 │   ├── common/                    # 统一响应 Result / 异常 / 分页 / 错误码 / 脱敏工具 / 角色枚举
-│   ├── config/                    # Security / AuthProperties / DataInitializer / MyBatis-Plus / CORS
+│   ├── config/                    # Security / AuthProperties / DataInitializer / MyBatis-Plus / CORS / Async / Jackson
 │   ├── security/                  # JWT 工具 / 认证过滤器（加载 RBAC 权限）/ 登录用户上下文
-│   └── module/                    # 业务域分包，12 个模块
-│       ├── dict/                  # 数据字典：全项目枚举取值的权威源（当前为包骨架）
-│       ├── user/                  # 用户与认证：登录/注册/验证码/CAS/RBAC（迭代 1）
-│       ├── clazz/                 # 班级、课程、成员关系（迭代 1）
-│       ├── task/                  # 试讲任务发布与领取（迭代 2）
-│       ├── trial/                 # 试讲提交、环节时长、录制（迭代 2/4）
-│       ├── evaluate/              # ⭐ AI 评测引擎：契约 + 加权聚合 + 4 个评测器
+│   └── module/                    # 业务域分包，13 个模块
+│       ├── dict/                  # 数据字典：全项目枚举取值的权威源（只读接口已实现）
+│       ├── user/                  # 用户与认证：登录/注册/验证码/CAS/RBAC/个人资料
+│       ├── clazz/                 # 班级、课程、成员关系（迭代 1，已实现）
+│       ├── task/                  # 试讲任务发布与领取（迭代 2，已实现）
+│       ├── trial/                 # 试讲提交 + 评测落库（迭代 2，已实现）
+│       ├── evaluate/              # ⭐ AI 评测引擎：契约 + 加权聚合 + RuleEvaluator
 │       ├── report/                # 评测报告查询（迭代 2，只读不计算）
-│       ├── review/                # 教师批阅（迭代 3）
-│       ├── resource/              # 题库、教案/板书/评分细则模板（迭代 3）
-│       ├── stats/                 # 看板、导出、排行、进步曲线（迭代 3）
-│       ├── cert/                  # 达标证书（迭代 4）
-│       └── classroom/             # 虚拟课堂（迭代 4，当前为包骨架）
+│       ├── log/                   # 系统日志：AOP 采集 + 管理员查询 / 导出 + TraceId
+│       ├── review/                # 教师批阅：评分、文字点评、覆盖更新（迭代 3，已实现）
+│       ├── resource/              # 题库、教案/板书/评分细则模板（迭代 3，已实现）
+│       ├── stats/                 # 班级看板、排行、进步曲线、成绩导出（迭代 3，已实现）
+│       ├── cert/                  # 达标证书：自动判定、HTML 生成与下载（迭代 4，已实现）
+│       └── classroom/             # 虚拟课堂：会话/行为事件 + WebSocket 实时流（迭代 4，已实现）
 ├── src/main/resources/
 │   ├── application.yml            # 公共配置
 │   ├── application-dev.yml        # 开发环境（默认）
 │   ├── application-prod.yml       # 演示/生产环境模板
+│   ├── logback-spring.xml         # 控制台 + 滚动文件（logs/app.log / logs/error.log）
 │   └── mapper/                    # MyBatis XML（迭代 1 起）
 └── src/test/java/com/example/     # 单元测试，与主结构同包镜像
     ├── ApplicationSmokeTest.java
     ├── common/                    # Result / PageResult / BizException / MaskUtil
-    ├── module/user/               # 图形验证码 / 短信邮箱验证码 / 登录锁定
-    └── module/evaluate/           # Dimension / EvaluationEngine
+    ├── module/user/               # 图形验证码 / 短信邮箱验证码 / 登录锁定 / 权限覆盖
+    ├── module/evaluate/           # Dimension / EvaluationEngine / RuleEvaluator
+    └── module/log/                # 日志脱敏
 ```
 
 ## 当前进度
@@ -174,12 +188,30 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 | 三份规范（代码/数据库/Git）+ 环境文档 | ✅ 完成 |
 | `init.sql` 建库建表 + 种子数据 | ✅ 完成（已在 MySQL 8.0.45 实跑并二次重跑验证） |
 | **数据字典**（枚举取值收口到 `sys_dict_item`） | ✅ 完成并已落库（`init.sql` + 规范 §12；原 `V2__data_dict.sql` 已合并至 `init.sql`；实库 110 列逐项比对一致） |
-| 业务模块骨架（12 个域） | ✅ 完成 |
+| 业务模块骨架（13 个域） | ✅ 完成 |
 | **登录与 RBAC 权限**（`sys_role` / `sys_permission` / `sys_user_role` / `sys_role_permission`） | ✅ 完成（JWT 登录、权限码鉴权、角色授权接口；表数 12 → 16） |
-| **完整认证体系**（密码/短信/邮箱/统一认证、图形验证码、注册、找回密码） | ✅ 完成并已通过浏览器 E2E（2026-11-09）；`sys_user` 新增 `phone` / `email`（V4） |
-| **最小前端登录体系**（Vue 3） | ✅ 完成（登录/注册/找回密码/SSO 回调/工作台 + 路由守卫 + 401 跳转） |
-| **AI 评测引擎地基** | ✅ 完成（属迭代 2 内容，已提前落地） |
-| 课程管理 | ⏳ 迭代 1，`clazz` 模块仍为骨架 |
+| **用户级权限覆盖**（`sys_user_permission` + 字典 `user_perm_effect`） | ✅ 完成（管理员按用户额外授予 GRANT / 单独收回 DENY；角色基线不受影响；表数 16 → 17） |
+| **独立模拟 IdP**（`mock_sso_account` / `sys_user_identity` + 字典 `identity_provider`） | ✅ 完成（学校账号与本地账号分离、HttpOnly 登录态、免密继续/切换账号、外部身份绑定；表数 17 → 19） |
+| **完整认证体系**（密码/短信/邮箱/统一认证、图形验证码、注册、找回密码） | ✅ 完成并已通过浏览器 E2E（2026-11-09、2026-11-17）；`sys_user` 新增 `phone` / `email`（V4） |
+| **最小前端登录体系**（Vue 3） | ✅ 完成（登录/注册/找回密码/SSO 回调/工作台/用户权限管理 + 路由守卫 + 401 跳转） |
+| **AI 评测引擎地基** | ✅ 完成（Dimension / Evaluator / EvaluationEngine） |
+| **RuleEvaluator 规则评测** | ✅ 完成（内容 / 表达 / 互动 / 板书 / 时间五维规则，问题与建议可解释） |
+| **班级/课程管理**（迭代 1） | ✅ 完成（clazz 模块 + `Classes.vue`；建班、成员维护、按角色裁剪可见范围） |
+| **个人资料与字典接口**（迭代 1） | ✅ 完成（`UserController` / `DictController`；注册页专业/年级改为字典驱动） |
+| **任务发布与领取**（迭代 2） | ✅ 完成（task 模块 + `Tasks.vue`；按班级发布、评分权重与知识点配置） |
+| **试讲提交与报告**（迭代 2） | ✅ 完成（trial/evaluate/report + `ReportDetail.vue` 六维雷达图） |
+| **系统日志中心**（横切） | ✅ 完成（`sys_log` + AOP + TraceId + `SystemLogs.vue`；ADMIN `log:read`） |
+| **日志导出**（横切） | ✅ 完成（`GET /logs/export` 按当前筛选条件导出 Excel，最多 10000 条；前端「导出 Excel」按钮） |
+| **教师批阅**（迭代 3） | ✅ 完成（review 模块 + `Reviews.vue`；教师评分 / 文字点评，报告页展示教师点评） |
+| **题库与教学资源**（迭代 3） | ✅ 完成（question_bank / resource CRUD + `Resources.vue`；RUBRIC JSON 校验） |
+| **统计分析与成绩导出**（迭代 3） | ✅ 完成（班级看板、维度均分、排行榜、学生进步曲线、全局统计、Excel 导出 + `Stats.vue`） |
+| **达标证书**（迭代 4） | ✅ 完成（评测维度 ≥85 自动颁发；HTML 证书生成与下载；`Certificates.vue`） |
+| **虚拟课堂**（迭代 4） | ✅ 完成（`classroom_session` / `student_behavior_event` + WebSocket 事件流 + `Classroom.vue` 座位网格） |
+| 迭代 4 剩余 + 迭代 5 | ⏳ 待实施（音视频上传/回放、LlmEvaluator、ASR/姿态、直播、微服务） |
+
+> 日志切面覆盖 `com.example.module..controller..` 下的全部接口，新增模块无需单独埋点；
+> 日志查询与导出共用同一套筛选条件，导出自动包含新模块产生的日志。
+> 新模块只需按需补 `log_module` 字典项与中文动作描述，详见技术方案 §11.6。
 
 > **数据库变更流程：一条龙，不留尾巴。** 改 `docs/init.sql` → 同步文档 → **立即在实库执行**
 > → 比对确认实库与 `init.sql` 一致。**只改脚本不落库视为未完成**——脚本与实库两张皮，
@@ -192,9 +224,17 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 >   它建 4 张权限表、按业务码迁移存量角色、再删除 `sys_user.role` 列与 `user_role` 字典。
 >   **认证字段变更**（手机号/邮箱）请再执行 **`docs/migration/V4__auth.sql`**：
 >   给 `sys_user` 增加 `phone` / `email` 及唯一索引，支持短信/邮箱验证码登录与找回密码。
+>   **用户级权限覆盖**请再执行 **`docs/migration/V5__user_permission.sql`**：
+>   新建 `sys_user_permission`（GRANT / DENY）与 `user_perm_effect` 字典，支持管理员按用户增减权限。
+>   **独立模拟 IdP 与身份绑定**请再执行 **`docs/migration/V6__mock_sso.sql`**：
+>   新建 `mock_sso_account`、`sys_user_identity` 与 `identity_provider` 字典。
+>   **系统日志中心**请再执行 **`docs/migration/V7__log.sql`**：
+>   新建 `sys_log`、`log_type` / `log_level` / `log_module` 三本字典，并新增 `log:read` 权限（授予 ADMIN）。
+>   **虚拟课堂**请再执行 **`docs/migration/V8__classroom.sql`**：
+>   新建 `classroom_session`、`student_behavior_event` 两表与 `student_behavior` 字典。
 >   增量脚本一律不含 `DROP`、**可重复执行**，末尾带校验查询（**预期返回 0 行**；
 >   有输出说明库里存在字典外的旧取值，人工确认后补一条 `UPDATE` 再重跑）。
-> - **全新环境**：直接跑 `docs/init.sql`（已含 RBAC 四表、认证字段与授权种子，**无需**再跑 V3/V4）。
+> - **全新环境**：直接跑 `docs/init.sql`（已含 RBAC 五表、模拟 IdP 两表、日志表、虚拟课堂两表、认证字段与授权种子，**无需**再跑 V3~V8）。
 >
 > 2026-09-22 的数据字典变更已按此流程落库：`ai_trial_platform` 由原 `V2__data_dict.sql`（现合并至 `init.sql`）收敛，
 > **12 张表 / 110 列的类型、可空、注释与全部索引均与 `init.sql` 逐项比对通过**，
@@ -204,6 +244,33 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 > 2026-11-09 的认证增强通过 **`V4__auth.sql`** 给 `sys_user` 增加 `phone` / `email` 与唯一索引，
 > 已在实库执行并逐列比对；dev 环境由 `DataInitializer` 幂等创建 admin/teacher/student 三个演示账号。
 > 当日用临时库从 `init.sql` 全新建库后与实库做 `mysqldump --no-data` 结构比对:**16 张表 / 135 列无差异**。
+> 2026-11-17 的用户级权限覆盖（`V5__user_permission.sql`）新增 `sys_user_permission`，实库为
+> **17 张表 / 141 列**（系统类 8 + 业务类 9）；角色授权数不变，用户覆盖只影响个体有效权限。
+> 当日用临时库从 `init.sql` 全新建库并与实库做整库结构 diff：**0 差异**；`init.sql` 数据质量校验 0 行。
+> 接口与浏览器 E2E 已验证：admin 为 student `GRANT clazz:manage` / `DENY task:read` 后，
+> student 旧 JWT 的下一次请求即时生效；自锁保护、学生访问管理员接口 403、清空覆盖恢复原状均通过。
+> 2026-11-17 的模拟统一身份认证（`V6__mock_sso.sql`）新增 `mock_sso_account`、`sys_user_identity`
+> 与 `identity_provider` 字典，实库为 **19 张表 / 154 列**（系统类 10 + 业务类 9）。
+> 当日用临时库从 `init.sql` 全新建库并与实库做整库结构 diff：**0 差异**；数据质量校验 0 行。
+> 浏览器 E2E 已验证：`20240001/school123` 在模拟 IdP 登录 → 工作台（本地 student）；
+> 本地密码 `student123` 被模拟 IdP 拒绝；退出业务系统后模拟 IdP 登录态保留，可免密继续/切换账号；
+> 未绑定账号被拒绝，不自动建号。
+> 2026-11-29 的系统日志（`V7__log.sql`）新增 `sys_log` 与三本日志字典，实库为
+> **20 张表 / 173 列**（系统类 11 + 业务类 9），权限点 20 个，`ADMIN` 持有全部 20 个。
+> 当日接口 E2E 已验证：教师建班→加学生→发布任务，学生提交试讲→生成五维报告（总分 80.9），
+> 管理员日志中心能检索到登录/建班/发布任务/提交试讲/重复提交失败等记录，登录参数中的
+> `password` / `captchaCode` 均已打码；浏览器 E2E 已验证工作台、班级、任务、试讲记录、
+> 个人资料、日志中心、权限管理、评测报告（雷达图）全部正常渲染。
+> 2026-11-29 的虚拟课堂（`V8__classroom.sql`）新增 `classroom_session` /
+> `student_behavior_event` 两表与 `student_behavior` 字典，实库为 **22 张表 / 190 列**
+> （系统类 11 + 业务类 11），19 本字典、20 个权限点；两表及字典已落库并校验通过。
+> 接口 E2E：学生提交新试讲后自动颁发「时间管理」证书（HTML 可直接下载）；
+> 创建虚拟课堂（24 人）后通过 WebSocket 收到专注/走神/举手/提问事件并逐条落库；
+> 浏览器 E2E 已验证证书列表/下载、虚拟课堂座位网格与实时事件流（Chrome headless）。
+> 当前开发库保留可演示数据：班级「2024级数学1班」、两套试讲任务、80.9 分报告、
+> 教师 89.0 分批阅、时间管理证书，以及虚拟课堂会话与行为事件；日志中心已有审计记录，
+> 可直接演示筛选、详情与 Excel 导出。迭代 3 的接口 E2E 额外验证了题库/资源 CRUD、
+> 教师批阅覆盖更新、班级看板（平均分 80.9 / 及格率 100%）、学生进步曲线、成绩导出与日志导出。
 
 **评测引擎地基**是本工程目前完成度最高的部分，包含：
 
@@ -212,10 +279,13 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
   支持多个评测器共同贡献同一维度（如「教学表达」= 文本规则 60% + 普通话 ASR 40%）
 - `EvaluationEngine` 加权聚合——评测器缺失时**按剩余权重自动归一化**，
   这正是「百度 API 不可用时回退保底方案」的实现机制，引擎无需为此写特判
-- 19 项单元测试覆盖加权合并、权重归一化、契约校验、未评测判定（全项目当前 48 项测试）
+- 评测相关 27 项单元测试：引擎 19 项（加权合并、权重归一化、契约校验、未评测判定）
+  + `RuleEvaluator` 3 项（五维产出、无时长不产出时间维度、空稿问题定位）
+  + `RubricValidator` 5 项（合法 dimensions、空数组、未知维度、非正权重、重复维度）；
+  另加证书规则 3 项、虚拟课堂脚本 3 项与 RBAC/种子一致性检查；全项目当前 **73 项测试**
 
-> `RuleEvaluator` / `AsrEvaluator` / `PostureEvaluator` / `LlmEvaluator` 四个实现仍是待填充的骨架，
-> 分别在迭代 2 / 5 / 5 / 4 落地。
+> `RuleEvaluator` 已在迭代 2 落地；`AsrEvaluator` / `PostureEvaluator` / `LlmEvaluator`
+> 仍是待填充骨架，分别在迭代 5 / 5 / 4 落地。
 
 ## 开发约定（摘要）
 
@@ -244,10 +314,10 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 | 迭代 | 内容 | 状态 |
 |---|---|---|
 | 迭代 0：脚手架 | 工程骨架、统一响应/异常/分页、数据库脚本、代码规范、Git 规范 | ✅ 已完成（tag `v0.1.0-iter0`） |
-| 迭代 1：身份与课程 | 登录注册（JWT）、班级/课程管理 | 🟡 认证与授权已完成（2026-11-09），班级/课程待做 |
-| 迭代 2：核心闭环 | 任务发布、试讲提交、RuleEvaluator、评测报告 + 雷达图（前端工程已在迭代 1 提前引入） | 未开始 |
-| 迭代 3：支撑功能 | 题库资源、教师批阅、班级看板、Excel 导出、排行榜、进步曲线 | 未开始 |
-| 迭代 4：增强（可选） | 虚拟课堂简版（WebSocket 事件流）、音视频上传、达标证书、LlmEvaluator 接入 | 未开始 |
+| 迭代 1：身份与课程 | 登录注册（JWT）、班级/课程管理 | ✅ 已完成（认证 2026-11-09；班级/课程/个人资料/字典 2026-11-29） |
+| 迭代 2：核心闭环 | 任务发布、试讲提交、RuleEvaluator、评测报告 + 雷达图 | ✅ 已完成（2026-11-29；规则评测五维 + 报告雷达图） |
+| 迭代 3：支撑功能 | 题库资源、教师批阅、班级看板、Excel 导出、排行榜、进步曲线 | ✅ 已完成（2026-11-29；含日志导出） |
+| 迭代 4：增强（可选） | 虚拟课堂简版（WebSocket 事件流）、音视频上传、达标证书、LlmEvaluator 接入 | 🟡 达标证书 + 虚拟课堂已完成（2026-11-29）；音视频上传、LlmEvaluator 待做 |
 | 迭代 5：AI 音视频评测与延后项（尽力） | 普通话 ASR 评测、姿态分析、直播（SRS/HLS）、微服务最小拆分 | 未开始 |
 
 每个迭代执行：设计 → 编码 → JUnit 单测 → 演示记录（截图） → 合并 `develop` + 打 tag。

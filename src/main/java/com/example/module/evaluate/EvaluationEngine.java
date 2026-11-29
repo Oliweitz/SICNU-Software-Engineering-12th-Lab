@@ -23,7 +23,8 @@ import org.springframework.stereotype.Component;
  *   <li>评测器返回<b>未声明或未知</b>的维度时告警并忽略该条，防止契约漂移。
  * </ol>
  *
- * <p>TODO 迭代 2 补充：问题列表按级别与维度排序去重;评测结果落库（evaluation_report 表）与异步执行 （见技术方案第 8 节性能对策）。
+ * <p>迭代 2 已完成：{@code RuleEvaluator} 生产五个文本维度，问题列表随结果返回； 报告落库由 trial 模块在提交事务内完成（见 {@code
+ * TrialServiceImpl}）。慢评测的异步化留待迭代 5。
  */
 @Slf4j
 @Component

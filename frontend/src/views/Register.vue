@@ -6,6 +6,7 @@ import AuthShell from '../components/AuthShell.vue'
 import CaptchaField from '../components/CaptchaField.vue'
 import { useCaptcha } from '../composables/useCaptcha'
 import { register, sendCode } from '../api/auth'
+import { listDictItems, type DictItem } from '../api/dict'
 
 const router = useRouter()
 const formRef = ref<FormInstance>()
@@ -39,16 +40,9 @@ const form = reactive({
   confirmPassword: '',
 })
 
-const majors = [
-  { value: 'CHINESE_EDU', label: '汉语言文学' },
-  { value: 'MATH_EDU', label: '数学与应用数学' },
-  { value: 'ENGLISH_EDU', label: '英语' },
-  { value: 'POLITICS_EDU', label: '思想政治教育' },
-  { value: 'PRESCHOOL_EDU', label: '学前教育' },
-  { value: 'PRIMARY_EDU', label: '小学教育' },
-]
-
-const grades = ['2022', '2023', '2024', '2025', '2026']
+// 专业 / 年级来自数据字典（GET /api/v1/dicts/{dictType}），避免前端硬编码枚举
+const majors = ref<DictItem[]>([])
+const grades = ref<DictItem[]>([])
 
 const rules: FormRules = {
   username: [
@@ -203,8 +197,18 @@ async function submit() {
   }
 }
 
-onMounted(() => {
+onMounted(async () => {
   refreshCaptcha()
+  try {
+    const [majorItems, gradeItems] = await Promise.all([
+      listDictItems('major'),
+      listDictItems('grade'),
+    ])
+    majors.value = majorItems
+    grades.value = gradeItems
+  } catch {
+    // 字典接口异常时保留空选项，不影响账号注册主体流程
+  }
 })
 
 onBeforeUnmount(() => {
@@ -292,7 +296,12 @@ onBeforeUnmount(() => {
         </el-form-item>
         <el-form-item label="年级（选填）">
           <el-select v-model="form.grade" placeholder="请选择入学年份" clearable>
-            <el-option v-for="item in grades" :key="item" :label="`${item} 级`" :value="item" />
+            <el-option
+              v-for="item in grades"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+            />
           </el-select>
         </el-form-item>
       </div>

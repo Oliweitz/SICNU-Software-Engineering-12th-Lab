@@ -33,6 +33,7 @@ const permissionLabels: Record<string, string> = {
   'stats:global': '全局统计',
   'cert:read': '查看证书',
   'permission:manage': '权限管理',
+  'log:read': '查看系统日志',
 }
 
 const greeting = computed(() => {
@@ -59,6 +60,14 @@ const permissionTags = computed(() =>
 async function refreshPermissions() {
   await auth.refreshMe()
   ElMessage.success('权限已刷新，授权调整即时生效')
+}
+
+function goPermissions() {
+  router.push('/admin/user-permissions')
+}
+
+function goLogs() {
+  router.push('/admin/logs')
 }
 
 function logout() {
@@ -90,6 +99,17 @@ onMounted(async () => {
         <el-tag v-for="role in roleTags" :key="role" effect="plain" round>
           {{ role }}
         </el-tag>
+        <el-button
+          v-if="auth.hasPermission('permission:manage')"
+          text
+          type="primary"
+          @click="goPermissions"
+        >
+          权限管理
+        </el-button>
+        <el-button v-if="auth.hasPermission('log:read')" text type="primary" @click="goLogs">
+          系统日志
+        </el-button>
         <span class="user-name">{{ auth.user?.realName }}</span>
         <el-button text type="primary" @click="logout">退出登录</el-button>
       </div>
@@ -108,6 +128,86 @@ onMounted(async () => {
         <div class="hero-badge">
           <span class="badge-label">当前身份</span>
           <span class="badge-value">{{ roleTags.join(' / ') || '未分配角色' }}</span>
+        </div>
+      </section>
+
+      <section class="panel nav-panel">
+        <div class="panel-head">
+          <h2>功能入口</h2>
+          <span class="panel-sub">已落地模块</span>
+        </div>
+        <div class="nav-grid">
+          <button class="nav-card" @click="router.push('/classes')">
+            <span class="nav-index">01</span>
+            <strong>班级管理</strong>
+            <small>建班、课程与成员维护</small>
+          </button>
+          <button class="nav-card" @click="router.push('/tasks')">
+            <span class="nav-index">02</span>
+            <strong>试讲任务</strong>
+            <small>按班级发布 / 领取任务</small>
+          </button>
+          <button class="nav-card" @click="router.push('/resources')">
+            <span class="nav-index">03</span>
+            <strong>题库资源</strong>
+            <small>试讲题、教案与评分细则模板</small>
+          </button>
+          <button class="nav-card" @click="router.push('/stats')">
+            <span class="nav-index">04</span>
+            <strong>统计分析</strong>
+            <small>班级看板 / 排行 / 进步曲线</small>
+          </button>
+          <button class="nav-card" @click="router.push('/certs')">
+            <span class="nav-index">05</span>
+            <strong>达标证书</strong>
+            <small>技能达标认证与证书下载</small>
+          </button>
+          <button class="nav-card" @click="router.push('/classroom')">
+            <span class="nav-index">11</span>
+            <strong>虚拟课堂</strong>
+            <small>虚拟学生行为与实时互动</small>
+          </button>
+          <button class="nav-card" @click="router.push('/trials')">
+            <span class="nav-index">06</span>
+            <strong>试讲记录</strong>
+            <small>提交记录与历史成绩</small>
+          </button>
+          <button class="nav-card" @click="router.push('/reviews')">
+            <span class="nav-index">07</span>
+            <strong>
+              {{ auth.hasPermission('review:manage') ? '教师批阅' : '我的点评' }}
+            </strong>
+            <small>
+              {{
+                auth.hasPermission('review:manage')
+                  ? '打分与文字点评'
+                  : '查看教师反馈'
+              }}
+            </small>
+          </button>
+          <button class="nav-card" @click="router.push('/profile')">
+            <span class="nav-index">08</span>
+            <strong>个人资料</strong>
+            <small>专业、年级与账号信息</small>
+          </button>
+          <button
+            v-if="auth.hasPermission('log:read')"
+            class="nav-card"
+            @click="router.push('/admin/logs')"
+          >
+            <span class="nav-index">09</span>
+            <strong>系统日志</strong>
+            <small>全项目接口审计与排障</small>
+          </button>
+          <button
+            v-if="auth.hasPermission('permission:manage')"
+            class="nav-card"
+            @click="router.push('/admin/user-permissions')"
+          >
+            <span class="nav-index">10</span>
+            <strong>权限管理</strong>
+            <small>角色基线与用户级覆盖</small>
+          </button>
         </div>
       </section>
 
@@ -196,6 +296,16 @@ onMounted(async () => {
             <span class="ability-index">04</span>
             <strong>RBAC 授权</strong>
             <p>角色 → 权限码 → 接口与前端按钮双重校验</p>
+          </div>
+          <div class="ability">
+            <span class="ability-index">05</span>
+            <strong>用户级权限覆盖</strong>
+            <p>角色基线之上，按用户额外授予或单独收回权限</p>
+          </div>
+          <div class="ability">
+            <span class="ability-index">06</span>
+            <strong>系统日志中心</strong>
+            <p>全项目接口审计：操作人、IP、参数、耗时、异常与 TraceId</p>
           </div>
         </div>
       </section>
@@ -339,6 +449,53 @@ onMounted(async () => {
   font-weight: 600;
 }
 
+.nav-panel {
+  margin-bottom: 22px;
+}
+
+.nav-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.nav-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 18px;
+  text-align: left;
+  cursor: pointer;
+  background: #f7fafc;
+  border: 1px solid #e8eef4;
+  border-radius: 12px;
+  transition: all 0.18s ease;
+}
+
+.nav-card:hover {
+  background: #eef7f7;
+  border-color: #b9dede;
+  transform: translateY(-1px);
+}
+
+.nav-index {
+  font-size: 11px;
+  font-weight: 700;
+  color: #2fa5a5;
+  letter-spacing: 0.12em;
+}
+
+.nav-card strong {
+  font-size: 14px;
+  color: #17324d;
+}
+
+.nav-card small {
+  font-size: 12px;
+  color: #8aa0b3;
+}
+
 .content-grid {
   display: grid;
   grid-template-columns: 1fr 1.15fr;
@@ -416,7 +573,7 @@ onMounted(async () => {
 
 .ability-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
   gap: 18px;
   margin-top: 22px;
 }
@@ -472,6 +629,10 @@ onMounted(async () => {
     grid-template-columns: 1fr;
   }
 
+  .nav-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
   .ability-grid {
     grid-template-columns: 1fr 1fr;
   }
@@ -487,6 +648,10 @@ onMounted(async () => {
   }
 
   .ability-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .nav-grid {
     grid-template-columns: 1fr;
   }
 
