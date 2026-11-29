@@ -260,6 +260,7 @@ onBeforeUnmount(() => {
 
     <div class="sso-divider"><span>或</span></div>
     <el-button class="sso-button" @click="ssoLogin">使用学校统一身份认证登录</el-button>
+    <p class="sso-hint">统一身份认证使用独立的学校账号，与本地账号密码互不相通。</p>
 
     <div class="auth-links">
       <RouterLink to="/forgot-password">忘记密码</RouterLink>
@@ -321,5 +322,13 @@ onBeforeUnmount(() => {
   color: var(--brand-400);
   background: #eaf4fa;
   border-color: var(--brand-400);
+}
+
+.sso-hint {
+  margin: 9px 0 0;
+  font-size: 11px;
+  line-height: 1.6;
+  color: #a1adba;
+  text-align: center;
 }
 </style>

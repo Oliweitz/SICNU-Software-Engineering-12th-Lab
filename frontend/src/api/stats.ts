@@ -1,0 +1,91 @@
+import http, { type ApiResult } from './http'
+
+export interface DimensionAvg {
+  key: string
+  name: string
+  avgScore: number
+}
+
+export interface LeaderboardItem {
+  rank: number
+  studentId: number
+  username: string
+  studentName: string
+  trialCount: number
+  avgScore: number
+  bestScore: number
+  latestScore: number
+  passRate: number
+}
+
+export interface ClassStats {
+  clazzId: number
+  clazzName: string
+  teacherName: string | null
+  studentCount: number
+  taskCount: number
+  trialCount: number
+  evaluatedCount: number
+  avgScore: number
+  passRate: number
+  excellentRate: number
+  reviewCount: number
+  reviewAvgScore: number
+  dimensions: DimensionAvg[]
+  leaderboard: LeaderboardItem[]
+}
+
+export interface ProgressPoint {
+  trialId: number
+  taskId: number
+  taskTitle: string | null
+  score: number
+  createdAt: string
+}
+
+export interface StudentStats {
+  studentId: number
+  username: string
+  studentName: string
+  classNames: string[]
+  trialCount: number
+  avgScore: number
+  bestScore: number
+  latestScore: number
+  passRate: number
+  dimensions: DimensionAvg[]
+  progress: ProgressPoint[]
+}
+
+export interface GlobalStats {
+  userCount: number
+  clazzCount: number
+  taskCount: number
+  trialCount: number
+  evaluatedCount: number
+  avgScore: number
+  passRate: number
+  excellentRate: number
+}
+
+export async function getClassStats(clazzId: number): Promise<ClassStats> {
+  const response = await http.get<ApiResult<ClassStats>>(`/stats/class/${clazzId}`)
+  return response.data.data
+}
+
+export async function getStudentStats(studentId: number): Promise<StudentStats> {
+  const response = await http.get<ApiResult<StudentStats>>(`/stats/student/${studentId}`)
+  return response.data.data
+}
+
+export async function getGlobalStats(): Promise<GlobalStats> {
+  const response = await http.get<ApiResult<GlobalStats>>('/stats/global')
+  return response.data.data
+}
+
+export async function exportClassScores(clazzId: number): Promise<Blob> {
+  const response = await http.get(`/stats/class/${clazzId}/export`, {
+    responseType: 'blob',
+  })
+  return response.data as Blob
+}

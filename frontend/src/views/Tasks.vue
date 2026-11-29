@@ -1,0 +1,647 @@
+﻿<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import AppHeader from '../components/AppHeader.vue'
+import { useAuthStore } from '../stores/auth'
+import { listDictItems, toLabelMap, type DictItem } from '../api/dict'
+import { listClazzes, type Clazz } from '../api/clazz'
+import {
+  closeTask,
+  createTask,
+  listTasks,
+  updateTask,
+  type DimensionWeight,
+  type Task,
+  type TaskSaveRequest,
+} from '../api/task'
+
+const router = useRouter()
+const auth = useAuthStore()
+const canManage = computed(() => auth.hasPermission('task:manage'))
+const isStudent = computed(() => (auth.user?.roles ?? []).includes('STUDENT'))
+
+const dimensionMeta: DimensionWeight[] = [
+  { key: 'content', name: '教学内容', weight: 25 },
+  { key: 'expression', name: '教学表达', weight: 25 },
+  { key: 'posture', name: '教姿教态', weight: 15 },
+  { key: 'interaction', name: '课堂互动', weight: 15 },
+  { key: 'board', name: '板书呈现', weight: 10 },
+  { key: 'time', name: '时间管理', weight: 10 },
+]
+
+const loading = ref(false)
+const rows = ref<Task[]>([])
+const total = ref(0)
+const pageNum = ref(1)
+const pageSize = ref(10)
+const keyword = ref('')
+const status = ref('')
+const clazzFilter = ref<number | ''>('')
+
+const subjectDict = ref<DictItem[]>([])
+const stageDict = ref<DictItem[]>([])
+const textbookDict = ref<DictItem[]>([])
+const modeDict = ref<DictItem[]>([])
+const statusDict = ref<DictItem[]>([])
+const subjectLabels = computed(() => toLabelMap(subjectDict.value))
+const stageLabels = computed(() => toLabelMap(stageDict.value))
+const modeLabels = computed(() => toLabelMap(modeDict.value))
+const statusLabels = computed(() => toLabelMap(statusDict.value))
+const textbookLabels = computed(() => toLabelMap(textbookDict.value))
+
+const clazzOptions = ref<Clazz[]>([])
+
+const dialogVisible = ref(false)
+const saving = ref(false)
+const editingId = ref<number | null>(null)
+const form = reactive({
+  title: '',
+  clazzId: null as number | null,
+  subject: '',
+  stage: '',
+  textbookVersion: '',
+  mode: 'FREE',
+  durationMinutes: 10,
+  deadline: '',
+  weights: {} as Record<string, number>,
+  knowledgePoints: '',
+})
+
+async function loadDicts() {
+  try {
+    const [subjects, stages, textbooks, modes, statuses] = await Promise.all([
+      listDictItems('subject'),
+      listDictItems('stage'),
+      listDictItems('textbook_version'),
+      listDictItems('teach_mode'),
+      listDictItems('task_status'),
+    ])
+    subjectDict.value = subjects
+    stageDict.value = stages
+    textbookDict.value = textbooks
+    modeDict.value = modes
+    statusDict.value = statuses
+  } catch {
+    // 字典失败时保留编码展示
+  }
+}
+
+async function loadClazzOptions() {
+  const result = await listClazzes({ pageNum: 1, pageSize: 100 })
+  clazzOptions.value = result.records
+}
+
+async function loadRows() {
+  loading.value = true
+  try {
+    const result = await listTasks({
+      keyword: keyword.value.trim() || undefined,
+      status: status.value || undefined,
+      clazzId: clazzFilter.value === '' ? undefined : clazzFilter.value,
+      pageNum: pageNum.value,
+      pageSize: pageSize.value,
+    })
+    rows.value = result.records
+    total.value = result.total
+  } finally {
+    loading.value = false
+  }
+}
+
+function search() {
+  pageNum.value = 1
+  void loadRows()
+}
+
+function resetWeights() {
+  form.weights = Object.fromEntries(dimensionMeta.map((item) => [item.key, item.weight]))
+}
+
+function openCreate() {
+  if (clazzOptions.value.length === 0) {
+    ElMessage.warning('请先在「班级管理」中创建班级')
+    return
+  }
+  editingId.value = null
+  form.title = ''
+  form.clazzId = clazzOptions.value[0]?.id ?? null
+  form.subject = clazzOptions.value[0]?.course ?? ''
+  form.stage = ''
+  form.textbookVersion = ''
+  form.mode = 'FREE'
+  form.durationMinutes = 10
+  form.deadline = ''
+  form.knowledgePoints = ''
+  resetWeights()
+  dialogVisible.value = true
+}
+
+function openEdit(row: Task) {
+  editingId.value = row.id
+  form.title = row.title
+  form.clazzId = row.clazzId
+  form.subject = row.subject
+  form.stage = row.stage
+  form.textbookVersion = row.textbookVersion ?? ''
+  form.mode = row.mode
+  form.durationMinutes = row.durationMinutes
+  form.deadline = row.deadline ?? ''
+  resetWeights()
+  if (row.rubric?.dimensions) {
+    for (const dimension of row.rubric.dimensions) {
+      form.weights[dimension.key] = dimension.weight
+    }
+  }
+  form.knowledgePoints = (row.rubric?.knowledgePoints ?? []).join('，')
+  dialogVisible.value = true
+}
+
+function onClazzChange(clazzId: number) {
+  const selected = clazzOptions.value.find((item) => item.id === clazzId)
+  if (selected) {
+    form.subject = selected.course
+  }
+}
+
+function buildPayload(): TaskSaveRequest | null {
+  if (!form.title.trim() || !form.clazzId || !form.subject || !form.stage || !form.mode) {
+    ElMessage.warning('请完整填写任务标题、班级、学科、学段与训练模式')
+    return null
+  }
+  const dimensions = dimensionMeta.map((meta) => ({
+    key: meta.key,
+    name: meta.name,
+    weight: Number(form.weights[meta.key] ?? 0),
+  }))
+  if (dimensions.some((item) => !item.weight || item.weight <= 0)) {
+    ElMessage.warning('每个评分维度的权重都必须大于 0')
+    return null
+  }
+  return {
+    title: form.title.trim(),
+    clazzId: form.clazzId,
+    subject: form.subject,
+    stage: form.stage,
+    textbookVersion: form.textbookVersion || null,
+    mode: form.mode,
+    durationMinutes: form.durationMinutes,
+    deadline: form.deadline || null,
+    rubric: {
+      dimensions,
+      knowledgePoints: form.knowledgePoints
+        .split(/[，,、\n]/)
+        .map((item) => item.trim())
+        .filter(Boolean),
+    },
+  }
+}
+
+async function saveTask() {
+  const payload = buildPayload()
+  if (!payload) return
+  saving.value = true
+  try {
+    if (editingId.value) {
+      await updateTask(editingId.value, payload)
+      ElMessage.success('任务已更新')
+    } else {
+      await createTask(payload)
+      ElMessage.success('任务已发布')
+    }
+    dialogVisible.value = false
+    await loadRows()
+  } finally {
+    saving.value = false
+  }
+}
+
+async function close(row: Task) {
+  try {
+    await ElMessageBox.confirm(`关闭任务「${row.title}」后学生将不能继续提交试讲。`, '关闭任务', {
+      type: 'warning',
+    })
+  } catch {
+    return
+  }
+  await closeTask(row.id)
+  ElMessage.success('任务已关闭')
+  await loadRows()
+}
+
+function goSubmit(row: Task) {
+  router.push(`/tasks/${row.id}/submit`)
+}
+
+function goReport(row: Task) {
+  if (row.myTrialId) {
+    router.push(`/reports/${row.myTrialId}`)
+  }
+}
+
+function isOverdue(task: Task) {
+  return Boolean(task.deadline && new Date(task.deadline).getTime() < Date.now())
+}
+
+onMounted(async () => {
+  try {
+    await auth.refreshMe()
+  } catch {
+    return
+  }
+  await loadDicts()
+  await Promise.all([loadRows(), canManage.value ? loadClazzOptions() : Promise.resolve()])
+})
+</script>
+
+<template>
+  <div class="page">
+    <AppHeader subtitle="试讲任务 · 发布与领取" />
+
+    <main class="page-main">
+      <section class="page-head">
+        <div>
+          <p class="eyebrow">迭代 2 · 核心闭环</p>
+          <h1>试讲任务</h1>
+          <p class="page-desc">
+            教师按班级发布试讲任务，配置学段、教材版本、训练模式与评分标准；
+            师范生领取任务后提交试讲稿，系统在同一请求内完成 AI 规则评测。
+          </p>
+        </div>
+        <el-button v-if="canManage" type="primary" @click="openCreate">发布任务</el-button>
+      </section>
+
+      <section class="panel filter-panel">
+        <el-input
+          v-model="keyword"
+          placeholder="搜索任务标题"
+          clearable
+          class="filter-keyword"
+          @keyup.enter="search"
+          @clear="search"
+        />
+        <el-select v-model="clazzFilter" placeholder="班级" clearable class="filter-select">
+          <el-option
+            v-for="item in clazzOptions"
+            :key="item.id"
+            :label="item.name"
+            :value="item.id"
+          />
+        </el-select>
+        <el-select v-model="status" placeholder="状态" clearable class="filter-select">
+          <el-option
+            v-for="item in statusDict"
+            :key="item.value"
+            :label="item.label"
+            :value="item.value"
+          />
+        </el-select>
+        <el-button type="primary" @click="search">查询</el-button>
+        <el-button
+          @click="
+            keyword = '';
+            status = '';
+            clazzFilter = '';
+            search()
+          "
+        >
+          重置
+        </el-button>
+      </section>
+
+      <section class="panel table-panel">
+        <el-table v-loading="loading" :data="rows" row-key="id" size="default">
+          <el-table-column label="任务" min-width="240">
+            <template #default="{ row }">
+              <div class="task-cell">
+                <strong>{{ row.title }}</strong>
+                <span>
+                  {{ row.clazzName || '—' }} ·
+                  {{ subjectLabels[row.subject] ?? row.subject }} ·
+                  {{ stageLabels[row.stage] ?? row.stage }} ·
+                  {{ modeLabels[row.mode] ?? row.mode }}
+                </span>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="时长" width="80" align="center">
+            <template #default="{ row }">{{ row.durationMinutes }} 分钟</template>
+          </el-table-column>
+          <el-table-column label="截止时间" width="170">
+            <template #default="{ row }">
+              <span v-if="row.deadline" class="mono" :class="{ overdue: isOverdue(row) }">
+                {{ row.deadline }}
+              </span>
+              <span v-else class="muted">不限</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="状态" width="96" align="center">
+            <template #default="{ row }">
+              <el-tag
+                size="small"
+                :type="row.status === 'PUBLISHED' ? 'success' : row.status === 'CLOSED' ? 'info' : 'warning'"
+                effect="plain"
+              >
+                {{ statusLabels[row.status] ?? row.status }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="发布人" width="110">
+            <template #default="{ row }">{{ row.creatorName || '—' }}</template>
+          </el-table-column>
+          <el-table-column v-if="!isStudent" label="试讲数" width="86" align="center">
+            <template #default="{ row }">
+              <strong class="count">{{ row.trialCount }}</strong>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="190" align="center">
+            <template #default="{ row }">
+              <template v-if="isStudent">
+                <el-button
+                  v-if="!row.myTrialId && row.status === 'PUBLISHED' && !isOverdue(row)"
+                  link
+                  type="primary"
+                  @click="goSubmit(row)"
+                >
+                  去试讲
+                </el-button>
+                <el-button v-else-if="row.myTrialId" link type="success" @click="goReport(row)">
+                  查看报告
+                </el-button>
+                <span v-else class="muted">不可提交</span>
+              </template>
+              <template v-else-if="canManage">
+                <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
+                <el-button
+                  v-if="row.status === 'PUBLISHED'"
+                  link
+                  type="warning"
+                  @click="close(row)"
+                >
+                  关闭
+                </el-button>
+              </template>
+            </template>
+          </el-table-column>
+          <template #empty>
+            <el-empty description="暂无任务" :image-size="70" />
+          </template>
+        </el-table>
+
+        <el-pagination
+          v-model:current-page="pageNum"
+          v-model:page-size="pageSize"
+          class="pagination"
+          :total="total"
+          :page-sizes="[10, 20, 50]"
+          layout="total, sizes, prev, pager, next"
+          background
+          @current-change="loadRows"
+          @size-change="search"
+        />
+      </section>
+    </main>
+
+    <el-dialog
+      v-model="dialogVisible"
+      :title="editingId ? '编辑试讲任务' : '发布试讲任务'"
+      width="760px"
+    >
+      <el-form label-width="92px">
+        <el-form-item label="任务标题" required>
+          <el-input v-model="form.title" maxlength="100" placeholder="如：《分数的初步认识》无生试讲" />
+        </el-form-item>
+        <div class="form-grid">
+          <el-form-item label="发布班级" required>
+            <el-select v-model="form.clazzId" class="full" @change="onClazzChange">
+              <el-option
+                v-for="item in clazzOptions"
+                :key="item.id"
+                :label="`${item.name}（${subjectLabels[item.course] ?? item.course}）`"
+                :value="item.id"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="学科" required>
+            <el-select v-model="form.subject" class="full">
+              <el-option
+                v-for="item in subjectDict"
+                :key="item.value"
+                :label="item.label"
+                :value="item.value"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="学段" required>
+            <el-select v-model="form.stage" class="full">
+              <el-option
+                v-for="item in stageDict"
+                :key="item.value"
+                :label="item.label"
+                :value="item.value"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="教材版本">
+            <el-select v-model="form.textbookVersion" clearable class="full">
+              <el-option
+                v-for="item in textbookDict"
+                :key="item.value"
+                :label="item.label"
+                :value="item.value"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="训练模式" required>
+            <el-select v-model="form.mode" class="full">
+              <el-option
+                v-for="item in modeDict"
+                :key="item.value"
+                :label="item.label"
+                :value="item.value"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="规定时长" required>
+            <el-input-number v-model="form.durationMinutes" :min="1" :max="300" class="full" />
+          </el-form-item>
+          <el-form-item label="截止时间">
+            <el-date-picker
+              v-model="form.deadline"
+              type="datetime"
+              value-format="YYYY-MM-DD HH:mm:ss"
+              placeholder="不设截止可留空"
+              class="full"
+            />
+          </el-form-item>
+        </div>
+
+        <el-form-item label="知识点">
+          <el-input
+            v-model="form.knowledgePoints"
+            placeholder="用逗号分隔，如：平均分，分数单位，几分之一"
+          />
+        </el-form-item>
+
+        <el-form-item label="评分权重">
+          <div class="weight-grid">
+            <div v-for="meta in dimensionMeta" :key="meta.key" class="weight-item">
+              <span>{{ meta.name }}</span>
+              <el-input-number
+                v-model="form.weights[meta.key]"
+                :min="1"
+                :max="100"
+                size="small"
+                controls-position="right"
+              />
+            </div>
+          </div>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="saveTask">保存并发布</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<style scoped>
+.page {
+  min-height: 100vh;
+  background: #f4f7fa;
+}
+
+.page-main {
+  width: min(1280px, calc(100% - 64px));
+  padding: 30px 0 56px;
+  margin: 0 auto;
+}
+
+.page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 20px;
+}
+
+.eyebrow {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #2fa5a5;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.page-head h1 {
+  margin: 0 0 8px;
+  font-size: 28px;
+  color: #142d43;
+}
+
+.page-desc {
+  max-width: 860px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #6a8095;
+}
+
+.panel {
+  background: #fff;
+  border: 1px solid #e6eef5;
+  border-radius: 14px;
+}
+
+.filter-panel {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 16px 18px;
+  margin-bottom: 16px;
+}
+
+.filter-keyword {
+  width: 260px;
+}
+
+.filter-select {
+  width: 150px;
+}
+
+.table-panel {
+  padding: 8px 14px 16px;
+}
+
+.task-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.task-cell strong {
+  color: #1f3a52;
+}
+
+.task-cell span {
+  font-size: 12px;
+  color: #7d93a8;
+}
+
+.count {
+  color: #14506f;
+}
+
+.mono {
+  font-family: 'JetBrains Mono', Consolas, monospace;
+  font-size: 12px;
+  color: #4a647b;
+}
+
+.overdue {
+  color: #c0392b;
+}
+
+.muted {
+  color: #8aa0b3;
+}
+
+.pagination {
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 18px;
+}
+
+.full {
+  width: 100%;
+}
+
+.weight-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 18px;
+  width: 100%;
+}
+
+.weight-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background: #f7fafc;
+  border: 1px solid #e6eef5;
+  border-radius: 8px;
+}
+
+.weight-item span {
+  font-size: 12px;
+  color: #4a647b;
+}
+</style>

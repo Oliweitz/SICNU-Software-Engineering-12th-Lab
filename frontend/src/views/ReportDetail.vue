@@ -1,0 +1,543 @@
+﻿<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import * as echarts from 'echarts'
+import AppHeader from '../components/AppHeader.vue'
+import { useAuthStore } from '../stores/auth'
+import { getReport, type IssueItem, type Report } from '../api/trial'
+import { listReviews, type Review } from '../api/review'
+
+const route = useRoute()
+const router = useRouter()
+const auth = useAuthStore()
+
+const report = ref<Report | null>(null)
+const reviews = ref<Review[]>([])
+const loading = ref(false)
+const chartRef = ref<HTMLDivElement | null>(null)
+let chart: echarts.ECharts | null = null
+
+const dimensionLabels: Record<string, string> = {
+  content: '教学内容',
+  expression: '教学表达',
+  posture: '教姿教态',
+  interaction: '课堂互动',
+  board: '板书呈现',
+  time: '时间管理',
+}
+
+const groupedIssues = computed(() => {
+  const groups = new Map<string, IssueItem[]>()
+  for (const issue of report.value?.issues ?? []) {
+    const list = groups.get(issue.dimension)
+    if (list) list.push(issue)
+    else groups.set(issue.dimension, [issue])
+  }
+  return Array.from(groups, ([dimension, items]) => ({
+    dimension,
+    label: dimensionLabels[dimension] ?? dimension,
+    items,
+  }))
+})
+
+const scoreLevel = computed(() => {
+  const score = report.value?.totalScore ?? 0
+  if (score >= 85) return { label: '优秀', type: 'success' as const }
+  if (score >= 70) return { label: '良好', type: 'primary' as const }
+  if (score >= 60) return { label: '合格', type: 'warning' as const }
+  return { label: '待提升', type: 'danger' as const }
+})
+
+async function loadReport() {
+  loading.value = true
+  try {
+    report.value = await getReport(Number(route.params.trialId))
+    const result = await listReviews({
+      trialId: Number(route.params.trialId),
+      pageNum: 1,
+      pageSize: 100,
+    })
+    reviews.value = result.records
+    await nextTick()
+    renderChart()
+  } finally {
+    loading.value = false
+  }
+}
+
+function renderChart() {
+  if (!chartRef.value || !report.value) return
+  if (!chart) {
+    chart = echarts.init(chartRef.value)
+  }
+  const dimensions = report.value.dimensions.length
+    ? report.value.dimensions
+    : Object.entries(dimensionLabels).map(([key, name]) => ({
+        key,
+        name,
+        score: 0,
+        weight: 0,
+      }))
+  chart.setOption({
+    tooltip: { trigger: 'item' },
+    radar: {
+      indicator: dimensions.map((item) => ({ name: item.name, max: 100 })),
+      radius: '68%',
+      splitNumber: 4,
+      axisName: { color: '#4a647b', fontSize: 13 },
+      splitLine: { lineStyle: { color: '#e3edf5' } },
+      splitArea: {
+        areaStyle: { color: ['#ffffff', '#f7fafc'] },
+      },
+      axisLine: { lineStyle: { color: '#e3edf5' } },
+    },
+    series: [
+      {
+        type: 'radar',
+        symbolSize: 7,
+        lineStyle: { width: 2, color: '#2fa5a5' },
+        itemStyle: { color: '#14506f' },
+        areaStyle: { color: 'rgba(47, 165, 165, 0.22)' },
+        data: [
+          {
+            value: dimensions.map((item) => item.score),
+            name: '本次得分',
+          },
+        ],
+      },
+    ],
+  })
+}
+
+function issueTagType(level: string): 'success' | 'warning' | 'danger' | 'info' {
+  if (level === 'ERROR') return 'danger'
+  if (level === 'WARN') return 'warning'
+  return 'info'
+}
+
+function issueLevelLabel(level: string) {
+  if (level === 'ERROR') return '严重'
+  if (level === 'WARN') return '警告'
+  return '提示'
+}
+
+function onResize() {
+  chart?.resize()
+}
+
+onMounted(async () => {
+  try {
+    await auth.refreshMe()
+  } catch {
+    return
+  }
+  await loadReport()
+  window.addEventListener('resize', onResize)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', onResize)
+  chart?.dispose()
+  chart = null
+})
+</script>
+
+<template>
+  <div class="page">
+    <AppHeader subtitle="评测报告 · 能力雷达图" />
+
+    <main v-loading="loading" class="page-main">
+      <section class="page-head">
+        <div>
+          <p class="eyebrow">UC-S05 · 查看 AI 评测报告</p>
+          <h1>{{ report?.taskTitle || '评测报告' }}</h1>
+          <p class="page-desc">
+            报告由规则引擎在提交试讲时同步生成：分数、维度雷达图、问题定位与逐条改进建议。
+          </p>
+        </div>
+        <div class="head-actions">
+          <el-button @click="router.push('/tasks')">任务列表</el-button>
+          <el-button @click="router.push('/trials')">试讲记录</el-button>
+        </div>
+      </section>
+
+      <template v-if="report">
+        <section class="score-banner">
+          <div class="score-main">
+            <span class="score-label">总分</span>
+            <strong>{{ report.totalScore.toFixed(1) }}</strong>
+            <el-tag :type="scoreLevel.type" effect="dark">{{ scoreLevel.label }}</el-tag>
+          </div>
+          <div class="score-meta">
+            <div>
+              <span>学生</span>
+              <strong>{{ report.studentName }}</strong>
+            </div>
+            <div>
+              <span>评测引擎</span>
+              <strong>{{ report.evaluatorType }}</strong>
+            </div>
+            <div>
+              <span>评测时间</span>
+              <strong>{{ report.createdAt }}</strong>
+            </div>
+          </div>
+        </section>
+
+        <div class="report-grid">
+          <section class="panel chart-panel">
+            <div class="panel-head">
+              <h2>能力维度雷达</h2>
+              <span>{{ report.dimensions.length }} 个维度</span>
+            </div>
+            <div ref="chartRef" class="chart"></div>
+          </section>
+
+          <section class="panel dimensions-panel">
+            <div class="panel-head"><h2>维度得分</h2></div>
+            <div class="dimension-list">
+              <div v-for="item in report.dimensions" :key="item.key" class="dimension-row">
+                <div class="dimension-info">
+                  <strong>{{ item.name }}</strong>
+                  <small>权重 {{ item.weight }}</small>
+                </div>
+                <el-progress
+                  :percentage="Math.round(item.score)"
+                  :stroke-width="10"
+                  :color="item.score >= 80 ? '#2fa56a' : item.score >= 60 ? '#e6a23c' : '#d9534f'"
+                />
+                <span class="dimension-score">{{ item.score.toFixed(1) }}</span>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <section class="panel review-panel">
+          <div class="panel-head">
+            <h2>教师点评</h2>
+            <span>{{ reviews.length }} 条</span>
+          </div>
+          <el-empty
+            v-if="reviews.length === 0"
+            description="暂无教师点评，教师批阅后会显示在这里"
+          />
+          <div v-else class="review-list">
+            <article v-for="review in reviews" :key="review.id" class="review-item">
+              <header>
+                <strong>{{ review.teacherName }}</strong>
+                <el-tag type="success" size="small">{{ review.score.toFixed(1) }} 分</el-tag>
+                <span>{{ review.createdAt }}</span>
+              </header>
+              <p>{{ review.comment || '教师未填写文字点评' }}</p>
+            </article>
+          </div>
+        </section>
+
+        <section class="panel issue-panel">
+          <div class="panel-head">
+            <h2>问题定位与改进建议</h2>
+            <span>{{ report.issues.length }} 条</span>
+          </div>
+          <el-empty v-if="report.issues.length === 0" description="本次评测没有发现问题" />
+          <div v-else class="issue-groups">
+            <section v-for="group in groupedIssues" :key="group.dimension" class="issue-group">
+              <header>
+                <h3>{{ group.label }}</h3>
+                <span>{{ group.items.length }} 条</span>
+              </header>
+              <div v-for="(issue, index) in group.items" :key="index" class="issue-item">
+                <div class="issue-title">
+                  <el-tag :type="issueTagType(issue.level)" size="small" effect="plain">
+                    {{ issueLevelLabel(issue.level) }}
+                  </el-tag>
+                  <strong>{{ issue.title }}</strong>
+                </div>
+                <p class="issue-detail">{{ issue.detail }}</p>
+                <p class="issue-suggestion">建议：{{ issue.suggestion }}</p>
+              </div>
+            </section>
+          </div>
+        </section>
+      </template>
+
+      <el-empty v-else-if="!loading" description="报告不存在或尚未生成" />
+    </main>
+  </div>
+</template>
+
+<style scoped>
+.page {
+  min-height: 100vh;
+  background: #f4f7fa;
+}
+
+.page-main {
+  width: min(1280px, calc(100% - 64px));
+  padding: 30px 0 56px;
+  margin: 0 auto;
+}
+
+.page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 18px;
+}
+
+.eyebrow {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #2fa5a5;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.page-head h1 {
+  margin: 0 0 8px;
+  font-size: 27px;
+  color: #142d43;
+}
+
+.page-desc {
+  margin: 0;
+  font-size: 13px;
+  color: #6a8095;
+}
+
+.head-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.score-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 22px 28px;
+  margin-bottom: 16px;
+  color: #fff;
+  background: linear-gradient(120deg, #14506f, #2fa5a5);
+  border-radius: 16px;
+}
+
+.score-main {
+  display: flex;
+  gap: 16px;
+  align-items: baseline;
+}
+
+.score-label {
+  font-size: 14px;
+  opacity: 0.85;
+}
+
+.score-main strong {
+  font-size: 48px;
+  line-height: 1;
+}
+
+.score-meta {
+  display: flex;
+  gap: 34px;
+}
+
+.score-meta div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.score-meta span {
+  font-size: 12px;
+  opacity: 0.75;
+}
+
+.score-meta strong {
+  font-size: 14px;
+}
+
+.report-grid {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.panel {
+  padding: 18px 20px;
+  background: #fff;
+  border: 1px solid #e6eef5;
+  border-radius: 14px;
+}
+
+.panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.panel-head h2 {
+  margin: 0;
+  font-size: 16px;
+  color: #1f3a52;
+}
+
+.panel-head span {
+  font-size: 12px;
+  color: #8aa0b3;
+}
+
+.chart {
+  height: 360px;
+}
+
+.dimension-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 6px;
+}
+
+.dimension-row {
+  display: grid;
+  grid-template-columns: 120px 1fr 54px;
+  gap: 12px;
+  align-items: center;
+}
+
+.dimension-info {
+  display: flex;
+  flex-direction: column;
+}
+
+.dimension-info strong {
+  font-size: 13px;
+  color: #35516b;
+}
+
+.dimension-info small {
+  font-size: 11px;
+  color: #9aacbc;
+}
+
+.dimension-score {
+  font-size: 14px;
+  font-weight: 600;
+  color: #14506f;
+  text-align: right;
+}
+
+.review-panel {
+  margin-bottom: 16px;
+}
+
+.review-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.review-item {
+  padding: 12px 14px;
+  background: #f7fafc;
+  border: 1px solid #e6eef5;
+  border-radius: 10px;
+}
+
+.review-item header {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.review-item header strong {
+  font-size: 13px;
+  color: #35516b;
+}
+
+.review-item header span {
+  font-size: 11px;
+  color: #9aacbc;
+}
+
+.review-item p {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.65;
+  color: #6a8095;
+}
+
+.issue-groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.issue-group {
+  padding: 14px;
+  border: 1px solid #eef3f8;
+  border-radius: 12px;
+}
+
+.issue-group > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.issue-group h3 {
+  margin: 0;
+  font-size: 14px;
+  color: #1f3a52;
+}
+
+.issue-group header span {
+  font-size: 11px;
+  color: #8aa0b3;
+}
+
+.issue-item + .issue-item {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed #e6eef5;
+}
+
+.issue-title {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.issue-title strong {
+  font-size: 13px;
+  color: #35516b;
+}
+
+.issue-detail,
+.issue-suggestion {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.65;
+  color: #6a8095;
+}
+
+.issue-suggestion {
+  color: #2f7d7d;
+}
+
+@media (max-width: 1080px) {
+  .report-grid,
+  .issue-groups {
+    grid-template-columns: 1fr;
+  }
+
+  .score-banner {
+    flex-direction: column;
+    gap: 16px;
+    align-items: flex-start;
+  }
+}
+</style>

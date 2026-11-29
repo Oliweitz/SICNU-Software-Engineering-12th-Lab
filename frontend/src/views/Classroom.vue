@@ -1,0 +1,631 @@
+﻿<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import AppHeader from '../components/AppHeader.vue'
+import { useAuthStore } from '../stores/auth'
+import { listTrials, type Trial } from '../api/trial'
+import { listDictItems, toLabelMap, type DictItem } from '../api/dict'
+import {
+  classroomWebSocketUrl,
+  createClassroom,
+  endClassroom,
+  type ClassroomEvent,
+  type ClassroomSession,
+} from '../api/classroom'
+
+interface Seat {
+  no: number
+  behavior: string
+  content: string
+}
+
+interface FeedItem {
+  key: number
+  time: string
+  type: 'EVENT' | 'SYSTEM' | 'TEACHER'
+  text: string
+  behavior?: string
+}
+
+const route = useRoute()
+const auth = useAuthStore()
+const canSendMessage = computed(() => auth.hasPermission('review:manage'))
+
+const trials = ref<Trial[]>([])
+const selectedTrialId = ref<number | null>(null)
+const studentCount = ref(24)
+const mode = ref('FREE')
+const modeDict = ref<DictItem[]>([])
+const modeLabels = computed(() => toLabelMap(modeDict.value))
+const behaviorLabels: Record<string, string> = {
+  FOCUS: '专注',
+  DISTRACT: '走神',
+  RAISE_HAND: '举手',
+  ASK: '提问',
+  WHISPER: '小声说话',
+}
+
+const starting = ref(false)
+const ending = ref(false)
+const session = ref<ClassroomSession | null>(null)
+const seats = ref<Seat[]>([])
+const feed = ref<FeedItem[]>([])
+const connected = ref(false)
+const teacherMessage = ref('')
+let socket: WebSocket | null = null
+let feedKey = 0
+
+const selectedTrial = computed(() =>
+  trials.value.find((item) => item.id === selectedTrialId.value),
+)
+
+function pushFeed(item: Omit<FeedItem, 'key'>) {
+  feed.value.unshift({ ...item, key: ++feedKey })
+  if (feed.value.length > 120) {
+    feed.value.length = 120
+  }
+}
+
+async function loadTrials() {
+  const result = await listTrials({ pageNum: 1, pageSize: 100 })
+  trials.value = result.records
+  const queryTrialId = Number(route.query.trialId)
+  if (queryTrialId && result.records.some((item) => item.id === queryTrialId)) {
+    selectedTrialId.value = queryTrialId
+  } else if (result.records.length) {
+    selectedTrialId.value = result.records[0].id
+  }
+}
+
+function buildSeats(count: number) {
+  seats.value = Array.from({ length: count }, (_, index) => ({
+    no: index + 1,
+    behavior: 'FOCUS',
+    content: '',
+  }))
+}
+
+function startSeatUpdate(event: ClassroomEvent) {
+  const index = event.studentNo - 1
+  if (index < 0 || index >= seats.value.length) return
+  seats.value[index] = {
+    ...seats.value[index],
+    behavior: event.behavior,
+    content: event.payload?.content ?? '',
+  }
+}
+
+function connectWebSocket(sessionId: number) {
+  socket?.close()
+  socket = new WebSocket(classroomWebSocketUrl(sessionId, auth.token))
+  socket.onopen = () => {
+    connected.value = true
+  }
+  socket.onmessage = (event) => {
+    try {
+      const message = JSON.parse(event.data as string) as {
+        type: string
+        studentNo?: number
+        behavior?: string
+        payload?: { content?: string }
+        content?: string
+        occurredAt?: string
+      }
+      if (message.type === 'CONNECTED') {
+        pushFeed({ time: '', type: 'SYSTEM', text: '虚拟课堂已连接，行为事件即将开始' })
+      } else if (message.type === 'EVENT' && message.studentNo && message.behavior) {
+        const classroomEvent: ClassroomEvent = {
+          id: 0,
+          sessionId,
+          studentNo: message.studentNo,
+          behavior: message.behavior,
+          occurredAt: message.occurredAt ?? '',
+          payload: message.payload ?? null,
+        }
+        startSeatUpdate(classroomEvent)
+        if (session.value) {
+          session.value = {
+            ...session.value,
+            eventCount: session.value.eventCount + 1,
+          }
+        }
+        pushFeed({
+          time: message.occurredAt ?? '',
+          type: 'EVENT',
+          behavior: message.behavior,
+          text: `${message.studentNo} 号学生：${
+            behaviorLabels[message.behavior] ?? message.behavior
+          }${message.payload?.content ? ` · ${message.payload.content}` : ''}`,
+        })
+      } else if (message.type === 'TEACHER_MESSAGE') {
+        pushFeed({
+          time: message.occurredAt ?? '',
+          type: 'TEACHER',
+          text: `教师：${message.content ?? ''}`,
+        })
+      } else if (message.type === 'CLASSROOM_END') {
+        if (session.value) {
+          session.value = { ...session.value, status: 'ENDED' }
+        }
+        pushFeed({ time: message.occurredAt ?? '', type: 'SYSTEM', text: '课堂脚本播放结束' })
+      }
+    } catch {
+      // 忽略非 JSON 消息
+    }
+  }
+  socket.onclose = () => {
+    connected.value = false
+  }
+}
+
+async function start() {
+  if (!selectedTrialId.value) {
+    ElMessage.warning('请选择一次试讲')
+    return
+  }
+  starting.value = true
+  try {
+    const created = await createClassroom({
+      trialId: selectedTrialId.value,
+      studentCount: studentCount.value,
+      mode: mode.value,
+    })
+    session.value = created
+    buildSeats(created.studentCount)
+    feed.value = []
+    await nextTick()
+    connectWebSocket(created.id)
+    ElMessage.success('虚拟课堂已创建')
+  } finally {
+    starting.value = false
+  }
+}
+
+async function end() {
+  if (!session.value) return
+  ending.value = true
+  try {
+    session.value = await endClassroom(session.value.id)
+    pushFeed({ time: '', type: 'SYSTEM', text: '教师已结束课堂' })
+    socket?.close()
+  } finally {
+    ending.value = false
+  }
+}
+
+function sendMessage() {
+  if (!socket || socket.readyState !== WebSocket.OPEN) {
+    ElMessage.warning('WebSocket 尚未连接')
+    return
+  }
+  const content = teacherMessage.value.trim()
+  if (!content) return
+  socket.send(JSON.stringify({ type: 'TEACHER_MESSAGE', content }))
+  teacherMessage.value = ''
+}
+
+function behaviorClass(behavior: string) {
+  return `seat-${behavior.toLowerCase()}`
+}
+
+onMounted(async () => {
+  try {
+    await auth.refreshMe()
+  } catch {
+    return
+  }
+  try {
+    modeDict.value = await listDictItems('teach_mode')
+  } catch {
+    // 字典异常时保留默认模式
+  }
+  await loadTrials()
+})
+
+onBeforeUnmount(() => {
+  socket?.close()
+  socket = null
+})
+</script>
+
+<template>
+  <div class="page">
+    <AppHeader subtitle="虚拟课堂 · 实时行为事件流" />
+
+    <main class="page-main">
+      <section class="page-head">
+        <div>
+          <p class="eyebrow">迭代 4 · AI 虚拟课堂</p>
+          <h1>虚拟课堂</h1>
+          <p class="page-desc">
+            为一次试讲创建虚拟学生课堂：后端生成「专注 / 走神 / 举手 / 提问 / 小声说话」行为脚本，
+            通过 WebSocket 实时推送并落库，教师可实时观察课堂状态并发送文字提醒。
+          </p>
+        </div>
+        <el-button @click="loadTrials">刷新试讲</el-button>
+      </section>
+
+      <section class="panel setup-panel">
+        <el-select
+          v-model="selectedTrialId"
+          placeholder="选择试讲"
+          class="trial-select"
+          filterable
+        >
+          <el-option
+            v-for="item in trials"
+            :key="item.id"
+            :label="`${item.taskTitle || '试讲 #' + item.id} · ${item.studentName || ''}`"
+            :value="item.id"
+          />
+        </el-select>
+        <el-input-number v-model="studentCount" :min="1" :max="100" />
+        <span class="hint">名虚拟学生</span>
+        <el-select v-model="mode" class="mode-select">
+          <el-option
+            v-for="item in modeDict"
+            :key="item.value"
+            :label="item.label"
+            :value="item.value"
+          />
+        </el-select>
+        <el-button
+          type="primary"
+          :loading="starting"
+          :disabled="!!session && session.status === 'RUNNING'"
+          @click="start"
+        >
+          开始虚拟课堂
+        </el-button>
+        <el-button
+          v-if="session && session.status === 'RUNNING'"
+          type="warning"
+          :loading="ending"
+          @click="end"
+        >
+          结束课堂
+        </el-button>
+        <el-tag v-if="session" :type="session.status === 'RUNNING' ? 'success' : 'info'">
+          {{ session.status === 'RUNNING' ? '进行中' : '已结束' }}
+        </el-tag>
+        <el-tag v-if="session" type="info" effect="plain">
+          {{ modeLabels[session.mode] ?? session.mode }} · {{ session.eventCount }} 条事件
+        </el-tag>
+      </section>
+
+      <el-alert
+        v-if="!trials.length"
+        type="warning"
+        :closable="false"
+        show-icon
+        title="暂无可选择的试讲"
+        description="请先在任务列表提交一次试讲，再创建虚拟课堂。"
+      />
+
+      <div v-if="session" class="classroom-grid">
+        <section class="panel seats-panel">
+          <div class="panel-head">
+            <h2>{{ session.taskTitle }}</h2>
+            <span>{{ connected ? '实时连接中' : '连接已断开' }}</span>
+          </div>
+          <div class="seat-grid" :style="{ '--cols': Math.min(8, Math.max(4, Math.ceil(Math.sqrt(seats.length)))) }">
+            <div
+              v-for="seat in seats"
+              :key="seat.no"
+              class="seat"
+              :class="behaviorClass(seat.behavior)"
+              :title="`${seat.no} 号 · ${behaviorLabels[seat.behavior] ?? seat.behavior}${
+                seat.content ? ' · ' + seat.content : ''
+              }`"
+            >
+              <span class="seat-no">{{ seat.no }}</span>
+              <span class="seat-face">
+                {{
+                  seat.behavior === 'RAISE_HAND'
+                    ? '✋'
+                    : seat.behavior === 'ASK'
+                      ? '❓'
+                      : seat.behavior === 'DISTRACT'
+                        ? '😶'
+                        : seat.behavior === 'WHISPER'
+                          ? '💬'
+                          : '🙂'
+                }}
+              </span>
+              <span class="seat-label">{{ behaviorLabels[seat.behavior] ?? seat.behavior }}</span>
+            </div>
+          </div>
+          <div class="legend">
+            <span v-for="(label, key) in behaviorLabels" :key="key" class="legend-item">
+              <i class="dot" :class="behaviorClass(key)"></i>{{ label }}
+            </span>
+          </div>
+        </section>
+
+        <section class="panel feed-panel">
+          <div class="panel-head">
+            <h2>行为事件流</h2>
+            <span>{{ feed.length }} 条</span>
+          </div>
+          <div class="feed">
+            <div v-for="item in feed" :key="item.key" class="feed-item" :class="item.type.toLowerCase()">
+              <span class="feed-time">{{ item.time || '—' }}</span>
+              <el-tag
+                v-if="item.type === 'EVENT'"
+                size="small"
+                effect="plain"
+                :type="item.behavior === 'DISTRACT' || item.behavior === 'WHISPER' ? 'warning' : 'success'"
+              >
+                {{ behaviorLabels[item.behavior ?? ''] ?? item.behavior }}
+              </el-tag>
+              <span class="feed-text">{{ item.text }}</span>
+            </div>
+            <el-empty v-if="feed.length === 0" description="等待课堂事件…" :image-size="60" />
+          </div>
+          <div v-if="canSendMessage" class="message-bar">
+            <el-input
+              v-model="teacherMessage"
+              placeholder="教师提醒，如：请同学们看黑板"
+              maxlength="100"
+              @keyup.enter="sendMessage"
+            />
+            <el-button type="primary" @click="sendMessage">发送</el-button>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+</template>
+
+<style scoped>
+.page {
+  min-height: 100vh;
+  background: #f4f7fa;
+}
+
+.page-main {
+  width: min(1360px, calc(100% - 64px));
+  padding: 30px 0 56px;
+  margin: 0 auto;
+}
+
+.page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 18px;
+}
+
+.eyebrow {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #2fa5a5;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.page-head h1 {
+  margin: 0 0 8px;
+  font-size: 28px;
+  color: #142d43;
+}
+
+.page-desc {
+  max-width: 900px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #6a8095;
+}
+
+.panel {
+  background: #fff;
+  border: 1px solid #e6eef5;
+  border-radius: 14px;
+}
+
+.setup-panel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  padding: 16px 18px;
+  margin-bottom: 16px;
+}
+
+.trial-select {
+  width: 340px;
+}
+
+.mode-select {
+  width: 150px;
+}
+
+.hint {
+  font-size: 12px;
+  color: #8aa0b3;
+}
+
+.classroom-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.seats-panel,
+.feed-panel {
+  padding: 18px 20px;
+}
+
+.panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.panel-head h2 {
+  margin: 0;
+  font-size: 16px;
+  color: #1f3a52;
+}
+
+.panel-head span {
+  font-size: 12px;
+  color: #8aa0b3;
+}
+
+.seat-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  gap: 10px;
+}
+
+.seat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: center;
+  padding: 10px 6px;
+  background: #f7fafc;
+  border: 1px solid #e6eef5;
+  border-radius: 10px;
+  transition: all 0.3s ease;
+}
+
+.seat-face {
+  font-size: 20px;
+}
+
+.seat-no {
+  font-size: 10px;
+  color: #9aacbc;
+}
+
+.seat-label {
+  font-size: 11px;
+  color: #6a8095;
+}
+
+.seat-focus {
+  background: #eef8f2;
+  border-color: #c8e8d7;
+}
+
+.seat-distract {
+  background: #fff5e8;
+  border-color: #f3d9b5;
+}
+
+.seat-raise_hand {
+  background: #eaf3ff;
+  border-color: #c2daf8;
+  transform: translateY(-2px);
+}
+
+.seat-ask {
+  background: #f1edff;
+  border-color: #d6ccf5;
+  transform: translateY(-2px);
+}
+
+.seat-whisper {
+  background: #fffbe6;
+  border-color: #f0e3a5;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding-top: 14px;
+  margin-top: 14px;
+  border-top: 1px dashed #e6eef5;
+}
+
+.legend-item {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+  color: #6a8095;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.dot.seat-focus {
+  background: #2fa56a;
+}
+
+.dot.seat-distract {
+  background: #e6a23c;
+}
+
+.dot.seat-raise_hand {
+  background: #4f8fd8;
+}
+
+.dot.seat-ask {
+  background: #8b6fd8;
+}
+
+.dot.seat-whisper {
+  background: #d4b106;
+}
+
+.feed {
+  max-height: 460px;
+  overflow-y: auto;
+}
+
+.feed-item {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 8px 0;
+  border-bottom: 1px solid #f0f4f8;
+  font-size: 12px;
+  color: #4a647b;
+}
+
+.feed-time {
+  flex: 0 0 66px;
+  font-family: 'JetBrains Mono', Consolas, monospace;
+  font-size: 10px;
+  color: #9aacbc;
+}
+
+.feed-text {
+  line-height: 1.55;
+}
+
+.feed-item.system .feed-text {
+  color: #2fa5a5;
+}
+
+.feed-item.teacher .feed-text {
+  color: #14506f;
+  font-weight: 600;
+}
+
+.message-bar {
+  display: flex;
+  gap: 8px;
+  padding-top: 12px;
+  margin-top: 12px;
+  border-top: 1px dashed #e6eef5;
+}
+
+@media (max-width: 1080px) {
+  .classroom-grid {
+    grid-template-columns: 1fr;
+  }
+}
+</style>
