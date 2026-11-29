@@ -25,6 +25,19 @@
 --      sys_user.role 单列与字典 user_role 一并移除，角色取值权威源改为 sys_role。
 --   5. V4（认证增强，2026-11-09）：sys_user 新增 phone / email 两列及唯一索引，
 --      用于短信/邮箱验证码登录与找回密码；存量环境执行 docs/migration/V4__auth.sql。
+--   6. V5（用户级权限覆盖，2026-11-17）：新增 sys_user_permission 表（GRANT / DENY）
+--      与字典 user_perm_effect，在角色基线之上支持按用户额外授予或单独收回权限；
+--      存量环境执行 docs/migration/V5__user_permission.sql。
+--   7. V6（模拟统一身份认证，2026-11-17）：新增 mock_sso_account（独立模拟学校账号）
+--      与 sys_user_identity（外部身份绑定）两表及 identity_provider 字典；
+--      模拟 IdP 用独立账号 + 登录态 Cookie + 一次性 ticket 完成 SSO；
+--      存量环境执行 docs/migration/V6__mock_sso.sql。
+--   8. V7（系统日志，2026-11-29）：新增 sys_log（操作 / 登录 / 异常日志）与
+--      log_type / log_level / log_module 三本字典，新增 log:read 权限点；
+--      日志仅追加、不修改，供管理员界面审计查询；存量环境执行 docs/migration/V7__log.sql。
+--   9. V8（虚拟课堂，2026-11-29）：新增 classroom_session（虚拟课堂会话）与
+--      student_behavior_event（虚拟学生行为事件）两表及 student_behavior 字典；
+--      WebSocket 事件流实时落库；存量环境执行 docs/migration/V8__classroom.sql。
 --
 -- ⚠️ 本脚本含 DROP DATABASE，会清空同名库的全部数据！
 --    仅用于全新环境初始化；已有数据的环境请勿执行，改用 docs/migration/ 的增量脚本。
@@ -50,14 +63,15 @@ SET NAMES utf8mb4;
 --   | 教师   | 建班、管理学生、发布任务（含评分标准）、批阅试讲、查看班级统计 |
 --   | 管理员 | 用户与字典维护、题库/资源维护、评测与证书规则配置 |
 --
--- 1.3 数据对象（实体）清单（16 张表）
---   系统类（7）：sys_user 用户、sys_role 角色、sys_permission 权限点、
+-- 1.3 数据对象（实体）清单（22 张表）
+--   系统类（11）：sys_user 用户、sys_role 角色、sys_permission 权限点、
 --              sys_user_role 用户-角色、sys_role_permission 角色-权限、
+--              sys_user_permission 用户-权限覆盖、sys_user_identity 外部身份绑定、
+--              mock_sso_account 模拟学校账号（仅演示）、sys_log 系统日志、
 --              sys_dict_type 字典类型、sys_dict_item 字典项
---   业务类（9）：clazz 班级、clazz_student 班级-学生、task 试讲任务、trial 试讲记录、
+--   业务类（11）：clazz 班级、clazz_student 班级-学生、task 试讲任务、trial 试讲记录、
 --           evaluation_report 评测报告、review 教师批阅、certificate 达标证书、
---           question_bank 题库、resource 资源
---   预留（迭代 4，暂不建表）：classroom_session 虚拟课堂会话、
+--           question_bank 题库、resource 资源、classroom_session 虚拟课堂会话、
 --           student_behavior_event 虚拟学生行为事件
 --
 -- 1.4 数据量与性能假设（当前阶段）
@@ -74,6 +88,10 @@ SET NAMES utf8mb4;
 --   R-6 业务数据一律逻辑删除（deleted），不做物理删除。
 --   R-7 权限模型为 RBAC：用户经 sys_user_role 关联多个角色（STUDENT / TEACHER / ADMIN），
 --       角色经 sys_role_permission 关联权限点；鉴权只认权限码，不硬编码角色判断。
+--       用户级覆盖 sys_user_permission 可在角色基线之上额外授予（GRANT）或单独收回（DENY）：
+--       有效权限 =（所属角色的权限并集 ∪ GRANT）− DENY。
+--   R-8 统一身份认证只做身份确认：CAS/OIDC 返回的外部身份必须经 sys_user_identity
+--       绑定到本地 sys_user，未绑定不自动建号；本地 RBAC 才是授权判据。
 
 -- ============================================================
 -- 二、概念结构设计（E-R）
@@ -82,7 +100,9 @@ SET NAMES utf8mb4;
 --   sys_user(id)、clazz(id)、clazz_student(id)、task(id)、trial(id)、
 --   evaluation_report(id)、review(id)、certificate(id)、question_bank(id)、
 --   resource(id)、sys_dict_type(id)、sys_dict_item(id)、
---   sys_role(id)、sys_permission(id)、sys_user_role(id)、sys_role_permission(id)
+--   sys_role(id)、sys_permission(id)、sys_user_role(id)、sys_role_permission(id)、
+--   sys_user_permission(id)、sys_user_identity(id)、mock_sso_account(id)、sys_log(id)、
+--   classroom_session(id)、student_behavior_event(id)
 --
 -- 2.2 实体间联系（基数）
 --   sys_user(教师) 1 ──< N clazz                    （clazz.teacher_id）
@@ -98,6 +118,11 @@ SET NAMES utf8mb4;
 --   sys_dict_type 1 ──< N sys_dict_item             （按 dict_type 编码关联）
 --   sys_user N ──< sys_user_role >── N sys_role     （M:N，一个用户可有多角色）
 --   sys_role N ──< sys_role_permission >── N sys_permission（M:N，角色授权的权限点）
+--   sys_user N ──< sys_user_permission >── N sys_permission（M:N，用户级覆盖：
+--                 effect=GRANT 额外授予 / DENY 单独收回；与角色基线取并集后再减 DENY）
+--   sys_user 1 ──< N sys_user_identity            （外部身份绑定：
+--                 provider=CAS_MOCK/CAS_REAL/OIDC + external_id；CAS 回调据此找本地用户）
+--   mock_sso_account 为独立模拟 IdP 账号，仅在 mock 模式使用，不参与本地业务授权
 --   question_bank / resource 为独立主数据，被引用时以「复制快照」方式进入业务表
 --     （resource(type=RUBRIC) → task.rubric_json），不建立强引用。
 --
@@ -111,6 +136,9 @@ SET NAMES utf8mb4;
 --        └──<[review]、[certificate]
 --   [sys_dict_type]──<[sys_dict_item]
 --   [sys_user]──<[sys_user_role]>──[sys_role]──<[sys_role_permission]>──[sys_permission]
+--        ├──────<[sys_user_permission：GRANT / DENY]>───────────────┘
+--        └──────<[sys_user_identity]>──[CAS_MOCK / CAS_REAL / OIDC]
+--   [mock_sso_account]  （仅 mock 模式：学校账号 → CAS ticket → 绑定解析）
 --   [question_bank]   [resource]
 
 -- ============================================================
@@ -147,6 +175,19 @@ SET NAMES utf8mb4;
 --   sys_user_role(id, user_id{FK}, role_id{FK}, created_at, [UK(user_id, role_id)])
 --   sys_role_permission(id, role_id{FK}, permission_id{FK}, created_at,
 --                       [UK(role_id, permission_id)])
+--   sys_user_permission(id, user_id{FK}, permission_id{FK}, effect, created_at,
+--                       updated_at, [UK(user_id, permission_id)])
+--   sys_user_identity(id, user_id{FK}, provider, external_id, created_at, updated_at,
+--                     [UK(provider, external_id)], idx(user_id, provider))
+--   mock_sso_account(id, external_id[UK], password, display_name, enabled,
+--                    created_at, updated_at)          ← 仅 mock 演示，不参与本地授权
+--   sys_log(id, log_type, log_level, module, action, trace_id, user_id, username,
+--           ip, method, uri, params, http_status, result_code, success, duration_ms,
+--           error_message, user_agent, created_at)   ← 仅追加，无 updated_at / deleted
+--   classroom_session(id, trial_id{FK}, student_count, mode, script_json,
+--           started_at, ended_at, created_at, updated_at, deleted)
+--   student_behavior_event(id, session_id{FK}, student_no, behavior, occurred_at,
+--           payload_json, created_at)               ← 仅追加，无 updated_at / deleted
 --
 -- 3.2 范式与反范式
 --   全部关系模式满足 3NF：非主属性完全依赖主键，无传递依赖。
@@ -160,7 +201,8 @@ SET NAMES utf8mb4;
 --   所有表使用代理主键 id BIGINT AUTO_INCREMENT；
 --   业务唯一性用唯一键表达：username、dict_type、(dict_type,item_value)、
 --   (clazz_id,student_id)、trial_id、role_code、perm_code、
---   (user_id,role_id)、(role_id,permission_id)。
+--   (user_id,role_id)、(role_id,permission_id)、(user_id,permission_id)、
+--   (provider,external_id)、mock_sso_account.external_id。
 --   说明：唯一键不感知逻辑删除，删除后同名记录不可再次插入（规范 §4.3 已知限制）。
 --
 -- 3.4 引用完整性策略：逻辑外键，不建物理 FOREIGN KEY
@@ -209,6 +251,9 @@ SET NAMES utf8mb4;
 --     sys_permission      uk_perm_code(perm_code)、idx_module(module)
 --     sys_user_role       uk_user_role(user_id,role_id)、idx_role_id(role_id)
 --     sys_role_permission uk_role_permission(role_id,permission_id)、idx_permission_id(permission_id)
+--     sys_user_permission uk_user_permission(user_id,permission_id)、idx_permission_id(permission_id)
+--     sys_user_identity  uk_provider_external(provider,external_id)、idx_user_provider(user_id,provider)
+--     mock_sso_account   uk_external_id(external_id)
 --     clazz               idx_teacher(teacher_id)
 --     clazz_student       uk_clazz_student(clazz_id,student_id)、idx_student(student_id)
 --     task                idx_clazz(clazz_id)、idx_created_by(created_by)、idx_deadline(deadline)
@@ -228,6 +273,10 @@ SET NAMES utf8mb4;
 --     clazz_student 班级-学生关系；
 --     sys_user_role 用户-角色关系；
 --     sys_role_permission 角色-权限关系；
+--     sys_user_permission 用户-权限覆盖（仅豁免 deleted：解除覆盖即物理删除；
+--                          effect 可变，保留 updated_at）；
+--     sys_user_identity 外部身份绑定（仅豁免 deleted：解绑即物理删除；保留 updated_at）；
+--     mock_sso_account 模拟 IdP 账号（仅豁免 deleted：演示账号物理删除；启停由 enabled 控制）；
 --     certificate 只增不改：仅有 updated_at 豁免。
 --   逻辑删除：deleted=0 正常、1 已删除；应用查询必须带 deleted=0 条件。
 
@@ -526,6 +575,122 @@ CREATE TABLE sys_role_permission (
     KEY idx_permission_id (permission_id)
 ) ENGINE = InnoDB COMMENT ='角色-权限关系表';
 
+-- 17. 用户-权限覆盖表（个性化授权）：在角色基线之上额外授予或单独收回
+--     与纯关系表的区别：effect 可修改，保留 updated_at；解除覆盖即物理删除（恢复继承角色）。
+CREATE TABLE sys_user_permission (
+    id            BIGINT      NOT NULL AUTO_INCREMENT COMMENT '主键',
+    user_id       BIGINT      NOT NULL COMMENT '用户 id（sys_user.id）',
+    permission_id BIGINT      NOT NULL COMMENT '权限点 id（sys_permission.id）',
+    effect        VARCHAR(20) NOT NULL COMMENT '覆盖效果（字典 user_perm_effect：GRANT 额外授予 / DENY 单独收回）',
+    created_at    DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '授权时间',
+    updated_at    DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    PRIMARY KEY (id),
+    -- 服务查询：某用户的全部覆盖 / 同一权限点只允许一条覆盖（最左前缀覆盖按 user_id 单列查询）
+    UNIQUE KEY uk_user_permission (user_id, permission_id),
+    -- 服务查询：某权限点被哪些用户单独授予或收回（运维排查越权）
+    KEY idx_permission_id (permission_id)
+) ENGINE = InnoDB COMMENT ='用户-权限覆盖表（在角色基线之上额外授予或单独收回）';
+
+-- 18. 用户-外部身份绑定表：CAS / OIDC 返回的外部身份 → 本地用户
+--     解绑即物理删除；外部身份使用稳定标识（CAS 学号/工号、OIDC sub），不用邮箱/姓名。
+CREATE TABLE sys_user_identity (
+    id          BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+    user_id     BIGINT       NOT NULL COMMENT '本地用户 id（sys_user.id）',
+    provider    VARCHAR(20)  NOT NULL COMMENT '身份提供方（字典 identity_provider：CAS_MOCK / CAS_REAL / OIDC）',
+    external_id VARCHAR(100) NOT NULL COMMENT '外部身份唯一标识（CAS 学号/工号、OIDC sub）',
+    created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '绑定时间',
+    updated_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    PRIMARY KEY (id),
+    -- 服务查询：CAS/OIDC 回调按 provider + external_id 找本地用户 / 防重复绑定
+    UNIQUE KEY uk_provider_external (provider, external_id),
+    -- 服务查询：某用户绑定了哪些外部身份
+    KEY idx_user_provider (user_id, provider)
+) ENGINE = InnoDB COMMENT ='用户-外部身份绑定表';
+
+-- 19. 模拟统一身份认证账号表（仅开发/演示）
+--     账号与本地 sys_user 完全独立；生产使用真实 CAS/OIDC，本表不参与授权。
+CREATE TABLE mock_sso_account (
+    id           BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+    external_id  VARCHAR(100) NOT NULL COMMENT '模拟学校账号（学号/工号），对应 sys_user_identity.external_id',
+    password     VARCHAR(100) NOT NULL COMMENT '模拟学校账号密码（BCrypt 加密，仅演示用）',
+    display_name VARCHAR(50)  NOT NULL COMMENT '模拟学校身份显示名（如「王同学（学校账号）」）',
+    enabled      TINYINT      NOT NULL DEFAULT 1 COMMENT '是否启用：0 停用 / 1 启用',
+    created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    updated_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    PRIMARY KEY (id),
+    -- 服务查询：模拟 IdP 按学校账号登录 / 防重复登记
+    UNIQUE KEY uk_external_id (external_id)
+) ENGINE = InnoDB COMMENT ='模拟统一身份认证账号表（仅开发/演示）';
+
+-- 20. 系统日志表：操作 / 登录 / 异常日志，供管理员界面审计查询
+--     仅追加、不修改：豁免 updated_at / deleted（见 docs/数据库设计规范.md 第 3 节白名单）
+CREATE TABLE sys_log (
+    id            BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+    log_type      VARCHAR(20)  NOT NULL COMMENT '日志类型（字典 log_type：OPERATION 操作 / LOGIN 登录 / EXCEPTION 异常 / SYSTEM 系统）',
+    log_level     VARCHAR(20)  NOT NULL DEFAULT 'INFO' COMMENT '日志级别（字典 log_level：INFO / WARN / ERROR）',
+    module        VARCHAR(20)  DEFAULT NULL COMMENT '所属模块（字典 log_module：user / clazz / task / trial 等）',
+    action        VARCHAR(100) DEFAULT NULL COMMENT '操作描述（如「账号密码登录」「发布试讲任务」）',
+    trace_id      VARCHAR(64)  DEFAULT NULL COMMENT '链路标识（响应头 X-Trace-Id，一次请求内可串联）',
+    user_id       BIGINT       DEFAULT NULL COMMENT '操作人 id（sys_user.id；未登录或登录失败为 NULL）',
+    username      VARCHAR(50)  DEFAULT NULL COMMENT '操作人登录名（登录失败时为尝试的账号，已脱敏）',
+    ip            VARCHAR(64)  DEFAULT NULL COMMENT '客户端 IP（经代理时取 X-Forwarded-For 首段）',
+    method        VARCHAR(10)  DEFAULT NULL COMMENT 'HTTP 方法（GET / POST / PUT / DELETE）',
+    uri           VARCHAR(255) DEFAULT NULL COMMENT '请求路径（不含查询串）',
+    params        TEXT         DEFAULT NULL COMMENT '请求参数（JSON，敏感字段已脱敏并截断）',
+    http_status   INT          DEFAULT NULL COMMENT 'HTTP 状态码',
+    result_code   INT          DEFAULT NULL COMMENT '业务响应码（0 成功，与 Result.code 一致）',
+    success       TINYINT      NOT NULL DEFAULT 1 COMMENT '是否成功：1 成功 / 0 失败',
+    duration_ms   INT          DEFAULT NULL COMMENT '处理耗时（毫秒）',
+    error_message VARCHAR(1000) DEFAULT NULL COMMENT '异常摘要（异常类型 + 消息，不含堆栈）',
+    user_agent    VARCHAR(500) DEFAULT NULL COMMENT '浏览器 / 客户端标识',
+    created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '记录时间',
+    PRIMARY KEY (id),
+    -- 服务查询：日志中心按时间倒序分页
+    KEY idx_created (created_at),
+    -- 服务查询：按日志类型 + 级别筛选（最左前缀覆盖按类型筛选）
+    KEY idx_type_level (log_type, log_level),
+    -- 服务查询：按操作人检索操作轨迹
+    KEY idx_user (user_id),
+    -- 服务查询：按业务模块筛选
+    KEY idx_module (module)
+) ENGINE = InnoDB COMMENT ='系统日志表（操作 / 登录 / 异常，仅追加不修改）';
+
+-- 21. 虚拟课堂会话表：一次试讲对应的虚拟学生课堂
+CREATE TABLE classroom_session (
+    id            BIGINT      NOT NULL AUTO_INCREMENT COMMENT '主键',
+    trial_id      BIGINT      NOT NULL COMMENT '试讲 id（trial.id）',
+    student_count INT         NOT NULL DEFAULT 30 COMMENT '虚拟学生人数（1~100）',
+    mode          VARCHAR(20) NOT NULL DEFAULT 'FREE' COMMENT '课堂模式（字典 teach_mode，值为字典码）',
+    script_json   JSON        NOT NULL COMMENT '虚拟学生行为脚本（studentNo / behavior / delayMs / payload）',
+    started_at    DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '开始时间',
+    ended_at      DATETIME    DEFAULT NULL COMMENT '结束时间（NULL 表示进行中）',
+    created_at    DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    updated_at    DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    deleted       TINYINT     NOT NULL DEFAULT 0 COMMENT '逻辑删除：0 正常 / 1 已删除',
+    PRIMARY KEY (id),
+    -- 服务查询：按试讲查课堂会话
+    KEY idx_trial (trial_id),
+    -- 服务查询：进行中的会话 / 按开始时间排序
+    KEY idx_started (started_at)
+) ENGINE = InnoDB COMMENT ='虚拟课堂会话表';
+
+-- 22. 虚拟学生行为事件表：WebSocket 事件流实时落库
+--     仅追加、不修改：豁免 updated_at / deleted（见 docs/数据库设计规范.md 第 3 节白名单）
+CREATE TABLE student_behavior_event (
+    id           BIGINT      NOT NULL AUTO_INCREMENT COMMENT '主键',
+    session_id   BIGINT      NOT NULL COMMENT '课堂会话 id（classroom_session.id）',
+    student_no   INT         NOT NULL COMMENT '虚拟学生编号（1~student_count）',
+    behavior     VARCHAR(20) NOT NULL COMMENT '行为（字典 student_behavior：FOCUS / DISTRACT / RAISE_HAND / ASK / WHISPER）',
+    occurred_at  DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '发生时间',
+    payload_json JSON        DEFAULT NULL COMMENT '行为附加数据（如提问内容）',
+    created_at   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '记录时间',
+    PRIMARY KEY (id),
+    -- 服务查询：按会话按时间回放事件流
+    KEY idx_session_occurred (session_id, occurred_at),
+    -- 服务查询：按行为统计
+    KEY idx_behavior (behavior)
+) ENGINE = InnoDB COMMENT ='虚拟学生行为事件表（仅追加）';
+
 -- ------------------------------------------------------------
 -- 5.4 种子数据（演示用，迭代 2 起逐步补充）
 -- ------------------------------------------------------------
@@ -544,7 +709,13 @@ INSERT INTO sys_dict_type (dict_type, dict_name, remark) VALUES
 ('question_type',    '题目类型',     '服务的列：question_bank.type'),
 ('resource_type',    '资源类型',     '服务的列：resource.type'),
 ('cert_type',        '证书类型',     '服务的列：certificate.type（四类技能取自题目需求 9.1，前两类与评测维度 expression / interaction 对应，控场并入课堂互动维度）'),
-('perm_type',        '权限点类型',   '服务的列：sys_permission.perm_type（API 接口权限 / MENU 菜单权限）');
+('perm_type',        '权限点类型',   '服务的列：sys_permission.perm_type（API 接口权限 / MENU 菜单权限）'),
+('user_perm_effect', '用户权限覆盖效果', '服务的列：sys_user_permission.effect（GRANT 额外授予 / DENY 单独收回）'),
+('identity_provider', '身份提供方',  '服务的列：sys_user_identity.provider（CAS_MOCK 模拟 CAS / CAS_REAL 学校 CAS / OIDC）'),
+('log_type',         '日志类型',     '服务的列：sys_log.log_type（操作 / 登录 / 异常 / 系统）'),
+('log_level',        '日志级别',     '服务的列：sys_log.log_level（INFO / WARN / ERROR）'),
+('log_module',       '日志模块',     '服务的列：sys_log.module（业务模块编码）'),
+('student_behavior', '虚拟学生行为', '服务的列：student_behavior_event.behavior（专注 / 走神 / 举手 / 提问 / 小声说话）');
 
 INSERT INTO sys_dict_item (dict_type, item_value, item_label, sort_no) VALUES
 -- 专业
@@ -613,7 +784,44 @@ INSERT INTO sys_dict_item (dict_type, item_value, item_label, sort_no) VALUES
 ('cert_type',        'TIME',          '时间管理',     4),
 -- 权限点类型
 ('perm_type',        'API',           '接口权限',     1),
-('perm_type',        'MENU',          '菜单权限',     2);
+('perm_type',        'MENU',          '菜单权限',     2),
+-- 用户权限覆盖效果
+('user_perm_effect', 'GRANT',         '额外授予',     1),
+('user_perm_effect', 'DENY',          '单独收回',     2),
+-- 身份提供方
+('identity_provider', 'CAS_MOCK',     '模拟 CAS',     1),
+('identity_provider', 'CAS_REAL',     '学校 CAS',     2),
+('identity_provider', 'OIDC',         'OIDC',         3),
+-- 日志类型
+('log_type',         'OPERATION',     '操作日志',     1),
+('log_type',         'LOGIN',         '登录日志',     2),
+('log_type',         'EXCEPTION',     '异常日志',     3),
+('log_type',         'SYSTEM',        '系统日志',     4),
+-- 日志级别
+('log_level',        'INFO',          '信息',         1),
+('log_level',        'WARN',          '警告',         2),
+('log_level',        'ERROR',         '错误',         3),
+-- 日志模块（与 Java 包 module 名对应）
+('log_module',       'user',          '用户与认证',   1),
+('log_module',       'clazz',         '班级管理',     2),
+('log_module',       'task',          '任务管理',     3),
+('log_module',       'trial',         '试讲提交',     4),
+('log_module',       'evaluate',      'AI 评测',      5),
+('log_module',       'report',        '评测报告',     6),
+('log_module',       'review',        '教师批阅',     7),
+('log_module',       'resource',      '题库与资源',   8),
+('log_module',       'dict',          '数据字典',     9),
+('log_module',       'stats',         '统计分析',    10),
+('log_module',       'cert',          '达标证书',    11),
+('log_module',       'classroom',     '虚拟课堂',    12),
+('log_module',       'log',           '日志中心',    13),
+('log_module',       'system',        '系统',        14),
+-- 虚拟学生行为
+('student_behavior', 'FOCUS',         '专注',         1),
+('student_behavior', 'DISTRACT',      '走神',         2),
+('student_behavior', 'RAISE_HAND',    '举手',         3),
+('student_behavior', 'ASK',           '提问',         4),
+('student_behavior', 'WHISPER',       '小声说话',     5);
 
 -- RBAC 种子：角色（角色码与 Java Role 枚举一一对应）
 INSERT INTO sys_role (id, role_code, role_name, description) VALUES
@@ -641,7 +849,8 @@ INSERT INTO sys_permission (id, perm_code, perm_name, module, perm_type, sort_no
 (16, 'stats:class',       '查看班级统计',   'stats',    'API', 16),
 (17, 'stats:global',      '查看全局统计',   'stats',    'API', 17),
 (18, 'cert:read',         '查看达标证书',   'cert',     'API', 18),
-(19, 'permission:manage', '维护角色与权限', 'user',     'API', 19);
+(19, 'permission:manage', '维护角色与权限', 'user',     'API', 19),
+(20, 'log:read',          '查看系统日志',   'log',      'API', 20);
 
 -- RBAC 种子：角色-权限授权
 --   STUDENT：只读任务/试讲/报告/资源/证书 + 提交试讲 + 个人统计
@@ -652,9 +861,10 @@ INSERT INTO sys_role_permission (role_id, permission_id) VALUES
 (1, 5), (1, 7), (1, 8), (1, 9), (1, 11), (1, 15), (1, 18),
 -- TEACHER
 (2, 3), (2, 4), (2, 5), (2, 6), (2, 8), (2, 9), (2, 10), (2, 11), (2, 16), (2, 18),
--- ADMIN（全部 19 个权限点）
+-- ADMIN（全部 20 个权限点）
 (3, 1), (3, 2), (3, 3), (3, 4), (3, 5), (3, 6), (3, 7), (3, 8), (3, 9), (3, 10),
-(3, 11), (3, 12), (3, 13), (3, 14), (3, 15), (3, 16), (3, 17), (3, 18), (3, 19);
+(3, 11), (3, 12), (3, 13), (3, 14), (3, 15), (3, 16), (3, 17), (3, 18), (3, 19),
+(3, 20);
 
 -- 题库：小学数学 / 语文试讲题与结构化面试题示例
 INSERT INTO question_bank (subject, stage, type, content, answer_hint) VALUES
@@ -673,11 +883,10 @@ INSERT INTO resource (type, subject, title, content) VALUES
 
 -- ------------------------------------------------------------
 -- 5.5 版本演进与预留表
---     迭代 4 预留（虚拟课堂）—— 暂不建表
---     理由：P2 阶段表结构仍可能调整，空表无数据无意义；
---           迭代 4 启动时在本文件补 DDL（并按规范 §10 补增量脚本）。
---   classroom_session      一次虚拟课堂会话（trial_id / student_count / mode / script_json）
---   student_behavior_event 虚拟学生行为事件流（session_id / student_no / behavior / occurred_at）
+--     V8（2026-11-29）已建虚拟课堂两表（见 5.3 第 21/22 张表）：
+--       classroom_session      一次虚拟课堂会话（trial_id / student_count / mode / script_json）
+--       student_behavior_event 虚拟学生行为事件流（session_id / student_no / behavior / occurred_at）
+--     存量环境执行 docs/migration/V8__classroom.sql；全新环境直接跑本文件。
 -- ------------------------------------------------------------
 
 -- ============================================================
@@ -711,6 +920,14 @@ INSERT INTO resource (type, subject, title, content) VALUES
 --     V3__rbac.sql          RBAC 四表 + sys_user.role 数据迁入 sys_user_role
 --                           + 移除 role 列与 user_role 字典        → 已并入本文件
 --                           （已有数据的库执行 docs/migration/V3__rbac.sql，全新库直接跑本文件）
+--     V4__auth.sql          sys_user 增加 phone / email 及唯一索引   → 已并入本文件
+--     V5__user_permission.sql 用户-权限覆盖表 + user_perm_effect 字典 → 已并入本文件
+--     V6__mock_sso.sql      模拟 IdP 账号表 + 外部身份绑定表
+--                           + identity_provider 字典                → 已并入本文件
+--     V7__log.sql           sys_log + log_type / log_level / log_module 字典
+--                           + log:read 权限                          → 已并入本文件
+--     V8__classroom.sql     classroom_session + student_behavior_event
+--                           + student_behavior 字典                  → 已并入本文件
 --   存量值映射（合并自 V2，仅老库升级需要；全新库由种子数据直接写入字典码）：
 --     学科：语文→CHINESE 数学→MATH 英语→ENGLISH 思政→POLITICS 幼教→PRESCHOOL
 --           科学→SCIENCE 美术→ART 音乐→MUSIC 通用→GENERAL
@@ -764,6 +981,28 @@ SELECT 'sys_role_permission 引用不存在的权限点', rp.id, rp.permission_i
 UNION ALL
 SELECT 'sys_permission 的 perm_type 存在字典外取值', id, perm_type FROM sys_permission
  WHERE perm_type NOT IN (SELECT item_value FROM sys_dict_item WHERE dict_type = 'perm_type')
+UNION ALL
+SELECT 'sys_user_permission 引用不存在的用户', up.id, up.user_id FROM sys_user_permission up
+  LEFT JOIN sys_user u ON u.id = up.user_id
+ WHERE u.id IS NULL
+UNION ALL
+SELECT 'sys_user_permission 引用不存在的权限点', up.id, up.permission_id FROM sys_user_permission up
+  LEFT JOIN sys_permission p ON p.id = up.permission_id
+ WHERE p.id IS NULL
+UNION ALL
+SELECT 'sys_user_permission.effect 存在字典外取值', id, effect FROM sys_user_permission
+ WHERE effect NOT IN (SELECT item_value FROM sys_dict_item WHERE dict_type = 'user_perm_effect')
+UNION ALL
+SELECT 'sys_user_identity 引用不存在的用户', i.id, i.user_id FROM sys_user_identity i
+  LEFT JOIN sys_user u ON u.id = i.user_id
+ WHERE u.id IS NULL
+UNION ALL
+SELECT 'sys_user_identity.provider 存在字典外取值', id, provider FROM sys_user_identity
+ WHERE provider NOT IN (SELECT item_value FROM sys_dict_item WHERE dict_type = 'identity_provider')
+UNION ALL
+SELECT 'mock_sso_account 外部账号重复', id, external_id FROM mock_sso_account
+ WHERE external_id IN (
+     SELECT external_id FROM mock_sso_account GROUP BY external_id HAVING COUNT(*) > 1)
 UNION ALL
 SELECT 'sys_user.major 存在字典外取值', id, major FROM sys_user
  WHERE major IS NOT NULL AND major NOT IN (SELECT item_value FROM sys_dict_item WHERE dict_type = 'major')
