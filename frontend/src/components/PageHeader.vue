@@ -1,23 +1,49 @@
 <script setup lang="ts">
+import { useRouter } from 'vue-router'
+
 /**
- * 统一页面头：eyebrow + 标题 + 说明 + 右侧操作区
- * 各业务页只传内容，不再各写一套页头样式。
+ * 统一页面头：返回按钮 + eyebrow + 标题 + 说明 + 右侧操作区
+ * 返回优先使用浏览器历史（回到来源页），无历史时回到工作台。
  */
 defineProps<{
   eyebrow: string
   title: string
   description?: string
 }>()
+
+const router = useRouter()
+
+function goBack() {
+  if (window.history.state?.back) {
+    router.back()
+  } else {
+    router.push('/')
+  }
+}
 </script>
 
 <template>
   <section class="page-head">
     <div class="page-head-copy">
-      <nav class="breadcrumb" aria-label="面包屑导航">
-        <RouterLink to="/">工作台</RouterLink>
-        <span class="breadcrumb-sep">/</span>
-        <span class="breadcrumb-current" aria-current="page">{{ title }}</span>
-      </nav>
+      <button
+        type="button"
+        class="back-button"
+        title="返回上一页"
+        aria-label="返回上一页"
+        @click="goBack"
+      >
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+          <path
+            d="M15 18l-6-6 6-6"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+        <span>返回</span>
+      </button>
       <p class="eyebrow">{{ eyebrow }}</p>
       <h1>{{ title }}</h1>
       <p v-if="description" class="page-desc">{{ description }}</p>
@@ -41,28 +67,25 @@ defineProps<{
   min-width: 0;
 }
 
-.breadcrumb {
-  display: flex;
-  gap: 6px;
+.back-button {
+  display: inline-flex;
+  gap: 4px;
   align-items: center;
-  margin-bottom: 6px;
-  font-size: 12px;
-  color: #8aa0b3;
+  padding: 0;
+  margin: 0 0 10px;
+  font-family: inherit;
+  font-size: 13px;
+  color: #7d93a8;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  transition: color 0.18s ease;
 }
 
-.breadcrumb a {
+.back-button:hover,
+.back-button:focus-visible {
   color: var(--brand-500);
-}
-
-.breadcrumb a:hover {
-  color: var(--brand-400);
-}
-
-.breadcrumb-current {
-  max-width: 560px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  outline: none;
 }
 
 .eyebrow {

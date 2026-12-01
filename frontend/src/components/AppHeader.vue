@@ -51,7 +51,7 @@ function logout() {
 
     <div class="user-menu">
       <el-button v-if="homeLink !== false" text type="primary" @click="router.push('/')">
-        返回工作台
+        ← 返回工作台
       </el-button>
       <el-button
         v-if="showPermissionLink !== false && auth.hasPermission('permission:manage')"
