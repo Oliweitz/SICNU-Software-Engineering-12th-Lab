@@ -1,9 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import AppHeader from '../components/AppHeader.vue'
 import { useAuthStore } from '../stores/auth'
+import { listTasks } from '../api/task'
+import { listTrials } from '../api/trial'
+import { listCertificates } from '../api/cert'
+import { listClazzes } from '../api/clazz'
+import { getLogSummary } from '../api/log'
+import { getGlobalStats } from '../api/stats'
 
 const router = useRouter()
 const auth = useAuthStore()
@@ -70,6 +76,175 @@ const permissionTags = computed(() =>
   })),
 )
 
+const roleSet = computed(() => new Set(auth.user?.roles ?? []))
+const isStudent = computed(() => roleSet.value.has('STUDENT'))
+const isTeacher = computed(() => roleSet.value.has('TEACHER'))
+const isAdmin = computed(() => roleSet.value.has('ADMIN'))
+
+interface TodoItem {
+  label: string
+  value: string | number
+  hint: string
+  to: string
+  tone: 'normal' | 'warning' | 'danger'
+}
+
+const todos = ref<TodoItem[]>([])
+const todosLoading = ref(false)
+
+function isOverdue(deadline: string | null): boolean {
+  if (!deadline) return false
+  return new Date(deadline.replace(' ', 'T')).getTime() < Date.now()
+}
+
+async function loadTodos() {
+  todosLoading.value = true
+  try {
+    if (isAdmin.value) {
+      const [logs, stats] = await Promise.allSettled([getLogSummary(), getGlobalStats()])
+      const summary = logs.status === 'fulfilled' ? logs.value : null
+      const global = stats.status === 'fulfilled' ? stats.value : null
+      todos.value = [
+        {
+          label: '近 24h 错误',
+          value: summary ? summary.error24h : '—',
+          hint: !summary
+            ? '暂时无法加载日志统计'
+            : summary.error24h
+              ? '建议进入日志中心排查异常'
+              : '当前没有 ERROR 级别日志',
+          to: '/admin/logs',
+          tone: summary?.error24h ? 'danger' : 'normal',
+        },
+        {
+          label: '近 24h 登录失败',
+          value: summary ? summary.loginFail24h : '—',
+          hint: !summary
+            ? '暂时无法加载日志统计'
+            : summary.loginFail24h
+              ? '关注账号安全与暴力破解风险'
+              : '登录状态正常',
+          to: '/admin/logs',
+          tone: summary?.loginFail24h ? 'warning' : 'normal',
+        },
+        {
+          label: '平台试讲总数',
+          value: global ? global.trialCount : '—',
+          hint: global
+            ? `平均分 ${global.avgScore.toFixed(1)} · 及格率 ${global.passRate}%`
+            : '暂时无法加载全局统计',
+          to: '/stats',
+          tone: 'normal',
+        },
+      ]
+    } else if (isTeacher.value) {
+      const [tasks, trials, clazzes] = await Promise.allSettled([
+        listTasks({ pageNum: 1, pageSize: 100 }),
+        listTrials({ pageNum: 1, pageSize: 100 }),
+        listClazzes({ pageNum: 1, pageSize: 1 }),
+      ])
+      const taskTotal = tasks.status === 'fulfilled' ? tasks.value.total : null
+      const pendingReviews =
+        trials.status === 'fulfilled'
+          ? trials.value.records.filter((trial) => trial.reviewCount === 0).length
+          : null
+      const classTotal = clazzes.status === 'fulfilled' ? clazzes.value.total : null
+      todos.value = [
+        {
+          label: '待批阅试讲',
+          value: pendingReviews ?? '—',
+          hint:
+            pendingReviews == null
+              ? '暂时无法加载试讲数据'
+              : pendingReviews
+                ? '学生已提交，等待你的评分与点评'
+                : '暂无待批阅的试讲',
+          to: '/reviews',
+          tone: pendingReviews ? 'warning' : 'normal',
+        },
+        {
+          label: '我发布的任务',
+          value: taskTotal ?? '—',
+          hint:
+            taskTotal == null
+              ? '暂时无法加载任务数据'
+              : taskTotal
+                ? '可继续发布任务或查看学生完成情况'
+                : '还没有发布试讲任务',
+          to: '/tasks',
+          tone: 'normal',
+        },
+        {
+          label: '我的班级',
+          value: classTotal ?? '—',
+          hint:
+            classTotal == null
+              ? '暂时无法加载班级数据'
+              : classTotal
+                ? '查看班级成员与班级看板'
+                : '先创建班级并添加学生',
+          to: '/classes',
+          tone: 'normal',
+        },
+      ]
+    } else {
+      const [tasks, trials, certs] = await Promise.allSettled([
+        listTasks({ status: 'PUBLISHED', pageNum: 1, pageSize: 100 }),
+        listTrials({ pageNum: 1, pageSize: 1 }),
+        listCertificates({ pageNum: 1, pageSize: 1 }),
+      ])
+      const pendingTasks =
+        tasks.status === 'fulfilled'
+          ? tasks.value.records.filter(
+              (task) => !task.myTrialId && task.status === 'PUBLISHED' && !isOverdue(task.deadline),
+            ).length
+          : null
+      const latest = trials.status === 'fulfilled' ? trials.value.records[0] : undefined
+      const certTotal = certs.status === 'fulfilled' ? certs.value.total : null
+      todos.value = [
+        {
+          label: '待完成任务',
+          value: pendingTasks ?? '—',
+          hint:
+            pendingTasks == null
+              ? '暂时无法加载任务数据'
+              : pendingTasks
+                ? '从任务列表领取并提交试讲'
+                : '当前没有待完成的任务',
+          to: '/tasks',
+          tone: pendingTasks ? 'warning' : 'normal',
+        },
+        {
+          label: '最近一次得分',
+          value: latest && latest.totalScore != null ? latest.totalScore.toFixed(1) : '—',
+          hint:
+            trials.status !== 'fulfilled'
+              ? '暂时无法加载试讲记录'
+              : latest
+                ? `《${latest.taskTitle ?? '试讲'}》`
+                : '完成第一次试讲后显示',
+          to: latest ? `/reports/${latest.id}` : '/tasks',
+          tone: 'normal',
+        },
+        {
+          label: '已获证书',
+          value: certTotal ?? '—',
+          hint:
+            certTotal == null
+              ? '暂时无法加载证书数据'
+              : certTotal
+                ? '查看并下载达标证书'
+                : '相关维度达到 85 分自动颁发',
+          to: '/certs',
+          tone: 'normal',
+        },
+      ]
+    }
+  } finally {
+    todosLoading.value = false
+  }
+}
+
 async function refreshPermissions() {
   await auth.refreshMe()
   ElMessage.success('权限已刷新，授权调整即时生效')
@@ -80,7 +255,9 @@ onMounted(async () => {
     await auth.refreshMe()
   } catch {
     // 401 由 axios 拦截器统一跳转登录
+    return
   }
+  void loadTodos()
 })
 </script>
 
@@ -98,6 +275,28 @@ onMounted(async () => {
         <div class="hero-badge">
           <span class="badge-label">当前身份</span>
           <span class="badge-value">{{ roleTags.join(' / ') || '未分配角色' }}</span>
+        </div>
+      </section>
+
+      <section v-loading="todosLoading" class="panel todo-panel">
+        <div class="panel-head">
+          <h2>我的待办</h2>
+          <span class="panel-sub">按当前身份实时汇总</span>
+        </div>
+        <div class="todo-grid">
+          <button
+            v-for="item in todos"
+            :key="item.label"
+            type="button"
+            class="todo-card"
+            :class="item.tone"
+            @click="router.push(item.to)"
+          >
+            <span class="todo-label">{{ item.label }}</span>
+            <strong>{{ item.value }}</strong>
+            <small>{{ item.hint }}</small>
+            <span class="todo-arrow">→</span>
+          </button>
         </div>
       </section>
 
@@ -352,6 +551,79 @@ onMounted(async () => {
   font-weight: 600;
 }
 
+.todo-panel {
+  margin-bottom: 22px;
+}
+
+.todo-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.todo-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 18px;
+  text-align: left;
+  cursor: pointer;
+  background: #f7fafc;
+  border: 1px solid #e8eef4;
+  border-radius: 12px;
+  transition: all 0.18s ease;
+}
+
+.todo-card:hover {
+  background: #eef7f7;
+  border-color: #b9dede;
+  transform: translateY(-1px);
+}
+
+.todo-label {
+  font-size: 12px;
+  color: #8aa0b3;
+  letter-spacing: 0.08em;
+}
+
+.todo-card strong {
+  font-size: 28px;
+  line-height: 1.2;
+  color: #17324d;
+}
+
+.todo-card small {
+  font-size: 12px;
+  line-height: 1.6;
+  color: #8aa0b3;
+}
+
+.todo-card.warning strong {
+  color: #b7791f;
+}
+
+.todo-card.danger strong {
+  color: #c0392b;
+}
+
+.todo-arrow {
+  position: absolute;
+  right: 16px;
+  bottom: 14px;
+  font-size: 14px;
+  color: #b6c4d1;
+  transition:
+    transform 0.18s ease,
+    color 0.18s ease;
+}
+
+.todo-card:hover .todo-arrow {
+  color: #2fa5a5;
+  transform: translateX(3px);
+}
+
 .nav-panel {
   margin-bottom: 22px;
 }
@@ -516,6 +788,10 @@ onMounted(async () => {
     grid-template-columns: 1fr;
   }
 
+  .todo-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
   .nav-grid {
     grid-template-columns: 1fr 1fr;
   }
@@ -531,6 +807,10 @@ onMounted(async () => {
   }
 
   .ability-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .todo-grid {
     grid-template-columns: 1fr;
   }
 

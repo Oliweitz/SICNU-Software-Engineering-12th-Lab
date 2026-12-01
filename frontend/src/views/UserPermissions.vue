@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AppHeader from '../components/AppHeader.vue'
+import PageHeader from '../components/PageHeader.vue'
 import { useAuthStore } from '../stores/auth'
 import {
   getUserPermissions,
@@ -224,20 +225,18 @@ onMounted(async () => {
     <AppHeader subtitle="管理员 · 用户权限管理" :show-permission-link="false" />
 
     <main v-if="allowed" class="admin-main">
-      <section class="page-head">
-        <div>
-          <p class="eyebrow">权限管理</p>
-          <h1>按用户调整权限</h1>
-          <p class="page-desc">
-            在角色基线之上，为某个具体用户额外授予（GRANT）或单独收回（DENY）权限点。
-            保存后立即生效，该用户的下一次操作就会按新权限执行。
-          </p>
-        </div>
-        <div class="formula">
-          <span>有效权限</span>
-          <strong>（角色权限 ∪ 额外授予）− 单独收回</strong>
-        </div>
-      </section>
+      <PageHeader
+        eyebrow="权限管理"
+        title="按用户调整权限"
+        description="在角色基线之上，为某个具体用户额外授予（GRANT）或单独收回（DENY）权限点。保存后立即生效，该用户的下一次操作就会按新权限执行。"
+      >
+        <template #actions>
+          <div class="formula">
+            <span>有效权限</span>
+            <strong>（角色权限 ∪ 额外授予）− 单独收回</strong>
+          </div>
+        </template>
+      </PageHeader>
 
       <div class="admin-grid">
         <aside class="panel user-panel">
@@ -513,40 +512,9 @@ onMounted(async () => {
 }
 
 .admin-main {
-  width: min(1280px, calc(100% - 64px));
+  width: min(var(--page-standard), calc(100% - 64px));
   padding: 30px 0 56px;
   margin: 0 auto;
-}
-
-.page-head {
-  display: flex;
-  gap: 28px;
-  align-items: flex-start;
-  justify-content: space-between;
-  margin-bottom: 20px;
-}
-
-.eyebrow {
-  margin: 0 0 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #2fa5a5;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
-
-.page-head h1 {
-  margin: 0 0 8px;
-  font-size: 28px;
-  color: #142d43;
-}
-
-.page-desc {
-  max-width: 820px;
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.7;
-  color: #6a8095;
 }
 
 .formula {
@@ -971,12 +939,7 @@ onMounted(async () => {
 }
 
 @media (max-width: 1080px) {
-  .page-head {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .formula {
+.formula {
     text-align: left;
   }
 

@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import AppHeader from '../components/AppHeader.vue'
 import EmptyState from '../components/EmptyState.vue'
+import PageHeader from '../components/PageHeader.vue'
 import { useAuthStore } from '../stores/auth'
 import { listTrials, type Trial } from '../api/trial'
 import { createReview, listReviews, type Review } from '../api/review'
@@ -103,20 +104,19 @@ onMounted(async () => {
     <AppHeader :subtitle="canReview ? '教师批阅 · 打分与点评' : '我的点评 · 教师反馈'" />
 
     <main class="page-main">
-      <section class="page-head">
-        <div>
-          <p class="eyebrow">教学反馈</p>
-          <h1>{{ canReview ? '教师批阅' : '我的教师点评' }}</h1>
-          <p class="page-desc">
-            {{
-              canReview
-                ? '教师可对自己任务 / 班级下的试讲打分并填写文字点评；同一教师再次提交会覆盖为最新结果。'
-                : '这里汇总教师对你试讲的打分与文字点评，可与 AI 规则评测报告对照查看。'
-            }}
-          </p>
-        </div>
-        <el-button @click="loadData">刷新</el-button>
-      </section>
+      <PageHeader
+        eyebrow="教学反馈"
+        :title="canReview ? '教师批阅' : '我的教师点评'"
+        :description="
+          canReview
+            ? '教师可对自己任务 / 班级下的试讲打分并填写文字点评；同一教师再次提交会覆盖为最新结果。'
+            : '这里汇总教师对你试讲的打分与文字点评，可与 AI 规则评测报告对照查看。'
+        "
+      >
+        <template #actions>
+          <el-button @click="loadData">刷新</el-button>
+        </template>
+      </PageHeader>
 
       <section v-if="canReview" class="panel table-panel">
         <el-table v-loading="loading" :data="rows" row-key="id">
@@ -274,39 +274,9 @@ onMounted(async () => {
 }
 
 .page-main {
-  width: min(1280px, calc(100% - 64px));
+  width: min(var(--page-standard), calc(100% - 64px));
   padding: 30px 0 56px;
   margin: 0 auto;
-}
-
-.page-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  margin-bottom: 20px;
-}
-
-.eyebrow {
-  margin: 0 0 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #2fa5a5;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
-
-.page-head h1 {
-  margin: 0 0 8px;
-  font-size: 28px;
-  color: #142d43;
-}
-
-.page-desc {
-  max-width: 820px;
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.7;
-  color: #6a8095;
 }
 
 .panel {

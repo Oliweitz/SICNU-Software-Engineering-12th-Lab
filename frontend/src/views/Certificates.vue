@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import AppHeader from '../components/AppHeader.vue'
+import PageHeader from '../components/PageHeader.vue'
 import { useAuthStore } from '../stores/auth'
 import { listDictItems, toLabelMap, type DictItem } from '../api/dict'
 import { downloadCertificate, listCertificates, type Certificate } from '../api/cert'
@@ -81,18 +82,15 @@ onMounted(async () => {
     <AppHeader subtitle="达标证书 · 技能认证" />
 
     <main class="page-main">
-      <section class="page-head">
-        <div>
-          <p class="eyebrow">达标与认证</p>
-          <h1>{{ isStudent ? '我的达标证书' : '达标证书' }}</h1>
-          <p class="page-desc">
-            试讲提交后会自动生成评测报告并判定证书资格：教学表达、课堂互动、时间管理三项得分达到
-            85 分即颁发对应证书，其中「课堂控场」按课堂互动维度计分。
-            证书为可打印的 HTML 文件，下载后可打印或另存为 PDF。
-          </p>
-        </div>
-        <el-button @click="loadRows">刷新</el-button>
-      </section>
+      <PageHeader
+        eyebrow="达标与认证"
+        :title="isStudent ? '我的达标证书' : '达标证书'"
+        description="试讲提交后会自动生成评测报告并判定证书资格：教学表达、课堂互动、时间管理三项得分达到 85 分即颁发对应证书，其中「课堂控场」按课堂互动维度计分。证书为可打印的 HTML 文件，下载后可打印或另存为 PDF。"
+      >
+        <template #actions>
+          <el-button @click="loadRows">刷新</el-button>
+        </template>
+      </PageHeader>
 
       <section class="panel filter-panel">
         <el-select v-model="filters.type" placeholder="证书类型" clearable class="filter-select">
@@ -179,39 +177,9 @@ onMounted(async () => {
 }
 
 .page-main {
-  width: min(1200px, calc(100% - 64px));
+  width: min(var(--page-medium), calc(100% - 64px));
   padding: 30px 0 56px;
   margin: 0 auto;
-}
-
-.page-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  margin-bottom: 20px;
-}
-
-.eyebrow {
-  margin: 0 0 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #2fa5a5;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
-
-.page-head h1 {
-  margin: 0 0 8px;
-  font-size: 28px;
-  color: #142d43;
-}
-
-.page-desc {
-  max-width: 860px;
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.7;
-  color: #6a8095;
 }
 
 .panel {

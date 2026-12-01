@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import AppHeader from '../components/AppHeader.vue'
 import EmptyState from '../components/EmptyState.vue'
+import PageHeader from '../components/PageHeader.vue'
 import { useAuthStore } from '../stores/auth'
 import {
   exportLogs as exportLogsApi,
@@ -199,17 +200,12 @@ onMounted(async () => {
     <AppHeader subtitle="管理员 · 系统日志中心" :show-log-link="false" />
 
     <main v-if="allowed" class="admin-main">
-      <section class="page-head">
-        <div>
-          <p class="eyebrow">审计与排障</p>
-          <h1>系统日志中心</h1>
-          <p class="page-desc">
-            记录全项目每一次接口请求：执行时间、级别、所属模块、操作人、IP、请求参数（已脱敏）、
-            响应状态、耗时与异常摘要。登录与统一认证单独归类，便于审计账号安全；
-            多机部署时可通过「实例标识」区分请求命中的节点。
-          </p>
-        </div>
-        <div class="head-actions">
+      <PageHeader
+        eyebrow="审计与排障"
+        title="系统日志中心"
+        description="记录全项目每一次接口请求：执行时间、级别、所属模块、操作人、IP、请求参数（已脱敏）、响应状态、耗时与异常摘要。登录与统一认证单独归类，便于审计账号安全；多机部署时可通过「实例标识」区分请求命中的节点。"
+      >
+        <template #actions>
           <el-button
             v-if="auth.hasPermission('log:export')"
             :loading="exporting"
@@ -218,8 +214,8 @@ onMounted(async () => {
             导出 Excel
           </el-button>
           <el-button type="primary" :loading="loading" @click="refresh">刷新日志</el-button>
-        </div>
-      </section>
+        </template>
+      </PageHeader>
 
       <section class="summary-grid">
         <article class="summary-card">
@@ -496,44 +492,9 @@ onMounted(async () => {
 }
 
 .admin-main {
-  width: min(1480px, calc(100% - 64px));
+  width: min(var(--page-admin), calc(100% - 64px));
   padding: 30px 0 56px;
   margin: 0 auto;
-}
-
-.page-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  margin-bottom: 20px;
-}
-
-.eyebrow {
-  margin: 0 0 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #2fa5a5;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
-
-.page-head h1 {
-  margin: 0 0 8px;
-  font-size: 28px;
-  color: #142d43;
-}
-
-.head-actions {
-  display: flex;
-  gap: 8px;
-}
-
-.page-desc {
-  max-width: 880px;
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.7;
-  color: #6a8095;
 }
 
 .summary-grid {

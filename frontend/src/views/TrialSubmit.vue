@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import AppHeader from '../components/AppHeader.vue'
+import PageHeader from '../components/PageHeader.vue'
 import { useAuthStore } from '../stores/auth'
 import { getTask, type Task } from '../api/task'
 import { submitTrial } from '../api/trial'
@@ -45,6 +46,12 @@ const canSubmit = computed(
 )
 
 const knowledgePoints = computed(() => task.value?.rubric?.knowledgePoints ?? [])
+
+const submitDescription = computed(() =>
+  task.value
+    ? `${task.value.clazzName} · ${task.value.durationMinutes} 分钟 · 提交后立即生成评测报告。请使用 [导入] [新授] [练习] [小结] [作业] 标记环节，用 [板书] 标记板书内容。`
+    : '正在加载任务信息…',
+)
 
 async function loadDicts() {
   try {
@@ -108,17 +115,15 @@ onMounted(async () => {
     <AppHeader subtitle="提交试讲 · AI 规则评测" />
 
     <main v-loading="loading" class="page-main">
-      <section class="page-head">
-        <div>
-          <p class="eyebrow">试讲提交</p>
-          <h1>{{ task?.title || '加载中…' }}</h1>
-          <p class="page-desc">
-            {{ task?.clazzName }} · {{ task?.durationMinutes }} 分钟 · 提交后立即生成评测报告。
-            请使用 [导入] [新授] [练习] [小结] [作业] 标记环节，用 [板书] 标记板书内容。
-          </p>
-        </div>
-        <el-button @click="router.push('/tasks')">返回任务列表</el-button>
-      </section>
+      <PageHeader
+        eyebrow="试讲提交"
+        :title="task?.title || '加载中…'"
+        :description="submitDescription"
+      >
+        <template #actions>
+          <el-button @click="router.push('/tasks')">返回任务列表</el-button>
+        </template>
+      </PageHeader>
 
       <el-alert
         v-if="task?.myTrialId"
@@ -234,39 +239,9 @@ onMounted(async () => {
 }
 
 .page-main {
-  width: min(1280px, calc(100% - 64px));
+  width: min(var(--page-standard), calc(100% - 64px));
   padding: 30px 0 56px;
   margin: 0 auto;
-}
-
-.page-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  margin-bottom: 18px;
-}
-
-.eyebrow {
-  margin: 0 0 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #2fa5a5;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
-
-.page-head h1 {
-  margin: 0 0 8px;
-  font-size: 27px;
-  color: #142d43;
-}
-
-.page-desc {
-  max-width: 880px;
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.7;
-  color: #6a8095;
 }
 
 .tip {

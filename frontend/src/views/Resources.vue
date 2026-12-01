@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AppHeader from '../components/AppHeader.vue'
 import EmptyState from '../components/EmptyState.vue'
+import PageHeader from '../components/PageHeader.vue'
 import { useAuthStore } from '../stores/auth'
 import { listDictItems, toLabelMap, type DictItem } from '../api/dict'
 import {
@@ -304,16 +305,11 @@ onMounted(async () => {
     <AppHeader subtitle="题库与教学资源" />
 
     <main class="page-main">
-      <section class="page-head">
-        <div>
-          <p class="eyebrow">备课支持</p>
-          <h1>题库与教学资源</h1>
-          <p class="page-desc">
-            按学段 / 学科 / 教材维护试讲题、结构化面试题与教资真题；资源含教案、板书模板、
-            试讲范例与评分细则模板，发布任务时可参考其中的维度权重。
-          </p>
-        </div>
-      </section>
+      <PageHeader
+        eyebrow="备课支持"
+        title="题库与教学资源"
+        description="按学段 / 学科 / 教材维护试讲题、结构化面试题与教资真题；资源含教案、板书模板、试讲范例与评分细则模板，发布任务时可参考其中的维度权重。"
+      />
 
       <section class="panel main-panel">
         <el-tabs v-model="activeTab" @tab-change="loadCurrent">
@@ -621,36 +617,9 @@ onMounted(async () => {
 }
 
 .page-main {
-  width: min(1360px, calc(100% - 64px));
+  width: min(var(--page-wide), calc(100% - 64px));
   padding: 30px 0 56px;
   margin: 0 auto;
-}
-
-.page-head {
-  margin-bottom: 20px;
-}
-
-.eyebrow {
-  margin: 0 0 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #2fa5a5;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
-
-.page-head h1 {
-  margin: 0 0 8px;
-  font-size: 28px;
-  color: #142d43;
-}
-
-.page-desc {
-  max-width: 900px;
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.7;
-  color: #6a8095;
 }
 
 .panel {

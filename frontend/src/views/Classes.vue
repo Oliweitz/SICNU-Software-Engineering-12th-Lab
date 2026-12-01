@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AppHeader from '../components/AppHeader.vue'
 import EmptyState from '../components/EmptyState.vue'
+import PageHeader from '../components/PageHeader.vue'
 import { useAuthStore } from '../stores/auth'
 import { listDictItems, toLabelMap, type DictItem } from '../api/dict'
 import {
@@ -230,17 +231,15 @@ onMounted(async () => {
     <AppHeader subtitle="班级 · 课程 · 成员管理" />
 
     <main class="page-main">
-      <section class="page-head">
-        <div>
-          <p class="eyebrow">教学组织</p>
-          <h1>班级管理</h1>
-          <p class="page-desc">
-            教师创建班级并维护学生名单；师范生可查看自己已加入的班级。
-            课程取自数据字典，任务发布时只能选择班级课程对应的学科。
-          </p>
-        </div>
-        <el-button v-if="canManage" type="primary" @click="openCreate">新建班级</el-button>
-      </section>
+      <PageHeader
+        eyebrow="教学组织"
+        title="班级管理"
+        description="教师创建班级并维护学生名单；师范生可查看自己已加入的班级。课程取自数据字典，任务发布时只能选择班级课程对应的学科。"
+      >
+        <template #actions>
+          <el-button v-if="canManage" type="primary" @click="openCreate">新建班级</el-button>
+        </template>
+      </PageHeader>
 
       <section class="panel filter-panel">
         <el-input
@@ -449,39 +448,9 @@ onMounted(async () => {
 }
 
 .page-main {
-  width: min(1280px, calc(100% - 64px));
+  width: min(var(--page-standard), calc(100% - 64px));
   padding: 30px 0 56px;
   margin: 0 auto;
-}
-
-.page-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  margin-bottom: 20px;
-}
-
-.eyebrow {
-  margin: 0 0 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #2fa5a5;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
-
-.page-head h1 {
-  margin: 0 0 8px;
-  font-size: 28px;
-  color: #142d43;
-}
-
-.page-desc {
-  max-width: 820px;
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.7;
-  color: #6a8095;
 }
 
 .panel {

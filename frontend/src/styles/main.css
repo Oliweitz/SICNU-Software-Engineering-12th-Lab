@@ -12,6 +12,13 @@
   --el-color-primary-light-8: #d5e3eb;
   --el-color-primary-light-9: #eaf1f5;
   --el-color-primary-dark-2: #155473;
+
+  /* 页面宽度档位：按内容密度选择，避免各页随手写 magic number */
+  --page-narrow: 1000px;
+  --page-medium: 1200px;
+  --page-standard: 1280px;
+  --page-wide: 1360px;
+  --page-admin: 1480px;
 }
 
 * {

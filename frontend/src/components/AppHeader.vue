@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
+import HelpDrawer from './HelpDrawer.vue'
 
 defineProps<{
   subtitle?: string
@@ -15,6 +16,7 @@ defineProps<{
 
 const router = useRouter()
 const auth = useAuthStore()
+const helpVisible = ref(false)
 
 const roleLabels: Record<string, string> = {
   ADMIN: '管理员',
@@ -60,11 +62,13 @@ function logout() {
       >
         系统日志
       </el-button>
+      <el-button text @click="helpVisible = true">使用帮助</el-button>
       <el-tag v-for="role in roles" :key="role" effect="plain" round>{{ role }}</el-tag>
       <span class="user-name">{{ auth.user?.realName }}</span>
       <el-button text @click="logout">退出登录</el-button>
     </div>
   </header>
+  <HelpDrawer v-model="helpVisible" />
 </template>
 
 <style scoped>

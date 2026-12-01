@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import * as echarts from 'echarts'
 import AppHeader from '../components/AppHeader.vue'
+import PageHeader from '../components/PageHeader.vue'
 import { useAuthStore } from '../stores/auth'
 import { getReport, type IssueItem, type Report } from '../api/trial'
 import { listReviews, type Review } from '../api/review'
@@ -158,20 +159,16 @@ onBeforeUnmount(() => {
     <AppHeader subtitle="评测报告 · 能力雷达图" />
 
     <main v-loading="loading" class="page-main">
-      <section class="page-head">
-        <div>
-          <p class="eyebrow">评测反馈</p>
-          <h1>{{ report?.taskTitle || '评测报告' }}</h1>
-          <p class="page-desc">
-            提交试讲后自动生成：总分、维度雷达图、问题定位与逐条改进建议；
-            教师批阅后，评分与文字点评会补充在下方。
-          </p>
-        </div>
-        <div class="head-actions">
+      <PageHeader
+        eyebrow="评测反馈"
+        :title="report?.taskTitle || '评测报告'"
+        description="提交试讲后自动生成：总分、维度雷达图、问题定位与逐条改进建议；教师批阅后，评分与文字点评会补充在下方。"
+      >
+        <template #actions>
           <el-button @click="router.push('/tasks')">任务列表</el-button>
           <el-button @click="router.push('/trials')">试讲记录</el-button>
-        </div>
-      </section>
+        </template>
+      </PageHeader>
 
       <template v-if="report">
         <section class="score-banner">
@@ -284,42 +281,9 @@ onBeforeUnmount(() => {
 }
 
 .page-main {
-  width: min(1280px, calc(100% - 64px));
+  width: min(var(--page-standard), calc(100% - 64px));
   padding: 30px 0 56px;
   margin: 0 auto;
-}
-
-.page-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  margin-bottom: 18px;
-}
-
-.eyebrow {
-  margin: 0 0 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #2fa5a5;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
-
-.page-head h1 {
-  margin: 0 0 8px;
-  font-size: 27px;
-  color: #142d43;
-}
-
-.page-desc {
-  margin: 0;
-  font-size: 13px;
-  color: #6a8095;
-}
-
-.head-actions {
-  display: flex;
-  gap: 8px;
 }
 
 .score-banner {

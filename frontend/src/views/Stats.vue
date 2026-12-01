@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import * as echarts from 'echarts'
 import { ElMessage } from 'element-plus'
 import AppHeader from '../components/AppHeader.vue'
+import PageHeader from '../components/PageHeader.vue'
 import { useAuthStore } from '../stores/auth'
 import { listClazzes, type Clazz } from '../api/clazz'
 import {
@@ -220,16 +221,12 @@ onBeforeUnmount(() => {
     <AppHeader subtitle="统计分析 · 看板与进步曲线" />
 
     <main v-loading="loading" class="page-main">
-      <section class="page-head">
-        <div>
-          <p class="eyebrow">数据分析</p>
-          <h1>统计分析</h1>
-          <p class="page-desc">
-            教师查看班级平均分、及格率、维度均分与排行榜；学生查看个人进步曲线与薄弱维度；
-            管理员可查看全局统计。
-          </p>
-        </div>
-        <div class="head-actions">
+      <PageHeader
+        eyebrow="数据分析"
+        title="统计分析"
+        description="教师查看班级平均分、及格率、维度均分与排行榜；学生查看个人进步曲线与薄弱维度；管理员可查看全局统计。"
+      >
+        <template #actions>
           <el-select
             v-if="canClass"
             v-model="selectedClazzId"
@@ -253,8 +250,8 @@ onBeforeUnmount(() => {
             导出成绩
           </el-button>
           <el-button @click="router.push('/tasks')">任务列表</el-button>
-        </div>
-      </section>
+        </template>
+      </PageHeader>
 
       <section v-if="globalStats" class="global-strip">
         <div><span>用户</span><strong>{{ globalStats.userCount }}</strong></div>
@@ -421,45 +418,9 @@ onBeforeUnmount(() => {
 }
 
 .page-main {
-  width: min(1360px, calc(100% - 64px));
+  width: min(var(--page-wide), calc(100% - 64px));
   padding: 30px 0 56px;
   margin: 0 auto;
-}
-
-.page-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  margin-bottom: 20px;
-}
-
-.eyebrow {
-  margin: 0 0 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #2fa5a5;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
-
-.page-head h1 {
-  margin: 0 0 8px;
-  font-size: 28px;
-  color: #142d43;
-}
-
-.page-desc {
-  max-width: 860px;
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.7;
-  color: #6a8095;
-}
-
-.head-actions {
-  display: flex;
-  gap: 10px;
-  align-items: center;
 }
 
 .class-select {

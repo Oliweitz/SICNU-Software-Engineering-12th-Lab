@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import AppHeader from '../components/AppHeader.vue'
 import EmptyState from '../components/EmptyState.vue'
+import PageHeader from '../components/PageHeader.vue'
 import { useAuthStore } from '../stores/auth'
 import { listTrials, type Trial } from '../api/trial'
 
@@ -67,17 +68,15 @@ onMounted(async () => {
     <AppHeader subtitle="试讲记录 · 评测成绩" />
 
     <main class="page-main">
-      <section class="page-head">
-        <div>
-          <p class="eyebrow">试讲记录</p>
-          <h1>试讲与评测记录</h1>
-          <p class="page-desc">
-            师范生可查看自己的全部试讲与报告；教师可查看自己任务与班级下的试讲；
-            管理员可查看全量记录。
-          </p>
-        </div>
-        <el-button @click="router.push('/tasks')">去任务列表</el-button>
-      </section>
+      <PageHeader
+        eyebrow="试讲记录"
+        title="试讲与评测记录"
+        description="师范生可查看自己的全部试讲与报告；教师可查看自己任务与班级下的试讲；管理员可查看全量记录。"
+      >
+        <template #actions>
+          <el-button @click="router.push('/tasks')">去任务列表</el-button>
+        </template>
+      </PageHeader>
 
       <section class="panel filter-panel">
         <el-select v-model="status" placeholder="试讲状态" clearable class="filter-select">
@@ -180,39 +179,9 @@ onMounted(async () => {
 }
 
 .page-main {
-  width: min(1280px, calc(100% - 64px));
+  width: min(var(--page-standard), calc(100% - 64px));
   padding: 30px 0 56px;
   margin: 0 auto;
-}
-
-.page-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  margin-bottom: 20px;
-}
-
-.eyebrow {
-  margin: 0 0 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #2fa5a5;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
-
-.page-head h1 {
-  margin: 0 0 8px;
-  font-size: 28px;
-  color: #142d43;
-}
-
-.page-desc {
-  max-width: 820px;
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.7;
-  color: #6a8095;
 }
 
 .panel {
