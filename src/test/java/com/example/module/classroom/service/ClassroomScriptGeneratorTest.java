@@ -1,10 +1,9 @@
-package com.example.module.classroom;
+package com.example.module.classroom.service;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.example.module.classroom.dto.ClassroomScriptEvent;
-import com.example.module.classroom.service.ClassroomScriptGenerator;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;

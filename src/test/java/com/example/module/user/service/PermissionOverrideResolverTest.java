@@ -1,10 +1,9 @@
-package com.example.module.user;
+package com.example.module.user.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.example.module.user.service.PermissionOverrideResolver;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;

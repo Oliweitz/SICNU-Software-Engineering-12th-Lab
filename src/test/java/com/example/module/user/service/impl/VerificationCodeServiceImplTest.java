@@ -1,4 +1,4 @@
-package com.example.module.user;
+package com.example.module.user.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -11,7 +11,6 @@ import com.example.module.user.channel.EmailCodeSender;
 import com.example.module.user.channel.SmsSender;
 import com.example.module.user.enums.CodeChannel;
 import com.example.module.user.enums.CodeScene;
-import com.example.module.user.service.impl.VerificationCodeServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

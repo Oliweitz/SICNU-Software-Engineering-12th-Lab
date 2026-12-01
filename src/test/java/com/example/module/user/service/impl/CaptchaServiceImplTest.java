@@ -1,4 +1,4 @@
-package com.example.module.user;
+package com.example.module.user.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.example.common.BizException;
 import com.example.config.AuthProperties;
 import com.example.module.user.dto.CaptchaVO;
-import com.example.module.user.service.impl.CaptchaServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
