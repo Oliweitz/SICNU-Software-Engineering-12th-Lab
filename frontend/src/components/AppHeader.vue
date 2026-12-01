@@ -34,7 +34,14 @@ function logout() {
 
 <template>
   <header class="app-header">
-    <div class="brand-mini" @click="router.push('/')">
+    <div
+      class="brand-mini"
+      title="返回工作台"
+      role="link"
+      tabindex="0"
+      @click="router.push('/')"
+      @keyup.enter="router.push('/')"
+    >
       <div class="logo">AI</div>
       <div class="brand-copy">
         <strong>师范专业 AI 试讲台</strong>
@@ -91,6 +98,12 @@ function logout() {
   gap: 12px;
   align-items: center;
   cursor: pointer;
+  border-radius: 10px;
+}
+
+.brand-mini:hover .brand-copy strong,
+.brand-mini:focus-visible .brand-copy strong {
+  color: var(--brand-500);
 }
 
 .brand-mini .logo {

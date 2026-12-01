@@ -1,5 +1,6 @@
 ﻿<script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import AppHeader from '../components/AppHeader.vue'
 import PageHeader from '../components/PageHeader.vue'
@@ -7,6 +8,7 @@ import { useAuthStore } from '../stores/auth'
 import { listDictItems, toLabelMap, type DictItem } from '../api/dict'
 import { downloadCertificate, listCertificates, type Certificate } from '../api/cert'
 
+const router = useRouter()
 const auth = useAuthStore()
 const isStudent = computed(() => (auth.user?.roles ?? []).includes('STUDENT'))
 
@@ -150,7 +152,16 @@ onMounted(async () => {
             <el-empty
               description="暂无达标证书：教学表达 / 课堂互动 / 时间管理达到 85 分会自动颁发"
               :image-size="70"
-            />
+            >
+              <el-button
+                v-if="isStudent"
+                type="primary"
+                plain
+                @click="router.push('/tasks')"
+              >
+                去完成任务
+              </el-button>
+            </el-empty>
           </template>
         </el-table>
 

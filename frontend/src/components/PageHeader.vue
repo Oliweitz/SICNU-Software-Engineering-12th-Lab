@@ -13,6 +13,11 @@ defineProps<{
 <template>
   <section class="page-head">
     <div class="page-head-copy">
+      <nav class="breadcrumb" aria-label="面包屑导航">
+        <RouterLink to="/">工作台</RouterLink>
+        <span class="breadcrumb-sep">/</span>
+        <span class="breadcrumb-current" aria-current="page">{{ title }}</span>
+      </nav>
       <p class="eyebrow">{{ eyebrow }}</p>
       <h1>{{ title }}</h1>
       <p v-if="description" class="page-desc">{{ description }}</p>
@@ -34,6 +39,30 @@ defineProps<{
 
 .page-head-copy {
   min-width: 0;
+}
+
+.breadcrumb {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: #8aa0b3;
+}
+
+.breadcrumb a {
+  color: var(--brand-500);
+}
+
+.breadcrumb a:hover {
+  color: var(--brand-400);
+}
+
+.breadcrumb-current {
+  max-width: 560px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .eyebrow {

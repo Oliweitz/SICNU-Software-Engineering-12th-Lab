@@ -167,6 +167,9 @@ onBeforeUnmount(() => {
         <template #actions>
           <el-button @click="router.push('/tasks')">任务列表</el-button>
           <el-button @click="router.push('/trials')">试讲记录</el-button>
+          <el-button v-if="auth.hasPermission('cert:read')" @click="router.push('/certs')">
+            达标证书
+          </el-button>
         </template>
       </PageHeader>
 
@@ -269,7 +272,9 @@ onBeforeUnmount(() => {
         </section>
       </template>
 
-      <el-empty v-else-if="!loading" description="报告不存在或尚未生成" />
+      <el-empty v-else-if="!loading" description="报告不存在或尚未生成">
+        <el-button type="primary" plain @click="router.push('/tasks')">返回任务列表</el-button>
+      </el-empty>
     </main>
   </div>
 </template>

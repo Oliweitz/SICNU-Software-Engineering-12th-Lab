@@ -299,8 +299,12 @@ onBeforeUnmount(() => {
         :closable="false"
         show-icon
         title="暂无可选择的试讲"
-        description="请先在任务列表提交一次试讲，再创建虚拟课堂。"
-      />
+      >
+        <template #default>
+          请先在任务列表提交一次试讲，再创建虚拟课堂。
+          <el-button link type="primary" @click="router.push('/tasks')">去任务列表</el-button>
+        </template>
+      </el-alert>
 
       <div v-if="session" class="classroom-grid">
         <section class="panel seats-panel">
