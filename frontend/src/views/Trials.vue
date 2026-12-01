@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import AppHeader from '../components/AppHeader.vue'
+import EmptyState from '../components/EmptyState.vue'
 import { useAuthStore } from '../stores/auth'
 import { listTrials, type Trial } from '../api/trial'
 
@@ -147,7 +148,12 @@ onMounted(async () => {
             </template>
           </el-table-column>
           <template #empty>
-            <el-empty description="暂无试讲记录" :image-size="70" />
+            <EmptyState
+              description="暂无试讲记录"
+              hint="完成一次试讲后，成绩、报告与教师批阅都会显示在这里。"
+              action-label="去任务列表"
+              @action="router.push('/tasks')"
+            />
           </template>
         </el-table>
 

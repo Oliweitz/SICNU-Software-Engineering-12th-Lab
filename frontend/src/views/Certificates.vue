@@ -83,11 +83,12 @@ onMounted(async () => {
     <main class="page-main">
       <section class="page-head">
         <div>
-          <p class="eyebrow">迭代 4 · 达标与认证</p>
+          <p class="eyebrow">达标与认证</p>
           <h1>{{ isStudent ? '我的达标证书' : '达标证书' }}</h1>
           <p class="page-desc">
-            试讲评测完成后，教学表达、课堂互动、课堂控场、时间管理四个维度达到 85 分即自动颁发证书。
-            证书为可打印的 HTML 文件，可直接下载后打印或另存为 PDF。
+            试讲提交后会自动生成评测报告并判定证书资格：教学表达、课堂互动、时间管理三项得分达到
+            85 分即颁发对应证书，其中「课堂控场」按课堂互动维度计分。
+            证书为可打印的 HTML 文件，下载后可打印或另存为 PDF。
           </p>
         </div>
         <el-button @click="loadRows">刷新</el-button>
@@ -148,7 +149,10 @@ onMounted(async () => {
             </template>
           </el-table-column>
           <template #empty>
-            <el-empty description="暂无达标证书（维度分需达到 85 分）" :image-size="70" />
+            <el-empty
+              description="暂无达标证书：教学表达 / 课堂互动 / 时间管理达到 85 分会自动颁发"
+              :image-size="70"
+            />
           </template>
         </el-table>
 

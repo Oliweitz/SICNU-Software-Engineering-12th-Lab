@@ -110,10 +110,10 @@ onMounted(async () => {
     <main v-loading="loading" class="page-main">
       <section class="page-head">
         <div>
-          <p class="eyebrow">UC-S04 · 提交试讲</p>
+          <p class="eyebrow">试讲提交</p>
           <h1>{{ task?.title || '加载中…' }}</h1>
           <p class="page-desc">
-            {{ task?.clazzName }} · {{ task?.durationMinutes }} 分钟 · 提交后立即生成六维评测报告。
+            {{ task?.clazzName }} · {{ task?.durationMinutes }} 分钟 · 提交后立即生成评测报告。
             请使用 [导入] [新授] [练习] [小结] [作业] 标记环节，用 [板书] 标记板书内容。
           </p>
         </div>
@@ -169,8 +169,10 @@ onMounted(async () => {
 [作业] 课后完成练习册第 1 页。"
           />
           <p class="hint">
-            评测规则：五环节结构 60% + 知识点覆盖 40%；口头禅密度与语速；提问 / 鼓励用语；
-            板书标记；环节时间配比。输入越完整，报告越准确。
+            当前规则引擎输出五维：教学内容、教学表达、课堂互动、板书呈现、时间管理
+            （教姿教态将在接入音视频评测后纳入）。教学内容内部按「五环节结构 60% +
+            知识点覆盖 40%」计分；另外还会检查口头禅密度、语速、提问 / 鼓励用语与环节时间配比。
+            输入越完整，报告越准确。
           </p>
         </section>
 

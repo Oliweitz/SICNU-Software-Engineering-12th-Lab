@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import AppHeader from '../components/AppHeader.vue'
+import EmptyState from '../components/EmptyState.vue'
 import { useAuthStore } from '../stores/auth'
 import { listTrials, type Trial } from '../api/trial'
 import { createReview, listReviews, type Review } from '../api/review'
@@ -104,7 +105,7 @@ onMounted(async () => {
     <main class="page-main">
       <section class="page-head">
         <div>
-          <p class="eyebrow">迭代 3 · 教师批阅</p>
+          <p class="eyebrow">教学反馈</p>
           <h1>{{ canReview ? '教师批阅' : '我的教师点评' }}</h1>
           <p class="page-desc">
             {{
@@ -151,7 +152,10 @@ onMounted(async () => {
             </template>
           </el-table-column>
           <template #empty>
-            <el-empty description="暂无可批阅的试讲" :image-size="70" />
+            <EmptyState
+              description="暂无可批阅的试讲"
+              hint="学生提交试讲后会进入批阅列表；批阅结果会出现在学生的报告页。"
+            />
           </template>
         </el-table>
 
@@ -194,7 +198,10 @@ onMounted(async () => {
             </template>
           </el-table-column>
           <template #empty>
-            <el-empty description="暂无教师点评" :image-size="70" />
+            <EmptyState
+              description="暂无教师点评"
+              hint="教师批阅后会显示在这里，可与 AI 评测报告对照查看。"
+            />
           </template>
         </el-table>
 

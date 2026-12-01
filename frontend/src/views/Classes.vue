@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AppHeader from '../components/AppHeader.vue'
+import EmptyState from '../components/EmptyState.vue'
 import { useAuthStore } from '../stores/auth'
 import { listDictItems, toLabelMap, type DictItem } from '../api/dict'
 import {
@@ -231,7 +232,7 @@ onMounted(async () => {
     <main class="page-main">
       <section class="page-head">
         <div>
-          <p class="eyebrow">迭代 1 · 身份与课程</p>
+          <p class="eyebrow">教学组织</p>
           <h1>班级管理</h1>
           <p class="page-desc">
             教师创建班级并维护学生名单；师范生可查看自己已加入的班级。
@@ -303,7 +304,16 @@ onMounted(async () => {
             </template>
           </el-table-column>
           <template #empty>
-            <el-empty description="暂无班级" :image-size="70" />
+            <EmptyState
+              description="还没有班级"
+              :hint="
+                canManage
+                  ? '创建班级后即可发布试讲任务。'
+                  : '请联系教师将你加入班级。'
+              "
+              :action-label="canManage ? '新建班级' : undefined"
+              @action="openCreate"
+            />
           </template>
         </el-table>
 
@@ -385,7 +395,10 @@ onMounted(async () => {
           </template>
         </el-table-column>
         <template #empty>
-          <el-empty description="班级暂无成员" :image-size="60" />
+          <EmptyState
+            description="班级暂无成员"
+            :hint="canManage ? '点击右上角「添加学生」按学号搜索并加入班级。' : ''"
+          />
         </template>
       </el-table>
 

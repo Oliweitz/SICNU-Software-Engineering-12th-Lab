@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import AppHeader from '../components/AppHeader.vue'
 import { useAuthStore } from '../stores/auth'
 import {
   getUserPermissions,
@@ -200,11 +201,6 @@ function rowClassName({ row }: { row: UserPermissionSummary }) {
   return row.userId === selectedId.value ? 'selected-user-row' : ''
 }
 
-function logout() {
-  auth.logout()
-  router.replace('/login')
-}
-
 onMounted(async () => {
   try {
     await auth.refreshMe()
@@ -225,24 +221,7 @@ onMounted(async () => {
 
 <template>
   <div class="admin-page">
-    <header class="app-header">
-      <div class="brand-mini">
-        <div class="logo">AI</div>
-        <div class="brand-copy">
-          <strong>师范专业 AI 试讲台</strong>
-          <span>管理员 · 用户权限管理</span>
-        </div>
-      </div>
-
-      <div class="user-menu">
-        <el-button text type="primary" @click="router.push('/')">返回工作台</el-button>
-        <el-tag v-for="role in auth.roles" :key="role" effect="plain" round>
-          {{ roleLabels[role] ?? role }}
-        </el-tag>
-        <span class="user-name">{{ auth.user?.realName }}</span>
-        <el-button text @click="logout">退出登录</el-button>
-      </div>
-    </header>
+    <AppHeader subtitle="管理员 · 用户权限管理" :show-permission-link="false" />
 
     <main v-if="allowed" class="admin-main">
       <section class="page-head">
@@ -251,7 +230,7 @@ onMounted(async () => {
           <h1>按用户调整权限</h1>
           <p class="page-desc">
             在角色基线之上，为某个具体用户额外授予（GRANT）或单独收回（DENY）权限点。
-            保存后由后端每次请求实时回查，下一次请求立即生效。
+            保存后立即生效，该用户的下一次操作就会按新权限执行。
           </p>
         </div>
         <div class="formula">
@@ -533,103 +512,41 @@ onMounted(async () => {
     #f4f7fa;
 }
 
-.app-header {
-  position: sticky;
-  top: 0;
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 68px;
-  padding: 0 42px;
-  background: rgba(255, 255, 255, 0.92);
-  border-bottom: 1px solid #e8eef4;
-  backdrop-filter: blur(10px);
-}
-
-.brand-mini {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-}
-
-.brand-mini .logo {
-  display: grid;
-  width: 38px;
-  height: 38px;
-  font-size: 14px;
-  font-weight: 700;
-  color: #fff;
-  background: linear-gradient(135deg, #14506f, #2fa5a5);
-  border-radius: 10px;
-  place-items: center;
-}
-
-.brand-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.brand-copy strong {
-  font-size: 15px;
-  color: #17324d;
-}
-
-.brand-copy span {
-  font-size: 11px;
-  color: #9aa7b4;
-  letter-spacing: 0.5px;
-}
-
-.user-menu {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-}
-
-.user-name {
-  margin-left: 6px;
-  font-size: 14px;
-  font-weight: 600;
-  color: #33475b;
-}
-
 .admin-main {
-  width: 100%;
-  max-width: 1280px;
-  padding: 28px 24px 48px;
+  width: min(1280px, calc(100% - 64px));
+  padding: 30px 0 56px;
   margin: 0 auto;
 }
 
 .page-head {
   display: flex;
   gap: 28px;
-  align-items: flex-end;
+  align-items: flex-start;
   justify-content: space-between;
   margin-bottom: 20px;
 }
 
 .eyebrow {
-  margin: 0 0 8px;
+  margin: 0 0 6px;
   font-size: 12px;
-  letter-spacing: 3px;
-  color: #7c9bb0;
+  font-weight: 600;
+  color: #2fa5a5;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
 }
 
 .page-head h1 {
-  margin: 0;
-  font-size: 27px;
-  font-weight: 600;
-  color: #17324d;
+  margin: 0 0 8px;
+  font-size: 28px;
+  color: #142d43;
 }
 
 .page-desc {
-  max-width: 720px;
-  margin: 10px 0 0;
+  max-width: 820px;
+  margin: 0;
   font-size: 13px;
-  line-height: 1.8;
-  color: #8a99a8;
+  line-height: 1.7;
+  color: #6a8095;
 }
 
 .formula {
@@ -665,9 +582,8 @@ onMounted(async () => {
 
 .panel {
   background: #fff;
-  border: 1px solid #e8eef4;
-  border-radius: 16px;
-  box-shadow: 0 8px 24px rgba(20, 55, 80, 0.04);
+  border: 1px solid #e6eef5;
+  border-radius: 14px;
 }
 
 .user-panel {
@@ -1087,20 +1003,9 @@ onMounted(async () => {
 }
 
 @media (max-width: 720px) {
-  .app-header {
-    padding: 0 16px;
-  }
-
-  .brand-copy span {
-    display: none;
-  }
-
-  .user-menu .el-tag {
-    display: none;
-  }
-
   .admin-main {
-    padding: 20px 14px 36px;
+    width: calc(100% - 40px);
+    padding: 20px 0 36px;
   }
 
   .detail-head {

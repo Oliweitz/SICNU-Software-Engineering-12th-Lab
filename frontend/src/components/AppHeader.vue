@@ -3,7 +3,15 @@ import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 
-defineProps<{ subtitle?: string }>()
+defineProps<{
+  subtitle?: string
+  /** 工作台本身不需要"返回工作台" */
+  homeLink?: boolean
+  /** 当前就在日志中心时隐藏自身入口 */
+  showLogLink?: boolean
+  /** 当前就在权限管理时隐藏自身入口 */
+  showPermissionLink?: boolean
+}>()
 
 const router = useRouter()
 const auth = useAuthStore()
@@ -33,9 +41,11 @@ function logout() {
     </div>
 
     <div class="user-menu">
-      <el-button text type="primary" @click="router.push('/')">返回工作台</el-button>
+      <el-button v-if="homeLink !== false" text type="primary" @click="router.push('/')">
+        返回工作台
+      </el-button>
       <el-button
-        v-if="auth.hasPermission('permission:manage')"
+        v-if="showPermissionLink !== false && auth.hasPermission('permission:manage')"
         text
         type="primary"
         @click="router.push('/admin/user-permissions')"
@@ -43,7 +53,7 @@ function logout() {
         权限管理
       </el-button>
       <el-button
-        v-if="auth.hasPermission('log:read')"
+        v-if="showLogLink !== false && auth.hasPermission('log:read')"
         text
         type="primary"
         @click="router.push('/admin/logs')"

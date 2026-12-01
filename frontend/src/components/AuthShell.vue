@@ -47,7 +47,7 @@ defineProps<{
 
       <div class="brand-foot">
         <span>软件工程课程设计 · 2024 级</span>
-        <span class="version">v0.1 · 迭代 1</span>
+        <span class="version">v1.0 · 2026</span>
       </div>
     </aside>
 

@@ -236,11 +236,11 @@ onBeforeUnmount(() => {
     <main class="page-main">
       <section class="page-head">
         <div>
-          <p class="eyebrow">迭代 4 · AI 虚拟课堂</p>
+          <p class="eyebrow">课堂演练</p>
           <h1>虚拟课堂</h1>
           <p class="page-desc">
-            为一次试讲创建虚拟学生课堂：后端生成「专注 / 走神 / 举手 / 提问 / 小声说话」行为脚本，
-            通过 WebSocket 实时推送并落库，教师可实时观察课堂状态并发送文字提醒。
+            为一次试讲创建虚拟学生课堂：虚拟学生会按脚本产生「专注 / 走神 / 举手 / 提问 / 小声说话」等行为，
+            课堂大屏实时展示这些状态，教师可以随时观察课堂反应并发送文字提醒。
           </p>
         </div>
         <el-button @click="loadTrials">刷新试讲</el-button>

@@ -83,7 +83,7 @@ onMounted(async () => {
     <main v-loading="loading" class="page-main">
       <section class="page-head">
         <div>
-          <p class="eyebrow">UC-S01 · 绑定专业与年级</p>
+          <p class="eyebrow">账号资料</p>
           <h1>个人资料</h1>
           <p class="page-desc">
             专业与年级取自数据字典，将用于任务推荐、班级统计与达标证书。手机号与邮箱为敏感信息，

@@ -26,6 +26,17 @@ const dimensionLabels: Record<string, string> = {
   time: '时间管理',
 }
 
+const evaluatorLabels: Record<string, string> = {
+  RULE: '规则评测',
+  LLM: '大模型评测',
+  ASR: '语音评测',
+  POSTURE: '姿态评测',
+}
+
+function evaluatorLabel(type?: string) {
+  return type ? (evaluatorLabels[type] ?? type) : '—'
+}
+
 const groupedIssues = computed(() => {
   const groups = new Map<string, IssueItem[]>()
   for (const issue of report.value?.issues ?? []) {
@@ -149,10 +160,11 @@ onBeforeUnmount(() => {
     <main v-loading="loading" class="page-main">
       <section class="page-head">
         <div>
-          <p class="eyebrow">UC-S05 · 查看 AI 评测报告</p>
+          <p class="eyebrow">评测反馈</p>
           <h1>{{ report?.taskTitle || '评测报告' }}</h1>
           <p class="page-desc">
-            报告由规则引擎在提交试讲时同步生成：分数、维度雷达图、问题定位与逐条改进建议。
+            提交试讲后自动生成：总分、维度雷达图、问题定位与逐条改进建议；
+            教师批阅后，评分与文字点评会补充在下方。
           </p>
         </div>
         <div class="head-actions">
@@ -175,7 +187,7 @@ onBeforeUnmount(() => {
             </div>
             <div>
               <span>评测引擎</span>
-              <strong>{{ report.evaluatorType }}</strong>
+              <strong>{{ evaluatorLabel(report.evaluatorType) }}</strong>
             </div>
             <div>
               <span>评测时间</span>

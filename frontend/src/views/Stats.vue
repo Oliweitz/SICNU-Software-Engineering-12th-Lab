@@ -222,7 +222,7 @@ onBeforeUnmount(() => {
     <main v-loading="loading" class="page-main">
       <section class="page-head">
         <div>
-          <p class="eyebrow">迭代 3 · 数据分析</p>
+          <p class="eyebrow">数据分析</p>
           <h1>统计分析</h1>
           <p class="page-desc">
             教师查看班级平均分、及格率、维度均分与排行榜；学生查看个人进步曲线与薄弱维度；
@@ -397,7 +397,10 @@ onBeforeUnmount(() => {
               </template>
             </el-table-column>
             <template #empty>
-              <el-empty description="暂无试讲记录" :image-size="60" />
+              <el-empty
+                description="暂无试讲记录：完成第一次试讲后展示进步曲线"
+                :image-size="60"
+              />
             </template>
           </el-table>
         </section>
