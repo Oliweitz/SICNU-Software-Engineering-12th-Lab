@@ -154,4 +154,15 @@ function logout() {
     display: none;
   }
 }
+
+@media (max-width: 760px) {
+  .user-menu {
+    gap: 4px;
+  }
+
+  .user-menu .el-tag,
+  .user-name {
+    display: none;
+  }
+}
 </style>
