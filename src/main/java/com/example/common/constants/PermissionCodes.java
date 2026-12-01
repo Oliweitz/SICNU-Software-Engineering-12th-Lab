@@ -73,6 +73,9 @@ public final class PermissionCodes {
     /** 查看系统日志 */
     public static final String LOG_READ = "log:read";
 
+    /** 导出系统日志（批量数据外带，与日常查询分开授权） */
+    public static final String LOG_EXPORT = "log:export";
+
     /** 全部权限码（与 init.sql 种子行数一致） */
     public static final Set<String> ALL =
             Set.copyOf(
@@ -97,7 +100,8 @@ public final class PermissionCodes {
                                     STATS_GLOBAL,
                                     CERT_READ,
                                     PERMISSION_MANAGE,
-                                    LOG_READ)));
+                                    LOG_READ,
+                                    LOG_EXPORT)));
 
     private PermissionCodes() {}
 }

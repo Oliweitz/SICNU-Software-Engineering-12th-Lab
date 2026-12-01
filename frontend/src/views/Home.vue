@@ -1,8 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import AppHeader from '../components/AppHeader.vue'
 import { useAuthStore } from '../stores/auth'
+import { listTasks } from '../api/task'
+import { listTrials } from '../api/trial'
+import { listCertificates } from '../api/cert'
+import { listClazzes } from '../api/clazz'
+import { getLogSummary } from '../api/log'
+import { getGlobalStats } from '../api/stats'
 
 const router = useRouter()
 const auth = useAuthStore()
@@ -50,6 +57,18 @@ const roleTags = computed(() =>
   (auth.user?.roles ?? []).map((role) => roleLabels[role] ?? role),
 )
 
+/** 按当前身份说明"我可以用系统做什么"，替代原来的技术实现说明 */
+const roleHint = computed(() => {
+  const roles = auth.user?.roles ?? []
+  if (roles.includes('ADMIN')) {
+    return '管理员：在这里维护班级、任务与权限，并通过系统日志和全局统计掌握平台运行状态。'
+  }
+  if (roles.includes('TEACHER')) {
+    return '教师：从建班、发布任务开始，批阅学生试讲，并用班级看板跟踪每位学生的进展。'
+  }
+  return '师范生：从任务列表领取试讲，提交讲稿后查看 AI 报告与教师点评，达标后下载证书。'
+})
+
 const permissionTags = computed(() =>
   (auth.user?.permissions ?? []).map((code) => ({
     code,
@@ -57,22 +76,178 @@ const permissionTags = computed(() =>
   })),
 )
 
+const roleSet = computed(() => new Set(auth.user?.roles ?? []))
+const isStudent = computed(() => roleSet.value.has('STUDENT'))
+const isTeacher = computed(() => roleSet.value.has('TEACHER'))
+const isAdmin = computed(() => roleSet.value.has('ADMIN'))
+
+interface TodoItem {
+  label: string
+  value: string | number
+  hint: string
+  to: string
+  tone: 'normal' | 'warning' | 'danger'
+}
+
+const todos = ref<TodoItem[]>([])
+const todosLoading = ref(false)
+
+function isOverdue(deadline: string | null): boolean {
+  if (!deadline) return false
+  return new Date(deadline.replace(' ', 'T')).getTime() < Date.now()
+}
+
+async function loadTodos() {
+  todosLoading.value = true
+  try {
+    if (isAdmin.value) {
+      const [logs, stats] = await Promise.allSettled([getLogSummary(), getGlobalStats()])
+      const summary = logs.status === 'fulfilled' ? logs.value : null
+      const global = stats.status === 'fulfilled' ? stats.value : null
+      todos.value = [
+        {
+          label: '近 24h 错误',
+          value: summary ? summary.error24h : '—',
+          hint: !summary
+            ? '暂时无法加载日志统计'
+            : summary.error24h
+              ? '建议进入日志中心排查异常'
+              : '当前没有 ERROR 级别日志',
+          to: '/admin/logs',
+          tone: summary?.error24h ? 'danger' : 'normal',
+        },
+        {
+          label: '近 24h 登录失败',
+          value: summary ? summary.loginFail24h : '—',
+          hint: !summary
+            ? '暂时无法加载日志统计'
+            : summary.loginFail24h
+              ? '关注账号安全与暴力破解风险'
+              : '登录状态正常',
+          to: '/admin/logs',
+          tone: summary?.loginFail24h ? 'warning' : 'normal',
+        },
+        {
+          label: '平台试讲总数',
+          value: global ? global.trialCount : '—',
+          hint: global
+            ? `平均分 ${global.avgScore.toFixed(1)} · 及格率 ${global.passRate}%`
+            : '暂时无法加载全局统计',
+          to: '/stats',
+          tone: 'normal',
+        },
+      ]
+    } else if (isTeacher.value) {
+      const [tasks, trials, clazzes] = await Promise.allSettled([
+        listTasks({ pageNum: 1, pageSize: 100 }),
+        listTrials({ pageNum: 1, pageSize: 100 }),
+        listClazzes({ pageNum: 1, pageSize: 1 }),
+      ])
+      const taskTotal = tasks.status === 'fulfilled' ? tasks.value.total : null
+      const pendingReviews =
+        trials.status === 'fulfilled'
+          ? trials.value.records.filter((trial) => trial.reviewCount === 0).length
+          : null
+      const classTotal = clazzes.status === 'fulfilled' ? clazzes.value.total : null
+      todos.value = [
+        {
+          label: '待批阅试讲',
+          value: pendingReviews ?? '—',
+          hint:
+            pendingReviews == null
+              ? '暂时无法加载试讲数据'
+              : pendingReviews
+                ? '学生已提交，等待你的评分与点评'
+                : '暂无待批阅的试讲',
+          to: '/reviews',
+          tone: pendingReviews ? 'warning' : 'normal',
+        },
+        {
+          label: '我发布的任务',
+          value: taskTotal ?? '—',
+          hint:
+            taskTotal == null
+              ? '暂时无法加载任务数据'
+              : taskTotal
+                ? '可继续发布任务或查看学生完成情况'
+                : '还没有发布试讲任务',
+          to: '/tasks',
+          tone: 'normal',
+        },
+        {
+          label: '我的班级',
+          value: classTotal ?? '—',
+          hint:
+            classTotal == null
+              ? '暂时无法加载班级数据'
+              : classTotal
+                ? '查看班级成员与班级看板'
+                : '先创建班级并添加学生',
+          to: '/classes',
+          tone: 'normal',
+        },
+      ]
+    } else {
+      const [tasks, trials, certs] = await Promise.allSettled([
+        listTasks({ status: 'PUBLISHED', pageNum: 1, pageSize: 100 }),
+        listTrials({ pageNum: 1, pageSize: 1 }),
+        listCertificates({ pageNum: 1, pageSize: 1 }),
+      ])
+      const pendingTasks =
+        tasks.status === 'fulfilled'
+          ? tasks.value.records.filter(
+              (task) => !task.myTrialId && task.status === 'PUBLISHED' && !isOverdue(task.deadline),
+            ).length
+          : null
+      const latest = trials.status === 'fulfilled' ? trials.value.records[0] : undefined
+      const certTotal = certs.status === 'fulfilled' ? certs.value.total : null
+      todos.value = [
+        {
+          label: '待完成任务',
+          value: pendingTasks ?? '—',
+          hint:
+            pendingTasks == null
+              ? '暂时无法加载任务数据'
+              : pendingTasks
+                ? '从任务列表领取并提交试讲'
+                : '当前没有待完成的任务',
+          to: '/tasks',
+          tone: pendingTasks ? 'warning' : 'normal',
+        },
+        {
+          label: '最近一次得分',
+          value: latest && latest.totalScore != null ? latest.totalScore.toFixed(1) : '—',
+          hint:
+            trials.status !== 'fulfilled'
+              ? '暂时无法加载试讲记录'
+              : latest
+                ? `《${latest.taskTitle ?? '试讲'}》`
+                : '完成第一次试讲后显示',
+          to: latest ? `/reports/${latest.id}` : '/tasks',
+          tone: 'normal',
+        },
+        {
+          label: '已获证书',
+          value: certTotal ?? '—',
+          hint:
+            certTotal == null
+              ? '暂时无法加载证书数据'
+              : certTotal
+                ? '查看并下载达标证书'
+                : '相关维度达到 85 分自动颁发',
+          to: '/certs',
+          tone: 'normal',
+        },
+      ]
+    }
+  } finally {
+    todosLoading.value = false
+  }
+}
+
 async function refreshPermissions() {
   await auth.refreshMe()
   ElMessage.success('权限已刷新，授权调整即时生效')
-}
-
-function goPermissions() {
-  router.push('/admin/user-permissions')
-}
-
-function goLogs() {
-  router.push('/admin/logs')
-}
-
-function logout() {
-  auth.logout()
-  router.replace('/login')
 }
 
 onMounted(async () => {
@@ -80,50 +255,22 @@ onMounted(async () => {
     await auth.refreshMe()
   } catch {
     // 401 由 axios 拦截器统一跳转登录
+    return
   }
+  void loadTodos()
 })
 </script>
 
 <template>
   <div class="home-page">
-    <header class="app-header">
-      <div class="brand-mini">
-        <div class="logo">AI</div>
-        <div class="brand-copy">
-          <strong>师范专业 AI 试讲台</strong>
-          <span>虚拟课堂 · 智能评测 · 达标认证</span>
-        </div>
-      </div>
-
-      <div class="user-menu">
-        <el-tag v-for="role in roleTags" :key="role" effect="plain" round>
-          {{ role }}
-        </el-tag>
-        <el-button
-          v-if="auth.hasPermission('permission:manage')"
-          text
-          type="primary"
-          @click="goPermissions"
-        >
-          权限管理
-        </el-button>
-        <el-button v-if="auth.hasPermission('log:read')" text type="primary" @click="goLogs">
-          系统日志
-        </el-button>
-        <span class="user-name">{{ auth.user?.realName }}</span>
-        <el-button text type="primary" @click="logout">退出登录</el-button>
-      </div>
-    </header>
+    <AppHeader subtitle="工作台 · 训练入口与流程" :home-link="false" />
 
     <main class="home-main">
       <section class="hero">
         <div>
           <p class="eyebrow">工作台</p>
           <h1>{{ greeting }}，{{ auth.user?.realName }}</h1>
-          <p class="hero-desc">
-            这是项目的登录后首页。身份认证来自 JWT，菜单与按钮权限来自 RBAC
-            权限码，可在这里验证登录态与授权结果。
-          </p>
+          <p class="hero-desc">{{ roleHint }}</p>
         </div>
         <div class="hero-badge">
           <span class="badge-label">当前身份</span>
@@ -131,10 +278,32 @@ onMounted(async () => {
         </div>
       </section>
 
+      <section v-loading="todosLoading" class="panel todo-panel">
+        <div class="panel-head">
+          <h2>我的待办</h2>
+          <span class="panel-sub">按当前身份实时汇总</span>
+        </div>
+        <div class="todo-grid">
+          <button
+            v-for="item in todos"
+            :key="item.label"
+            type="button"
+            class="todo-card"
+            :class="item.tone"
+            @click="router.push(item.to)"
+          >
+            <span class="todo-label">{{ item.label }}</span>
+            <strong>{{ item.value }}</strong>
+            <small>{{ item.hint }}</small>
+            <span class="todo-arrow">→</span>
+          </button>
+        </div>
+      </section>
+
       <section class="panel nav-panel">
         <div class="panel-head">
           <h2>功能入口</h2>
-          <span class="panel-sub">已落地模块</span>
+          <span class="panel-sub">按一次训练流程排列</span>
         </div>
         <div class="nav-grid">
           <button class="nav-card" @click="router.push('/classes')">
@@ -152,28 +321,13 @@ onMounted(async () => {
             <strong>题库资源</strong>
             <small>试讲题、教案与评分细则模板</small>
           </button>
-          <button class="nav-card" @click="router.push('/stats')">
-            <span class="nav-index">04</span>
-            <strong>统计分析</strong>
-            <small>班级看板 / 排行 / 进步曲线</small>
-          </button>
-          <button class="nav-card" @click="router.push('/certs')">
-            <span class="nav-index">05</span>
-            <strong>达标证书</strong>
-            <small>技能达标认证与证书下载</small>
-          </button>
-          <button class="nav-card" @click="router.push('/classroom')">
-            <span class="nav-index">11</span>
-            <strong>虚拟课堂</strong>
-            <small>虚拟学生行为与实时互动</small>
-          </button>
           <button class="nav-card" @click="router.push('/trials')">
-            <span class="nav-index">06</span>
+            <span class="nav-index">04</span>
             <strong>试讲记录</strong>
             <small>提交记录与历史成绩</small>
           </button>
           <button class="nav-card" @click="router.push('/reviews')">
-            <span class="nav-index">07</span>
+            <span class="nav-index">05</span>
             <strong>
               {{ auth.hasPermission('review:manage') ? '教师批阅' : '我的点评' }}
             </strong>
@@ -185,8 +339,23 @@ onMounted(async () => {
               }}
             </small>
           </button>
-          <button class="nav-card" @click="router.push('/profile')">
+          <button class="nav-card" @click="router.push('/stats')">
+            <span class="nav-index">06</span>
+            <strong>统计分析</strong>
+            <small>班级看板 / 排行 / 进步曲线</small>
+          </button>
+          <button class="nav-card" @click="router.push('/certs')">
+            <span class="nav-index">07</span>
+            <strong>达标证书</strong>
+            <small>技能达标认证与证书下载</small>
+          </button>
+          <button class="nav-card" @click="router.push('/classroom')">
             <span class="nav-index">08</span>
+            <strong>虚拟课堂</strong>
+            <small>虚拟学生行为与实时互动</small>
+          </button>
+          <button class="nav-card" @click="router.push('/profile')">
+            <span class="nav-index">09</span>
             <strong>个人资料</strong>
             <small>专业、年级与账号信息</small>
           </button>
@@ -195,7 +364,7 @@ onMounted(async () => {
             class="nav-card"
             @click="router.push('/admin/logs')"
           >
-            <span class="nav-index">09</span>
+            <span class="nav-index">10</span>
             <strong>系统日志</strong>
             <small>全项目接口审计与排障</small>
           </button>
@@ -204,7 +373,7 @@ onMounted(async () => {
             class="nav-card"
             @click="router.push('/admin/user-permissions')"
           >
-            <span class="nav-index">10</span>
+            <span class="nav-index">11</span>
             <strong>权限管理</strong>
             <small>角色基线与用户级覆盖</small>
           </button>
@@ -215,7 +384,7 @@ onMounted(async () => {
         <section class="panel account-panel">
           <div class="panel-head">
             <h2>账号信息</h2>
-            <span class="panel-sub">sys_user</span>
+            <span class="panel-sub">登录账号</span>
           </div>
           <dl class="info-list">
             <div>
@@ -239,8 +408,8 @@ onMounted(async () => {
               <dd>#{{ auth.user?.userId }}</dd>
             </div>
             <div>
-              <dt>会话凭证</dt>
-              <dd>JWT · {{ auth.user?.expiresIn ? `${auth.user.expiresIn / 3600} 小时` : '—' }}</dd>
+              <dt>登录有效期</dt>
+              <dd>{{ auth.user?.expiresIn ? `${auth.user.expiresIn / 3600} 小时` : '—' }}</dd>
             </div>
           </dl>
         </section>
@@ -253,8 +422,8 @@ onMounted(async () => {
             </el-button>
           </div>
           <p class="panel-sub permission-sub">
-            共 {{ permissionTags.length }} 个权限点，数据源为
-            <code>GET /api/v1/rbac/me</code>
+            共 {{ permissionTags.length }} 项功能权限；菜单与按钮会按你的权限自动显示，
+            调整后点「刷新权限」立即生效。
           </p>
           <div class="permission-tags">
             <el-tag
@@ -271,41 +440,36 @@ onMounted(async () => {
         </section>
       </div>
 
-      <section class="panel auth-panel">
+      <section class="panel flow-panel">
         <div class="panel-head">
-          <h2>本次迭代的认证能力</h2>
-          <span class="panel-sub">认证与授权已就绪</span>
+          <h2>一次完整的训练流程</h2>
+          <span class="panel-sub">从班级到证书</span>
         </div>
         <div class="ability-grid">
           <div class="ability">
             <span class="ability-index">01</span>
-            <strong>账号密码登录</strong>
-            <p>BCrypt 慢哈希 + 图形验证码 + 失败锁定</p>
+            <strong>加入班级</strong>
+            <p>教师建班并添加学生；班级课程决定任务可选的学科。</p>
           </div>
           <div class="ability">
             <span class="ability-index">02</span>
-            <strong>手机号 / 邮箱验证码</strong>
-            <p>短信与邮件通道可插拔，开发环境模拟发送</p>
+            <strong>领取任务</strong>
+            <p>教师按班级发布任务，配置学段、教材、训练模式与评分权重。</p>
           </div>
           <div class="ability">
             <span class="ability-index">03</span>
-            <strong>统一身份认证</strong>
-            <p>模拟 CAS 单点登录，按真实 CAS 协议可切换</p>
+            <strong>提交试讲</strong>
+            <p>用 [导入][新授][练习][小结][作业] 标记环节，用 [板书] 标记板书内容。</p>
           </div>
           <div class="ability">
             <span class="ability-index">04</span>
-            <strong>RBAC 授权</strong>
-            <p>角色 → 权限码 → 接口与前端按钮双重校验</p>
+            <strong>查看反馈</strong>
+            <p>AI 生成维度报告与改进建议；教师批阅后补充评分和文字点评。</p>
           </div>
           <div class="ability">
             <span class="ability-index">05</span>
-            <strong>用户级权限覆盖</strong>
-            <p>角色基线之上，按用户额外授予或单独收回权限</p>
-          </div>
-          <div class="ability">
-            <span class="ability-index">06</span>
-            <strong>系统日志中心</strong>
-            <p>全项目接口审计：操作人、IP、参数、耗时、异常与 TraceId</p>
+            <strong>获得证书</strong>
+            <p>教学表达、课堂互动（含控场）、时间管理达到 85 分自动颁发证书。</p>
           </div>
         </div>
       </section>
@@ -319,68 +483,6 @@ onMounted(async () => {
   background:
     radial-gradient(circle at 8% 0%, rgba(47, 165, 165, 0.12), transparent 34%),
     #f4f7fa;
-}
-
-.app-header {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 68px;
-  padding: 0 42px;
-  background: rgba(255, 255, 255, 0.92);
-  border-bottom: 1px solid #e8eef4;
-  backdrop-filter: blur(10px);
-}
-
-.brand-mini {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-}
-
-.brand-mini .logo {
-  display: grid;
-  width: 38px;
-  height: 38px;
-  font-size: 14px;
-  font-weight: 700;
-  color: #fff;
-  background: linear-gradient(135deg, #14506f, #2fa5a5);
-  border-radius: 10px;
-  place-items: center;
-}
-
-.brand-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.brand-copy strong {
-  font-size: 15px;
-  color: #17324d;
-}
-
-.brand-copy span {
-  font-size: 11px;
-  color: #9aa7b4;
-  letter-spacing: 0.5px;
-}
-
-.user-menu {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-}
-
-.user-name {
-  margin-left: 6px;
-  font-size: 14px;
-  font-weight: 600;
-  color: #33475b;
 }
 
 .home-main {
@@ -447,6 +549,79 @@ onMounted(async () => {
 .badge-value {
   font-size: 16px;
   font-weight: 600;
+}
+
+.todo-panel {
+  margin-bottom: 22px;
+}
+
+.todo-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.todo-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 18px;
+  text-align: left;
+  cursor: pointer;
+  background: #f7fafc;
+  border: 1px solid #e8eef4;
+  border-radius: 12px;
+  transition: all 0.18s ease;
+}
+
+.todo-card:hover {
+  background: #eef7f7;
+  border-color: #b9dede;
+  transform: translateY(-1px);
+}
+
+.todo-label {
+  font-size: 12px;
+  color: #8aa0b3;
+  letter-spacing: 0.08em;
+}
+
+.todo-card strong {
+  font-size: 28px;
+  line-height: 1.2;
+  color: #17324d;
+}
+
+.todo-card small {
+  font-size: 12px;
+  line-height: 1.6;
+  color: #8aa0b3;
+}
+
+.todo-card.warning strong {
+  color: #b7791f;
+}
+
+.todo-card.danger strong {
+  color: #c0392b;
+}
+
+.todo-arrow {
+  position: absolute;
+  right: 16px;
+  bottom: 14px;
+  font-size: 14px;
+  color: #b6c4d1;
+  transition:
+    transform 0.18s ease,
+    color 0.18s ease;
+}
+
+.todo-card:hover .todo-arrow {
+  color: #2fa5a5;
+  transform: translateX(3px);
 }
 
 .nav-panel {
@@ -552,14 +727,6 @@ onMounted(async () => {
   margin: 10px 0 0;
 }
 
-.permission-sub code {
-  padding: 1px 5px;
-  font-size: 11px;
-  color: var(--brand-500);
-  background: #eef6fa;
-  border-radius: 4px;
-}
-
 .permission-tags {
   display: flex;
   flex-wrap: wrap;
@@ -607,14 +774,6 @@ onMounted(async () => {
 }
 
 @media (max-width: 900px) {
-  .app-header {
-    padding: 0 20px;
-  }
-
-  .brand-copy span {
-    display: none;
-  }
-
   .hero {
     flex-direction: column;
     align-items: flex-start;
@@ -629,6 +788,10 @@ onMounted(async () => {
     grid-template-columns: 1fr;
   }
 
+  .todo-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
   .nav-grid {
     grid-template-columns: 1fr 1fr;
   }
@@ -639,15 +802,15 @@ onMounted(async () => {
 }
 
 @media (max-width: 620px) {
-  .user-menu .el-tag {
-    display: none;
-  }
-
   .info-list {
     grid-template-columns: 1fr;
   }
 
   .ability-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .todo-grid {
     grid-template-columns: 1fr;
   }
 

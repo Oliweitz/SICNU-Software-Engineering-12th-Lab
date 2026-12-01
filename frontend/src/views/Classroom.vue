@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'v
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import AppHeader from '../components/AppHeader.vue'
+import PageHeader from '../components/PageHeader.vue'
 import { useAuthStore } from '../stores/auth'
 import { listTrials, type Trial } from '../api/trial'
 import { listDictItems, toLabelMap, type DictItem } from '../api/dict'
@@ -234,17 +235,15 @@ onBeforeUnmount(() => {
     <AppHeader subtitle="虚拟课堂 · 实时行为事件流" />
 
     <main class="page-main">
-      <section class="page-head">
-        <div>
-          <p class="eyebrow">迭代 4 · AI 虚拟课堂</p>
-          <h1>虚拟课堂</h1>
-          <p class="page-desc">
-            为一次试讲创建虚拟学生课堂：后端生成「专注 / 走神 / 举手 / 提问 / 小声说话」行为脚本，
-            通过 WebSocket 实时推送并落库，教师可实时观察课堂状态并发送文字提醒。
-          </p>
-        </div>
-        <el-button @click="loadTrials">刷新试讲</el-button>
-      </section>
+      <PageHeader
+        eyebrow="课堂演练"
+        title="虚拟课堂"
+        description="为一次试讲创建虚拟学生课堂：虚拟学生会按脚本产生「专注 / 走神 / 举手 / 提问 / 小声说话」等行为，课堂大屏实时展示这些状态，教师可以随时观察课堂反应并发送文字提醒。"
+      >
+        <template #actions>
+          <el-button @click="loadTrials">刷新试讲</el-button>
+        </template>
+      </PageHeader>
 
       <section class="panel setup-panel">
         <el-select
@@ -300,8 +299,12 @@ onBeforeUnmount(() => {
         :closable="false"
         show-icon
         title="暂无可选择的试讲"
-        description="请先在任务列表提交一次试讲，再创建虚拟课堂。"
-      />
+      >
+        <template #default>
+          请先在任务列表提交一次试讲，再创建虚拟课堂。
+          <el-button link type="primary" @click="router.push('/tasks')">去任务列表</el-button>
+        </template>
+      </el-alert>
 
       <div v-if="session" class="classroom-grid">
         <section class="panel seats-panel">
@@ -385,39 +388,9 @@ onBeforeUnmount(() => {
 }
 
 .page-main {
-  width: min(1360px, calc(100% - 64px));
+  width: min(var(--page-wide), calc(100% - 64px));
   padding: 30px 0 56px;
   margin: 0 auto;
-}
-
-.page-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  margin-bottom: 18px;
-}
-
-.eyebrow {
-  margin: 0 0 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #2fa5a5;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
-
-.page-head h1 {
-  margin: 0 0 8px;
-  font-size: 28px;
-  color: #142d43;
-}
-
-.page-desc {
-  max-width: 900px;
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.7;
-  color: #6a8095;
 }
 
 .panel {

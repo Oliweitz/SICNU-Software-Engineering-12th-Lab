@@ -20,6 +20,7 @@ export interface SystemLog {
   module: string | null
   action: string | null
   traceId: string | null
+  instanceId: string | null
   userId: number | null
   username: string | null
   ip: string | null
@@ -50,6 +51,7 @@ export interface LogQueryParams {
   module?: string
   keyword?: string
   username?: string
+  instanceId?: string
   success?: boolean
   startTime?: string
   endTime?: string

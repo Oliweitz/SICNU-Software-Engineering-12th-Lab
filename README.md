@@ -29,7 +29,7 @@
 | [技术方案.md](docs/技术方案.md) | 需求分析／架构／数据库摘要／评测引擎／接口／系统日志／迭代计划 | 需求与架构的**唯一权威源** |
 | [数据库设计规范.md](docs/数据库设计规范.md) | 命名／类型／索引／约束／字符集／注释／逻辑删除 / 变更流程 / **数据字典** | 数据库设计的**唯一权威源** |
 | [init.sql](docs/init.sql) | 建库建表 + 种子数据（含**数据字典**两表及其取值） | **表结构与枚举取值的唯一权威源** |
-| [migration/](docs/migration/) | 已有数据环境的增量变更脚本（V2 已合并至 `init.sql`；V3 RBAC；V4 认证字段；V5 用户级权限覆盖；V6 模拟 IdP 与身份绑定；V7 系统日志与 `log:read`；V8 虚拟课堂） | 增量变更记录 |
+| [migration/](docs/migration/) | 已有数据环境的增量变更脚本（V2 已合并至 `init.sql`；V3 RBAC；V4 认证字段；V5 用户级权限覆盖；V6 模拟 IdP 与身份绑定；V7 系统日志与 `log:read`；V8 虚拟课堂；V9 日志分区/实例/导出权限） | 增量变更记录 |
 | [认证与授权设计.md](docs/认证与授权设计.md) | 登录流程、四种登录方式、验证码、注册/找回密码、统一提示、独立模拟 IdP、CAS 与 RBAC | 认证与授权的**实现与验收说明** |
 | [代码规范.md](docs/代码规范.md) | Java 分层／命名／异常日志／SQL／前端／测试规范 | 编码规约 |
 | [Git工作流与提交规范.md](docs/Git工作流与提交规范.md) | 分支模型／提交信息／评审流程／常见问题 | 协作规约 |
@@ -199,9 +199,9 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 | **班级/课程管理**（迭代 1） | ✅ 完成（clazz 模块 + `Classes.vue`；建班、成员维护、按角色裁剪可见范围） |
 | **个人资料与字典接口**（迭代 1） | ✅ 完成（`UserController` / `DictController`；注册页专业/年级改为字典驱动） |
 | **任务发布与领取**（迭代 2） | ✅ 完成（task 模块 + `Tasks.vue`；按班级发布、评分权重与知识点配置） |
-| **试讲提交与报告**（迭代 2） | ✅ 完成（trial/evaluate/report + `ReportDetail.vue` 六维雷达图） |
-| **系统日志中心**（横切） | ✅ 完成（`sys_log` + AOP + TraceId + `SystemLogs.vue`；ADMIN `log:read`） |
-| **日志导出**（横切） | ✅ 完成（`GET /logs/export` 按当前筛选条件导出 Excel，最多 10000 条；前端「导出 Excel」按钮） |
+| **试讲提交与报告**（迭代 2） | ✅ 完成（trial/evaluate/report + `ReportDetail.vue` 维度雷达图；规则引擎当前产出五维，教姿教态待音视频评测） |
+| **系统日志中心**（横切） | ✅ 完成（`sys_log` + AOP + TraceId + `SystemLogs.vue`；`log:read` 查询 / `log:export` 导出；访问审计与实例标识） |
+| **日志运维与合规**（横切） | ✅ 完成（V9 月度分区 + 180 天保留自动清理、`instance_id` 多机区分、PII 兜底脱敏、登录失败/ERROR 激增 webhook 告警、异步 MDC/优雅关闭/指标；见《日志与审计部署指南》） |
 | **教师批阅**（迭代 3） | ✅ 完成（review 模块 + `Reviews.vue`；教师评分 / 文字点评，报告页展示教师点评） |
 | **题库与教学资源**（迭代 3） | ✅ 完成（question_bank / resource CRUD + `Resources.vue`；RUBRIC JSON 校验） |
 | **统计分析与成绩导出**（迭代 3） | ✅ 完成（班级看板、维度均分、排行榜、学生进步曲线、全局统计、Excel 导出 + `Stats.vue`） |
@@ -232,9 +232,11 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 >   新建 `sys_log`、`log_type` / `log_level` / `log_module` 三本字典，并新增 `log:read` 权限（授予 ADMIN）。
 >   **虚拟课堂**请再执行 **`docs/migration/V8__classroom.sql`**：
 >   新建 `classroom_session`、`student_behavior_event` 两表与 `student_behavior` 字典。
->   增量脚本一律不含 `DROP`、**可重复执行**，末尾带校验查询（**预期返回 0 行**；
+>   **日志分区 / 实例 / 导出权限**请再执行 **`docs/migration/V9__log_ops.sql`**：
+>   `sys_log` 增加 `instance_id`、主键改为 `(id, created_at)` 并月度分区，新增 `log:export` 权限。
+>   增量脚本一律不含 `DROP DATABASE` / `DROP TABLE`、**可重复执行**，末尾带校验查询（**预期返回 0 行**；
 >   有输出说明库里存在字典外的旧取值，人工确认后补一条 `UPDATE` 再重跑）。
-> - **全新环境**：直接跑 `docs/init.sql`（已含 RBAC 五表、模拟 IdP 两表、日志表、虚拟课堂两表、认证字段与授权种子，**无需**再跑 V3~V8）。
+> - **全新环境**：直接跑 `docs/init.sql`（已含 RBAC 五表、模拟 IdP 两表、日志表、虚拟课堂两表、认证字段与授权种子，**无需**再跑 V3~V9）。
 >
 > 2026-09-22 的数据字典变更已按此流程落库：`ai_trial_platform` 由原 `V2__data_dict.sql`（现合并至 `init.sql`）收敛，
 > **12 张表 / 110 列的类型、可空、注释与全部索引均与 `init.sql` 逐项比对通过**，
@@ -267,6 +269,13 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 > 接口 E2E：学生提交新试讲后自动颁发「时间管理」证书（HTML 可直接下载）；
 > 创建虚拟课堂（24 人）后通过 WebSocket 收到专注/走神/举手/提问事件并逐条落库；
 > 浏览器 E2E 已验证证书列表/下载、虚拟课堂座位网格与实时事件流（Chrome headless）。
+> 2026-12-01 的日志运维与合规（`V9__log_ops.sql`）为 `sys_log` 增加 `instance_id`、
+> 主键改为 `(id, created_at)` 并按 `created_at` 月度分区（`p_history` + 2026-12 ~ 2027-04 +
+> `p_max`），新增 `log:export` 导出权限；应用侧新增分区自动预建/过期清理、日志中心访问审计、
+> PII 兜底脱敏、登录失败 / ERROR 激增 webhook 告警、异步 MDC 传播与优雅关闭、`sys.log.*` 指标。
+> 实库为 **22 张表 / 191 列**、21 个权限点（ADMIN 持有全部 21 个）；存量 344 条日志完整保留在
+> `p_history` 分区；临时库从 `init.sql` 全新建库并与实库整库结构 diff：**0 差异**；`mvn test` 81/81。
+> 多机部署与合规检查清单见 [日志与审计部署指南.md](docs/日志与审计部署指南.md)。
 > 当前开发库保留可演示数据：班级「2024级数学1班」、两套试讲任务、80.9 分报告、
 > 教师 89.0 分批阅、时间管理证书，以及虚拟课堂会话与行为事件；日志中心已有审计记录，
 > 可直接演示筛选、详情与 Excel 导出。迭代 3 的接口 E2E 额外验证了题库/资源 CRUD、

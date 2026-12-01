@@ -26,6 +26,16 @@ auth:
   seed:
     enabled: true
 
+management:
+  endpoints:
+    web:
+      exposure:
+        # 开发期开放 loggers（动态调级）与 metrics（sys.log.* 指标）：
+        # POST /actuator/loggers/com.example   {"configuredLevel":"DEBUG"}
+        # GET  /actuator/metrics/sys.log.queue.size
+        # 两者均已在 SecurityConfig 限制为 permission:manage（ADMIN）持有者
+        include: health,info,loggers,metrics
+
 logging:
   level:
     com.example: debug

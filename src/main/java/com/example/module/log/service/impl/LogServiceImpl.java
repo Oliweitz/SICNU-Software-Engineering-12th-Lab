@@ -15,7 +15,9 @@ import com.example.module.log.dto.LogVO;
 import com.example.module.log.entity.SysLog;
 import com.example.module.log.mapper.SysLogMapper;
 import com.example.module.log.service.LogService;
+import com.example.module.log.support.LogInstanceIdProvider;
 import com.example.module.log.support.LogSanitizer;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -44,6 +46,10 @@ public class LogServiceImpl implements LogService {
 
     private final DictService dictService;
 
+    private final LogInstanceIdProvider instanceIdProvider;
+
+    private final MeterRegistry meterRegistry;
+
     @Async("logExecutor")
     @Override
     public void record(SysLog entry) {
@@ -54,9 +60,14 @@ public class LogServiceImpl implements LogService {
             if (entry.getCreatedAt() == null) {
                 entry.setCreatedAt(LocalDateTime.now());
             }
+            if (!StringUtils.hasText(entry.getInstanceId())) {
+                // 多实例部署时每条日志都带来源节点，便于区分日志散布在哪台机器上
+                entry.setInstanceId(LogSanitizer.truncate(instanceIdProvider.getInstanceId(), 100));
+            }
             logMapper.insert(entry);
         } catch (Exception e) {
             // 日志落库失败不能影响业务请求，也不能再次进入日志切面造成递归
+            meterRegistry.counter("sys.log.write.failed").increment();
             log.error("系统日志落库失败: type={}, uri={}", entry.getLogType(), entry.getUri(), e);
         }
     }
@@ -134,6 +145,9 @@ public class LogServiceImpl implements LogService {
         if (StringUtils.hasText(query.getUsername())) {
             wrapper.like(SysLog::getUsername, query.getUsername());
         }
+        if (StringUtils.hasText(query.getInstanceId())) {
+            wrapper.eq(SysLog::getInstanceId, query.getInstanceId().trim());
+        }
         if (query.getSuccess() != null) {
             wrapper.eq(SysLog::getSuccess, Boolean.TRUE.equals(query.getSuccess()) ? 1 : 0);
         }
@@ -196,6 +210,7 @@ public class LogServiceImpl implements LogService {
                 .durationMs(entry.getDurationMs())
                 .errorMessage(LogSanitizer.truncate(entry.getErrorMessage(), 1000))
                 .traceId(entry.getTraceId())
+                .instanceId(LogSanitizer.truncate(entry.getInstanceId(), 100))
                 .userAgent(LogSanitizer.truncate(entry.getUserAgent(), 500))
                 .build();
     }
@@ -224,6 +239,7 @@ public class LogServiceImpl implements LogService {
                 .durationMs(entry.getDurationMs())
                 .errorMessage(entry.getErrorMessage())
                 .userAgent(entry.getUserAgent())
+                .instanceId(entry.getInstanceId())
                 .createdAt(entry.getCreatedAt())
                 .build();
     }

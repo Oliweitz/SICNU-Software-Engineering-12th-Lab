@@ -23,6 +23,9 @@ public class LogQuery {
     /** 操作人登录名（模糊匹配） */
     private String username;
 
+    /** 实例标识（精确匹配，多实例部署时按节点过滤） */
+    private String instanceId;
+
     /** 是否成功，空表示不限 */
     private Boolean success;
 

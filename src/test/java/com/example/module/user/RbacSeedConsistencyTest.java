@@ -47,7 +47,7 @@ class RbacSeedConsistencyTest {
     }
 
     @Test
-    @DisplayName("角色-权限授权数量：STUDENT 7 / TEACHER 10 / ADMIN 20")
+    @DisplayName("角色-权限授权数量：STUDENT 7 / TEACHER 10 / ADMIN 21")
     void rolePermissionCounts() throws IOException {
         String sql = readInitSql();
         int start = sql.indexOf("INSERT INTO sys_role_permission");
@@ -62,7 +62,7 @@ class RbacSeedConsistencyTest {
 
         assertEquals(7, counts.getOrDefault("1", 0), "STUDENT 权限数应为 7");
         assertEquals(10, counts.getOrDefault("2", 0), "TEACHER 权限数应为 10");
-        assertEquals(20, counts.getOrDefault("3", 0), "ADMIN 应持有全部 20 个权限点");
+        assertEquals(21, counts.getOrDefault("3", 0), "ADMIN 应持有全部 21 个权限点");
     }
 
     @Test
@@ -135,6 +135,12 @@ class RbacSeedConsistencyTest {
         assertTrue(sql.contains("CREATE TABLE sys_log ("), "缺少 sys_log 建表语句");
         assertTrue(sql.contains("idx_created (created_at)"), "sys_log 缺少时间索引");
         assertTrue(sql.contains("idx_type_level (log_type, log_level)"), "sys_log 缺少类型+级别索引");
+        assertTrue(sql.contains("instance_id   VARCHAR(100)"), "sys_log 缺少 instance_id 列");
+        assertTrue(sql.contains("PRIMARY KEY (id, created_at)"), "sys_log 主键必须包含分区键 created_at");
+        assertTrue(
+                sql.contains("PARTITION BY RANGE COLUMNS (created_at)"),
+                "sys_log 缺少按 created_at 的月度分区定义");
+        assertTrue(sql.contains("PARTITION p_max"), "sys_log 缺少 p_max 兜底分区");
 
         assertTrue(sql.contains("('log_type',         '日志类型'"), "缺少 log_type 字典类型");
         assertTrue(sql.contains("('log_level',        '日志级别'"), "缺少 log_level 字典类型");
@@ -143,11 +149,18 @@ class RbacSeedConsistencyTest {
         assertTrue(sql.contains("('log_level',        'ERROR'"), "缺少 ERROR 日志级别");
 
         assertTrue(sql.contains("'log:read'"), "缺少 log:read 权限点");
+        assertTrue(sql.contains("'log:export'"), "缺少 log:export 导出权限点");
         assertTrue(
                 PermissionCodes.ALL.contains(PermissionCodes.LOG_READ),
                 "PermissionCodes 缺少 LOG_READ");
         assertTrue(
+                PermissionCodes.ALL.contains(PermissionCodes.LOG_EXPORT),
+                "PermissionCodes 缺少 LOG_EXPORT");
+        assertTrue(
                 Files.exists(Path.of("docs", "migration", "V7__log.sql")), "缺少 V7__log.sql 增量迁移脚本");
+        assertTrue(
+                Files.exists(Path.of("docs", "migration", "V9__log_ops.sql")),
+                "缺少 V9__log_ops.sql 增量迁移脚本");
     }
 
     @Test

@@ -1,12 +1,22 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
+import HelpDrawer from './HelpDrawer.vue'
 
-defineProps<{ subtitle?: string }>()
+defineProps<{
+  subtitle?: string
+  /** 工作台本身不需要"返回工作台" */
+  homeLink?: boolean
+  /** 当前就在日志中心时隐藏自身入口 */
+  showLogLink?: boolean
+  /** 当前就在权限管理时隐藏自身入口 */
+  showPermissionLink?: boolean
+}>()
 
 const router = useRouter()
 const auth = useAuthStore()
+const helpVisible = ref(false)
 
 const roleLabels: Record<string, string> = {
   ADMIN: '管理员',
@@ -24,7 +34,14 @@ function logout() {
 
 <template>
   <header class="app-header">
-    <div class="brand-mini" @click="router.push('/')">
+    <div
+      class="brand-mini"
+      title="返回工作台"
+      role="link"
+      tabindex="0"
+      @click="router.push('/')"
+      @keyup.enter="router.push('/')"
+    >
       <div class="logo">AI</div>
       <div class="brand-copy">
         <strong>师范专业 AI 试讲台</strong>
@@ -33,9 +50,11 @@ function logout() {
     </div>
 
     <div class="user-menu">
-      <el-button text type="primary" @click="router.push('/')">返回工作台</el-button>
+      <el-button v-if="homeLink !== false" text type="primary" @click="router.push('/')">
+        ← 返回工作台
+      </el-button>
       <el-button
-        v-if="auth.hasPermission('permission:manage')"
+        v-if="showPermissionLink !== false && auth.hasPermission('permission:manage')"
         text
         type="primary"
         @click="router.push('/admin/user-permissions')"
@@ -43,18 +62,20 @@ function logout() {
         权限管理
       </el-button>
       <el-button
-        v-if="auth.hasPermission('log:read')"
+        v-if="showLogLink !== false && auth.hasPermission('log:read')"
         text
         type="primary"
         @click="router.push('/admin/logs')"
       >
         系统日志
       </el-button>
+      <el-button text @click="helpVisible = true">使用帮助</el-button>
       <el-tag v-for="role in roles" :key="role" effect="plain" round>{{ role }}</el-tag>
       <span class="user-name">{{ auth.user?.realName }}</span>
       <el-button text @click="logout">退出登录</el-button>
     </div>
   </header>
+  <HelpDrawer v-model="helpVisible" />
 </template>
 
 <style scoped>
@@ -77,6 +98,12 @@ function logout() {
   gap: 12px;
   align-items: center;
   cursor: pointer;
+  border-radius: 10px;
+}
+
+.brand-mini:hover .brand-copy strong,
+.brand-mini:focus-visible .brand-copy strong {
+  color: var(--brand-500);
 }
 
 .brand-mini .logo {
@@ -124,6 +151,17 @@ function logout() {
   }
 
   .brand-copy span {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .user-menu {
+    gap: 4px;
+  }
+
+  .user-menu .el-tag,
+  .user-name {
     display: none;
   }
 }

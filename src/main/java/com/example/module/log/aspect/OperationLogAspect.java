@@ -105,7 +105,9 @@ public class OperationLogAspect {
             resultCode = e.getResultCode().getCode();
             httpStatus = httpStatusOf(e.getResultCode());
             level = "WARN";
-            errorMessage = LogSanitizer.truncate(e.getMessage(), MAX_ERROR_LENGTH);
+            errorMessage =
+                    LogSanitizer.truncate(
+                            LogSanitizer.maskPiiInText(e.getMessage()), MAX_ERROR_LENGTH);
             if (!loginRequest) {
                 logType = "EXCEPTION";
             }
@@ -117,10 +119,11 @@ public class OperationLogAspect {
             level = "ERROR";
             errorMessage =
                     LogSanitizer.truncate(
-                            e.getClass().getSimpleName()
-                                    + (StringUtils.hasText(e.getMessage())
-                                            ? ": " + e.getMessage()
-                                            : ""),
+                            LogSanitizer.maskPiiInText(
+                                    e.getClass().getSimpleName()
+                                            + (StringUtils.hasText(e.getMessage())
+                                                    ? ": " + e.getMessage()
+                                                    : "")),
                             MAX_ERROR_LENGTH);
             if (!loginRequest) {
                 logType = "EXCEPTION";

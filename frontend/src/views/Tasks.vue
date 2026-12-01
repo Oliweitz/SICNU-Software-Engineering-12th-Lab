@@ -3,6 +3,8 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AppHeader from '../components/AppHeader.vue'
+import EmptyState from '../components/EmptyState.vue'
+import PageHeader from '../components/PageHeader.vue'
 import { useAuthStore } from '../stores/auth'
 import { listDictItems, toLabelMap, type DictItem } from '../api/dict'
 import { listClazzes, type Clazz } from '../api/clazz'
@@ -259,17 +261,15 @@ onMounted(async () => {
     <AppHeader subtitle="试讲任务 · 发布与领取" />
 
     <main class="page-main">
-      <section class="page-head">
-        <div>
-          <p class="eyebrow">迭代 2 · 核心闭环</p>
-          <h1>试讲任务</h1>
-          <p class="page-desc">
-            教师按班级发布试讲任务，配置学段、教材版本、训练模式与评分标准；
-            师范生领取任务后提交试讲稿，系统在同一请求内完成 AI 规则评测。
-          </p>
-        </div>
-        <el-button v-if="canManage" type="primary" @click="openCreate">发布任务</el-button>
-      </section>
+      <PageHeader
+        eyebrow="核心流程"
+        title="试讲任务"
+        description="教师按班级发布试讲任务，配置学段、教材版本、训练模式与评分权重；师范生领取任务并提交试讲稿，提交后自动生成 AI 评测报告。"
+      >
+        <template #actions>
+          <el-button v-if="canManage" type="primary" @click="openCreate">发布任务</el-button>
+        </template>
+      </PageHeader>
 
       <section class="panel filter-panel">
         <el-input
@@ -384,7 +384,16 @@ onMounted(async () => {
             </template>
           </el-table-column>
           <template #empty>
-            <el-empty description="暂无任务" :image-size="70" />
+            <EmptyState
+              description="暂无试讲任务"
+              :hint="
+                canManage
+                  ? '发布第一个任务，让学生开始试讲训练。'
+                  : '教师发布任务后会出现在这里。'
+              "
+              :action-label="canManage ? '发布任务' : undefined"
+              @action="openCreate"
+            />
           </template>
         </el-table>
 
@@ -476,6 +485,10 @@ onMounted(async () => {
           </el-form-item>
         </div>
 
+        <p class="form-hint">
+          训练模式决定试讲的组织方式；教材版本用于题目与统计筛选，可留空。
+        </p>
+
         <el-form-item label="知识点">
           <el-input
             v-model="form.knowledgePoints"
@@ -496,6 +509,11 @@ onMounted(async () => {
               />
             </div>
           </div>
+          <p class="form-hint">
+            权重用于计算总分：维度分 × 权重后归一化，数值越大该维度影响越大。
+            当前规则引擎产出五维（教学内容、教学表达、课堂互动、板书呈现、时间管理），
+            未产出的维度不参与总分。
+          </p>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -513,39 +531,9 @@ onMounted(async () => {
 }
 
 .page-main {
-  width: min(1280px, calc(100% - 64px));
+  width: min(var(--page-standard), calc(100% - 64px));
   padding: 30px 0 56px;
   margin: 0 auto;
-}
-
-.page-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  margin-bottom: 20px;
-}
-
-.eyebrow {
-  margin: 0 0 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #2fa5a5;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
-
-.page-head h1 {
-  margin: 0 0 8px;
-  font-size: 28px;
-  color: #142d43;
-}
-
-.page-desc {
-  max-width: 860px;
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.7;
-  color: #6a8095;
 }
 
 .panel {
@@ -643,5 +631,13 @@ onMounted(async () => {
 .weight-item span {
   font-size: 12px;
   color: #4a647b;
+}
+
+.form-hint {
+  width: 100%;
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #8a99a8;
 }
 </style>

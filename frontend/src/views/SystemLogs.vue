@@ -2,6 +2,9 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import AppHeader from '../components/AppHeader.vue'
+import EmptyState from '../components/EmptyState.vue'
+import PageHeader from '../components/PageHeader.vue'
 import { useAuthStore } from '../stores/auth'
 import {
   exportLogs as exportLogsApi,
@@ -15,12 +18,6 @@ import { listDictItems, toLabelMap, type DictItem } from '../api/dict'
 
 const router = useRouter()
 const auth = useAuthStore()
-
-const roleLabels: Record<string, string> = {
-  ADMIN: '管理员',
-  TEACHER: '教师',
-  STUDENT: '师范生',
-}
 
 const allowed = ref(true)
 const loading = ref(false)
@@ -50,6 +47,7 @@ const filters = reactive({
   module: '',
   keyword: '',
   username: '',
+  instanceId: '',
   success: '' as '' | 'true' | 'false',
 })
 const timeRange = ref<[string, string] | null>(null)
@@ -84,6 +82,7 @@ function buildQueryParams() {
     module: filters.module || undefined,
     keyword: filters.keyword.trim() || undefined,
     username: filters.username.trim() || undefined,
+    instanceId: filters.instanceId.trim() || undefined,
     success: filters.success === '' ? undefined : filters.success === 'true',
     startTime: timeRange.value?.[0],
     endTime: timeRange.value?.[1],
@@ -106,6 +105,10 @@ async function loadRows() {
 }
 
 async function exportFile() {
+  if (!auth.hasPermission('log:export')) {
+    ElMessage.warning('缺少 log:export 权限，无法导出日志')
+    return
+  }
   exporting.value = true
   try {
     const blob = await exportLogsApi(buildQueryParams())
@@ -138,6 +141,7 @@ function reset() {
   filters.module = ''
   filters.keyword = ''
   filters.username = ''
+  filters.instanceId = ''
   filters.success = ''
   timeRange.value = null
   search()
@@ -176,11 +180,6 @@ function formatParams(params: string | null): string {
   }
 }
 
-function logout() {
-  auth.logout()
-  router.replace('/login')
-}
-
 onMounted(async () => {
   try {
     await auth.refreshMe()
@@ -198,40 +197,25 @@ onMounted(async () => {
 
 <template>
   <div class="admin-page">
-    <header class="app-header">
-      <div class="brand-mini">
-        <div class="logo">AI</div>
-        <div class="brand-copy">
-          <strong>师范专业 AI 试讲台</strong>
-          <span>管理员 · 系统日志中心</span>
-        </div>
-      </div>
-
-      <div class="user-menu">
-        <el-button text type="primary" @click="router.push('/')">返回工作台</el-button>
-        <el-tag v-for="role in auth.roles" :key="role" effect="plain" round>
-          {{ roleLabels[role] ?? role }}
-        </el-tag>
-        <span class="user-name">{{ auth.user?.realName }}</span>
-        <el-button text @click="logout">退出登录</el-button>
-      </div>
-    </header>
+    <AppHeader subtitle="管理员 · 系统日志中心" :show-log-link="false" />
 
     <main v-if="allowed" class="admin-main">
-      <section class="page-head">
-        <div>
-          <p class="eyebrow">审计与排障</p>
-          <h1>系统日志中心</h1>
-          <p class="page-desc">
-            记录全项目每一次接口请求：执行时间、级别、所属模块、操作人、IP、请求参数（已脱敏）、
-            响应状态、耗时与异常摘要。登录与统一认证单独归类，便于审计账号安全。
-          </p>
-        </div>
-        <div class="head-actions">
-          <el-button :loading="exporting" @click="exportFile">导出 Excel</el-button>
+      <PageHeader
+        eyebrow="审计与排障"
+        title="系统日志中心"
+        description="记录全项目每一次接口请求：执行时间、级别、所属模块、操作人、IP、请求参数（已脱敏）、响应状态、耗时与异常摘要。登录与统一认证单独归类，便于审计账号安全；多机部署时可通过「实例标识」区分请求命中的节点。"
+      >
+        <template #actions>
+          <el-button
+            v-if="auth.hasPermission('log:export')"
+            :loading="exporting"
+            @click="exportFile"
+          >
+            导出 Excel
+          </el-button>
           <el-button type="primary" :loading="loading" @click="refresh">刷新日志</el-button>
-        </div>
-      </section>
+        </template>
+      </PageHeader>
 
       <section class="summary-grid">
         <article class="summary-card">
@@ -301,6 +285,13 @@ onMounted(async () => {
           <el-input
             v-model="filters.username"
             placeholder="操作人账号"
+            clearable
+            class="filter-short"
+            @keyup.enter="search"
+          />
+          <el-input
+            v-model="filters.instanceId"
+            placeholder="实例标识"
             clearable
             class="filter-short"
             @keyup.enter="search"
@@ -387,13 +378,23 @@ onMounted(async () => {
               <code class="trace">{{ row.traceId || '—' }}</code>
             </template>
           </el-table-column>
+          <el-table-column label="实例" width="150" show-overflow-tooltip>
+            <template #default="{ row }">
+              <code class="trace">{{ row.instanceId || '—' }}</code>
+            </template>
+          </el-table-column>
           <el-table-column label="操作" width="76" align="center">
             <template #default="{ row }">
               <el-button link type="primary" @click.stop="openDetail(row)">详情</el-button>
             </template>
           </el-table-column>
           <template #empty>
-            <el-empty description="没有匹配的日志" :image-size="70" />
+            <EmptyState
+              description="没有匹配的日志"
+              hint="试试清空筛选条件、扩大时间范围，或等待新的请求产生。"
+              action-label="重置筛选"
+              @action="reset"
+            />
           </template>
         </el-table>
 
@@ -461,6 +462,9 @@ onMounted(async () => {
             <el-descriptions-item label="TraceId" :span="2">
               <code>{{ detail.traceId || '—' }}</code>
             </el-descriptions-item>
+            <el-descriptions-item label="实例标识" :span="2">
+              <code>{{ detail.instanceId || '—' }}</code>
+            </el-descriptions-item>
             <el-descriptions-item label="User-Agent" :span="2">
               {{ detail.userAgent || '—' }}
             </el-descriptions-item>
@@ -487,104 +491,10 @@ onMounted(async () => {
   background: #f4f7fa;
 }
 
-.app-header {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 68px;
-  padding: 0 42px;
-  background: rgba(255, 255, 255, 0.92);
-  border-bottom: 1px solid #e8eef4;
-  backdrop-filter: blur(10px);
-}
-
-.brand-mini {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-}
-
-.brand-mini .logo {
-  display: grid;
-  width: 38px;
-  height: 38px;
-  font-size: 14px;
-  font-weight: 700;
-  color: #fff;
-  background: linear-gradient(135deg, #14506f, #2fa5a5);
-  border-radius: 10px;
-  place-items: center;
-}
-
-.brand-copy {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.35;
-}
-
-.brand-copy strong {
-  font-size: 15px;
-  color: #16324a;
-}
-
-.brand-copy span {
-  font-size: 12px;
-  color: #7d93a8;
-}
-
-.user-menu {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-}
-
-.user-name {
-  font-size: 14px;
-  color: #35516b;
-}
-
 .admin-main {
-  width: min(1480px, calc(100% - 64px));
+  width: min(var(--page-admin), calc(100% - 64px));
   padding: 30px 0 56px;
   margin: 0 auto;
-}
-
-.page-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  margin-bottom: 20px;
-}
-
-.eyebrow {
-  margin: 0 0 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #2fa5a5;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
-
-.page-head h1 {
-  margin: 0 0 8px;
-  font-size: 28px;
-  color: #142d43;
-}
-
-.head-actions {
-  display: flex;
-  gap: 8px;
-}
-
-.page-desc {
-  max-width: 880px;
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.7;
-  color: #6a8095;
 }
 
 .summary-grid {

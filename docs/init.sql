@@ -38,6 +38,9 @@
 --   9. V8（虚拟课堂，2026-11-29）：新增 classroom_session（虚拟课堂会话）与
 --      student_behavior_event（虚拟学生行为事件）两表及 student_behavior 字典；
 --      WebSocket 事件流实时落库；存量环境执行 docs/migration/V8__classroom.sql。
+--  10. V9（日志运维与合规，2026-12-01）：sys_log 新增 instance_id（多实例区分来源），
+--      主键改为 (id, created_at) 并按 created_at 月度分区（应用定时任务自动预建/清理），
+--      新增 log:export 导出权限点；存量环境执行 docs/migration/V9__log_ops.sql。
 --
 -- ⚠️ 本脚本含 DROP DATABASE，会清空同名库的全部数据！
 --    仅用于全新环境初始化；已有数据的环境请勿执行，改用 docs/migration/ 的增量脚本。
@@ -626,11 +629,12 @@ CREATE TABLE mock_sso_account (
 --     仅追加、不修改：豁免 updated_at / deleted（见 docs/数据库设计规范.md 第 3 节白名单）
 CREATE TABLE sys_log (
     id            BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
-    log_type      VARCHAR(20)  NOT NULL COMMENT '日志类型（字典 log_type：OPERATION 操作 / LOGIN 登录 / EXCEPTION 异常 / SYSTEM 系统）',
-    log_level     VARCHAR(20)  NOT NULL DEFAULT 'INFO' COMMENT '日志级别（字典 log_level：INFO / WARN / ERROR）',
-    module        VARCHAR(20)  DEFAULT NULL COMMENT '所属模块（字典 log_module：user / clazz / task / trial 等）',
+    log_type      VARCHAR(20)  NOT NULL COMMENT '日志类型（字典 log_type，值为字典码）',
+    log_level     VARCHAR(20)  NOT NULL DEFAULT 'INFO' COMMENT '日志级别（字典 log_level，值为字典码）',
+    module        VARCHAR(20)  DEFAULT NULL COMMENT '所属模块（字典 log_module，值为字典码）',
     action        VARCHAR(100) DEFAULT NULL COMMENT '操作描述（如「账号密码登录」「发布试讲任务」）',
     trace_id      VARCHAR(64)  DEFAULT NULL COMMENT '链路标识（响应头 X-Trace-Id，一次请求内可串联）',
+    instance_id   VARCHAR(100) DEFAULT NULL COMMENT '实例标识（hostname:port 或 INSTANCE_ID，多实例部署时区分日志来源）',
     user_id       BIGINT       DEFAULT NULL COMMENT '操作人 id（sys_user.id；未登录或登录失败为 NULL）',
     username      VARCHAR(50)  DEFAULT NULL COMMENT '操作人登录名（登录失败时为尝试的账号，已脱敏）',
     ip            VARCHAR(64)  DEFAULT NULL COMMENT '客户端 IP（经代理时取 X-Forwarded-For 首段）',
@@ -644,7 +648,8 @@ CREATE TABLE sys_log (
     error_message VARCHAR(1000) DEFAULT NULL COMMENT '异常摘要（异常类型 + 消息，不含堆栈）',
     user_agent    VARCHAR(500) DEFAULT NULL COMMENT '浏览器 / 客户端标识',
     created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '记录时间',
-    PRIMARY KEY (id),
+    -- 分区键必须包含在主键中：主键 = (id, created_at)
+    PRIMARY KEY (id, created_at),
     -- 服务查询：日志中心按时间倒序分页
     KEY idx_created (created_at),
     -- 服务查询：按日志类型 + 级别筛选（最左前缀覆盖按类型筛选）
@@ -652,8 +657,22 @@ CREATE TABLE sys_log (
     -- 服务查询：按操作人检索操作轨迹
     KEY idx_user (user_id),
     -- 服务查询：按业务模块筛选
-    KEY idx_module (module)
-) ENGINE = InnoDB COMMENT ='系统日志表（操作 / 登录 / 异常，仅追加不修改）';
+    KEY idx_module (module),
+    -- 服务查询：多实例部署按实例过滤 + 按时间倒序
+    KEY idx_instance_created (instance_id, created_at)
+) ENGINE = InnoDB
+  COMMENT ='系统日志表（操作 / 登录 / 异常，仅追加不修改；按 created_at 月度分区）'
+  -- 月度 RANGE 分区：p_history 承接历史存量，p_max 由应用定时任务
+  -- （SysLogPartitionManager）按需拆分出新月份；过期分区由同一任务清理。
+  PARTITION BY RANGE COLUMNS (created_at) (
+    PARTITION p_history VALUES LESS THAN ('2026-12-01'),
+    PARTITION p202612  VALUES LESS THAN ('2027-01-01'),
+    PARTITION p202701  VALUES LESS THAN ('2027-02-01'),
+    PARTITION p202702  VALUES LESS THAN ('2027-03-01'),
+    PARTITION p202703  VALUES LESS THAN ('2027-04-01'),
+    PARTITION p202704  VALUES LESS THAN ('2027-05-01'),
+    PARTITION p_max     VALUES LESS THAN (MAXVALUE)
+  );
 
 -- 21. 虚拟课堂会话表：一次试讲对应的虚拟学生课堂
 CREATE TABLE classroom_session (
@@ -850,7 +869,8 @@ INSERT INTO sys_permission (id, perm_code, perm_name, module, perm_type, sort_no
 (17, 'stats:global',      '查看全局统计',   'stats',    'API', 17),
 (18, 'cert:read',         '查看达标证书',   'cert',     'API', 18),
 (19, 'permission:manage', '维护角色与权限', 'user',     'API', 19),
-(20, 'log:read',          '查看系统日志',   'log',      'API', 20);
+(20, 'log:read',          '查看系统日志',   'log',      'API', 20),
+(21, 'log:export',        '导出系统日志',   'log',      'API', 21);
 
 -- RBAC 种子：角色-权限授权
 --   STUDENT：只读任务/试讲/报告/资源/证书 + 提交试讲 + 个人统计
@@ -861,10 +881,10 @@ INSERT INTO sys_role_permission (role_id, permission_id) VALUES
 (1, 5), (1, 7), (1, 8), (1, 9), (1, 11), (1, 15), (1, 18),
 -- TEACHER
 (2, 3), (2, 4), (2, 5), (2, 6), (2, 8), (2, 9), (2, 10), (2, 11), (2, 16), (2, 18),
--- ADMIN（全部 20 个权限点）
+-- ADMIN（全部 21 个权限点）
 (3, 1), (3, 2), (3, 3), (3, 4), (3, 5), (3, 6), (3, 7), (3, 8), (3, 9), (3, 10),
 (3, 11), (3, 12), (3, 13), (3, 14), (3, 15), (3, 16), (3, 17), (3, 18), (3, 19),
-(3, 20);
+(3, 20), (3, 21);
 
 -- 题库：小学数学 / 语文试讲题与结构化面试题示例
 INSERT INTO question_bank (subject, stage, type, content, answer_hint) VALUES
@@ -887,6 +907,10 @@ INSERT INTO resource (type, subject, title, content) VALUES
 --       classroom_session      一次虚拟课堂会话（trial_id / student_count / mode / script_json）
 --       student_behavior_event 虚拟学生行为事件流（session_id / student_no / behavior / occurred_at）
 --     存量环境执行 docs/migration/V8__classroom.sql；全新环境直接跑本文件。
+--     V9（2026-12-01）日志运维与合规：sys_log 增加 instance_id、改为按 created_at
+--     月度分区（PK 调整为 (id, created_at)），新增 log:export 权限点；分区由应用
+--     SysLogPartitionManager 自动预建与过期清理，默认保留 180 天。存量环境执行
+--     docs/migration/V9__log_ops.sql。
 -- ------------------------------------------------------------
 
 -- ============================================================

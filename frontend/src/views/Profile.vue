@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import AppHeader from '../components/AppHeader.vue'
+import PageHeader from '../components/PageHeader.vue'
 import { useAuthStore } from '../stores/auth'
 import { listDictItems, toLabelMap, type DictItem } from '../api/dict'
 import { getProfile, updateProfile, type UserProfile } from '../api/user'
@@ -81,16 +82,11 @@ onMounted(async () => {
     <AppHeader subtitle="个人资料 · 专业与年级" />
 
     <main v-loading="loading" class="page-main">
-      <section class="page-head">
-        <div>
-          <p class="eyebrow">UC-S01 · 绑定专业与年级</p>
-          <h1>个人资料</h1>
-          <p class="page-desc">
-            专业与年级取自数据字典，将用于任务推荐、班级统计与达标证书。手机号与邮箱为敏感信息，
-            此处只显示脱敏结果。
-          </p>
-        </div>
-      </section>
+      <PageHeader
+        eyebrow="账号资料"
+        title="个人资料"
+        description="专业与年级取自数据字典，将用于任务推荐、班级统计与达标证书。手机号与邮箱为敏感信息，此处只显示脱敏结果。"
+      />
 
       <div class="profile-grid">
         <section class="panel">
@@ -158,36 +154,9 @@ onMounted(async () => {
 }
 
 .page-main {
-  width: min(1000px, calc(100% - 64px));
+  width: min(var(--page-narrow), calc(100% - 64px));
   padding: 30px 0 56px;
   margin: 0 auto;
-}
-
-.page-head {
-  margin-bottom: 20px;
-}
-
-.eyebrow {
-  margin: 0 0 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #2fa5a5;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
-
-.page-head h1 {
-  margin: 0 0 8px;
-  font-size: 28px;
-  color: #142d43;
-}
-
-.page-desc {
-  max-width: 820px;
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.7;
-  color: #6a8095;
 }
 
 .profile-grid {
