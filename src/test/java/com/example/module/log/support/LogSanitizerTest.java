@@ -1,9 +1,9 @@
-package com.example.module.log;
+package com.example.module.log.support;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.example.module.log.support.LogSanitizer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -55,6 +55,34 @@ class LogSanitizerTest {
         assertEquals("s***@example.com", sanitized.get("email").asText());
         assertEquals("139****0000", sanitized.get("nested").get("contact").asText());
         assertEquals("******", sanitized.get("nested").get("password").asText());
+    }
+
+    @Test
+    @DisplayName("自由文本中的手机号 / 邮箱 / 身份证号兜底脱敏")
+    void masksPiiInFreeText() {
+        String text = "联系人 13800000000，邮箱 student@example.com，证件 110101199001011234";
+        String masked = LogSanitizer.maskPiiInText(text);
+
+        assertFalse(masked.contains("13800000000"));
+        assertTrue(masked.contains("138****0000"));
+        assertFalse(masked.contains("student@example.com"));
+        assertTrue(masked.contains("s***@example.com"));
+        assertFalse(masked.contains("110101199001011234"));
+        assertTrue(masked.contains("110101********1234"));
+    }
+
+    @Test
+    @DisplayName("字段名不规范的 PII 也会按内容模式脱敏")
+    void masksPiiUnderUnknownFieldName() {
+        JsonNode source =
+                assertDoesNotThrowParse(
+                        """
+                {"remark":"有事请拨 13900000000"}
+                """);
+
+        JsonNode sanitized = LogSanitizer.sanitize(source);
+
+        assertEquals("有事请拨 139****0000", sanitized.get("remark").asText());
     }
 
     @Test

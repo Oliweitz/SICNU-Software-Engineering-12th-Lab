@@ -29,5 +29,7 @@ management:
 logging:
   level:
     com.example: info
+  # 落盘目录统一由 logback-spring.xml 读取 logging.file.path；
+  # 自定义 logback 配置下 logging.file.name 不会生效，不要再配置以免误判。
   file:
-    name: ./logs/ai-trial-platform.log
+    path: ./logs

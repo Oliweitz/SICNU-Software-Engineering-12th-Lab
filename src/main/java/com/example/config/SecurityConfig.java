@@ -2,6 +2,7 @@ package com.example.config;
 
 import com.example.common.Result;
 import com.example.common.ResultCode;
+import com.example.common.constants.PermissionCodes;
 import com.example.module.user.service.RbacService;
 import com.example.security.JwtAuthenticationFilter;
 import com.example.security.JwtUtil;
@@ -99,6 +100,11 @@ public class SecurityConfig {
                                                 "/actuator/health",
                                                 "/error")
                                         .permitAll()
+                                        // 动态调级与指标属于高权限运维入口：仅 dev 暴露，
+                                        // 且必须持有 permission:manage（ADMIN）才可访问
+                                        .requestMatchers(
+                                                "/actuator/loggers/**", "/actuator/metrics/**")
+                                        .hasAuthority(PermissionCodes.PERMISSION_MANAGE)
                                         .anyRequest()
                                         .authenticated())
                 .exceptionHandling(

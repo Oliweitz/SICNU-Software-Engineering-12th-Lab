@@ -118,6 +118,31 @@ storage:
     base-dir: ./uploads
 
 # ------------------------------------------------------------
+# 系统日志运维（分区 / 保留 / 告警；多实例用 INSTANCE_ID 区分来源）
+# 运维说明见 docs/日志与审计部署指南.md
+# ------------------------------------------------------------
+app:
+  log:
+    # 多实例部署时由环境变量注入（容器里可用 POD_NAME / HOSTNAME）；留空回退 hostname:port
+    instance-id: ${INSTANCE_ID:}
+    # 日志保留天数：默认 180 天（不少于 6 个月），过期分区由定时任务清理
+    retention-days: ${LOG_RETENTION_DAYS:180}
+    # 预建未来几个月的分区
+    partition-ahead-months: ${LOG_PARTITION_AHEAD_MONTHS:2}
+    # 分区维护时间（默认每天 03:30）
+    partition-cron: "${LOG_PARTITION_CRON:0 30 3 * * ?}"
+    alert:
+      # 默认关闭；配置 webhook-url 并置 true 后启用登录失败 / ERROR 激增告警
+      enabled: ${LOG_ALERT_ENABLED:false}
+      webhook-url: ${LOG_ALERT_WEBHOOK:}
+      window-minutes: ${LOG_ALERT_WINDOW_MINUTES:15}
+      login-fail-threshold: ${LOG_ALERT_LOGIN_FAIL_THRESHOLD:20}
+      error-threshold: ${LOG_ALERT_ERROR_THRESHOLD:50}
+      cooldown-minutes: ${LOG_ALERT_COOLDOWN_MINUTES:30}
+      check-interval-ms: ${LOG_ALERT_CHECK_INTERVAL_MS:300000}
+      initial-delay-ms: ${LOG_ALERT_INITIAL_DELAY_MS:60000}
+
+# ------------------------------------------------------------
 # Actuator 监控端点（答辩演示 /actuator/health）
 # ------------------------------------------------------------
 management:

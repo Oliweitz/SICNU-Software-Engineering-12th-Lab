@@ -3,6 +3,7 @@ package com.example;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
  * 师范专业 AI 试讲台系统 —— 启动类
@@ -18,6 +19,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
  */
 @MapperScan("com.example.module.**.mapper")
 @SpringBootApplication
+@EnableScheduling
 public class Application {
 
     public static void main(String[] args) {

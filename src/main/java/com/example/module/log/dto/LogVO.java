@@ -19,6 +19,7 @@ public class LogVO {
     private String module;
     private String action;
     private String traceId;
+    private String instanceId;
     private Long userId;
     private String username;
     private String ip;

@@ -82,6 +82,10 @@ public class LogExportRow {
     @ColumnWidth(36)
     private String traceId;
 
+    @ExcelProperty("实例")
+    @ColumnWidth(24)
+    private String instanceId;
+
     @ExcelProperty("User-Agent")
     @ColumnWidth(50)
     private String userAgent;

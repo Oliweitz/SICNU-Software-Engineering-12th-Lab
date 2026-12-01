@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.Iterator;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * 日志参数脱敏工具
@@ -19,6 +20,15 @@ public final class LogSanitizer {
 
     /** 凭证类字段统一替换值 */
     private static final String SECRET_MASK = "******";
+
+    /** 自由文本中的手机号 / 邮箱 / 身份证号（字段名不固定时兜底脱敏） */
+    private static final Pattern ID_CARD_PATTERN =
+            Pattern.compile("(?<![0-9Xx])[0-9]{17}[0-9Xx](?![0-9Xx])");
+
+    private static final Pattern PHONE_PATTERN = Pattern.compile("(?<!\\d)1[3-9]\\d{9}(?!\\d)");
+
+    private static final Pattern EMAIL_PATTERN =
+            Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}");
 
     private LogSanitizer() {}
 
@@ -53,12 +63,36 @@ public final class LogSanitizer {
         return value.substring(0, keep) + "...";
     }
 
+    /**
+     * 自由文本 PII 兜底脱敏：手机号、邮箱、身份证号不管出现在哪个字段、哪段异常消息里都打码
+     *
+     * <p>字段名启发式只能覆盖命名规范的结构化参数；异常消息、拼接过的字符串等自由文本 需要按内容模式兜底，降低「日志本身泄露个人信息」的风险。
+     */
+    public static String maskPiiInText(String text) {
+        if (text == null || text.isEmpty()) {
+            return text;
+        }
+        String masked =
+                ID_CARD_PATTERN
+                        .matcher(text)
+                        .replaceAll(
+                                match ->
+                                        match.group().substring(0, 6)
+                                                + "********"
+                                                + match.group().substring(14));
+        masked =
+                EMAIL_PATTERN
+                        .matcher(masked)
+                        .replaceAll(match -> MaskUtil.maskEmail(match.group()));
+        return PHONE_PATTERN.matcher(masked).replaceAll(match -> MaskUtil.maskPhone(match.group()));
+    }
+
     private static JsonNode sanitizeValue(String key, JsonNode value) {
         if (value == null || value.isNull()) {
             return value;
         }
         if (value.isTextual()) {
-            return JsonNodeFactory.instance.textNode(maskText(key, value.asText()));
+            return JsonNodeFactory.instance.textNode(maskPiiInText(maskText(key, value.asText())));
         }
         return sanitize(value);
     }

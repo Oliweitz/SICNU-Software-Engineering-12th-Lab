@@ -34,6 +34,9 @@ public class SysLog {
     /** 链路标识（响应头 X-Trace-Id） */
     private String traceId;
 
+    /** 实例标识（hostname:port 或 INSTANCE_ID，多实例部署时区分日志来源） */
+    private String instanceId;
+
     /** 操作人 id（未登录 / 登录失败为空） */
     private Long userId;
 
