@@ -25,6 +25,7 @@ import com.example.module.user.service.LoginAttemptService;
 import com.example.module.user.service.RbacService;
 import com.example.module.user.service.UserIdentityService;
 import com.example.module.user.service.VerificationCodeService;
+import com.example.module.user.support.PasswordPolicy;
 import com.example.security.JwtUtil;
 import com.example.security.LoginUser;
 import java.util.Locale;
@@ -150,6 +151,7 @@ public class AuthServiceImpl implements AuthService {
         if (!request.getPassword().equals(request.getConfirmPassword())) {
             throw new BizException(ResultCode.BAD_REQUEST, "两次输入的密码不一致");
         }
+        PasswordPolicy.validate(request.getPassword());
 
         String username = request.getUsername().trim();
         String phone = request.getPhone().trim();
@@ -207,6 +209,7 @@ public class AuthServiceImpl implements AuthService {
         if (!request.getNewPassword().equals(request.getConfirmPassword())) {
             throw new BizException(ResultCode.BAD_REQUEST, "两次输入的密码不一致");
         }
+        PasswordPolicy.validate(request.getNewPassword());
         CodeChannel channel = verificationCodeService.detectChannel(request.getTarget());
         String target = verificationCodeService.normalizeTarget(request.getTarget());
         SysUser user = findByContact(channel, target);

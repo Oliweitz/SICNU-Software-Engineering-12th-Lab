@@ -15,6 +15,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -24,6 +25,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -79,6 +81,28 @@ public class SecurityConfig {
         JwtAuthenticationFilter jwtFilter = new JwtAuthenticationFilter(jwtUtil, rbacService);
         http.csrf(csrf -> csrf.disable())
                 .cors(Customizer.withDefaults())
+                // 安全响应头（见安全报告 3.5）：HTTPS 上线后 HSTS 生效；
+                // CSP / Referrer-Policy / Permissions-Policy 对 API 与错误页同样生效
+                .headers(
+                        headers ->
+                                headers.httpStrictTransportSecurity(
+                                                hsts ->
+                                                        hsts.includeSubDomains(true)
+                                                                .maxAgeInSeconds(31536000))
+                                        .contentSecurityPolicy(
+                                                csp ->
+                                                        csp.policyDirectives(
+                                                                "default-src 'self'; frame-ancestors 'none'"))
+                                        .referrerPolicy(
+                                                referrer ->
+                                                        referrer.policy(
+                                                                ReferrerPolicyHeaderWriter
+                                                                        .ReferrerPolicy
+                                                                        .STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
+                                        .permissionsPolicy(
+                                                policy ->
+                                                        policy.policy(
+                                                                "geolocation=(), microphone=(), camera=()")))
                 .sessionManagement(
                         session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(
@@ -89,6 +113,15 @@ public class SecurityConfig {
                                         .permitAll()
                                         .requestMatchers("/ws/**")
                                         .permitAll()
+                                        // 健康检查仅允许本机访问（供 systemd/脚本探活），
+                                        // 避免向外部暴露服务存在性与健康状态（见安全报告 3.3）
+                                        .requestMatchers("/actuator/health")
+                                        .access(
+                                                (authentication, context) ->
+                                                        new AuthorizationDecision(
+                                                                isLoopback(
+                                                                        context.getRequest()
+                                                                                .getRemoteAddr())))
                                         .requestMatchers(
                                                 "/api/v1/auth/captcha",
                                                 "/api/v1/auth/login",
@@ -97,7 +130,6 @@ public class SecurityConfig {
                                                 "/api/v1/auth/register",
                                                 "/api/v1/auth/password/reset",
                                                 "/api/v1/auth/cas/**",
-                                                "/actuator/health",
                                                 "/error")
                                         .permitAll()
                                         // 动态调级与指标属于高权限运维入口：仅 dev 暴露，
@@ -123,6 +155,13 @@ public class SecurityConfig {
                                                                 "无权限访问")))
                 .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();
+    }
+
+    /** 判断请求是否来自本机回环地址（用于限制 /actuator/health 仅内网可达） */
+    private static boolean isLoopback(String remoteAddr) {
+        return "127.0.0.1".equals(remoteAddr)
+                || "0:0:0:0:0:0:0:1".equals(remoteAddr)
+                || "::1".equals(remoteAddr);
     }
 
     /** 过滤器链内抛出的认证/授权异常不经过 GlobalExceptionHandler，这里直接写统一响应体 */

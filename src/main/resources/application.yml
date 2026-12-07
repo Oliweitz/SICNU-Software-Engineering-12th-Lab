@@ -152,7 +152,8 @@ management:
         include: health,info
   endpoint:
     health:
-      show-details: always
+      # 默认不返回组件详情；开发环境在 application-dev.yml 中显式开启，便于本地排查
+      show-details: never
 
 logging:
   level:
