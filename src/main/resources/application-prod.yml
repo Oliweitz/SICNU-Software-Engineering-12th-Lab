@@ -4,6 +4,10 @@
 # 敏感信息一律通过环境变量注入（见下方占位符），禁止写入仓库
 # ============================================================
 
+server:
+  # 反向代理终止 TLS 后，依据 X-Forwarded-Proto 还原为 https（见安全报告 3.7）
+  forward-headers-strategy: framework
+
 spring:
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver

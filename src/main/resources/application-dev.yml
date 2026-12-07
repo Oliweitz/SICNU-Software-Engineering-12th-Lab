@@ -9,7 +9,8 @@ spring:
     # 中文参数、时区务必带上（常见问题见 docs/环境配置.md 第 6 节）
     url: jdbc:mysql://localhost:3306/ai_trial_platform?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
     username: ${DB_USERNAME:root}
-    password: ${DB_PASSWORD:root}
+    # 安全要求：不再提供弱口令默认值，必须在环境变量中注入 DB_PASSWORD（见安全报告 3.4）
+    password: ${DB_PASSWORD}
     hikari:
       # -1 = 启动时不校验数据库连通（未装 MySQL 也能先启动服务，首次访问 DB 时报错）
       initialization-fail-timeout: -1
@@ -35,6 +36,10 @@ management:
         # GET  /actuator/metrics/sys.log.queue.size
         # 两者均已在 SecurityConfig 限制为 permission:manage（ADMIN）持有者
         include: health,info,loggers,metrics
+  endpoint:
+    health:
+      # 仅供本机开发排查数据库连接等问题；/actuator/health 已限制为本机回环地址访问
+      show-details: always
 
 logging:
   level:

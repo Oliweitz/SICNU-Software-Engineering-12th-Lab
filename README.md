@@ -52,7 +52,7 @@
 # 1. 初始化数据库（仅首次，需 MySQL 8.x）
 mysql -u root -p < docs/init.sql
 
-# 2. 配置数据库密码（仅当 root 密码不是默认的 root，详见 docs/环境配置.md 第 3.1 节）
+# 2. 配置数据库密码（必须设置，配置中已无弱口令默认值，详见 docs/环境配置.md 第 3.1 节）
 #    Git Bash / Linux / macOS：
 export DB_PASSWORD=你的密码
 #    Windows 用户级环境变量（之后新开的终端自动生效）：
