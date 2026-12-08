@@ -444,7 +444,7 @@ CREATE TABLE evaluation_report (
     dimension_scores_json JSON          NOT NULL COMMENT '六维分数 JSON（维度 key / 得分 / 权重）',
     issues_json           JSON          DEFAULT NULL COMMENT '问题定位 JSON（问题码 / 级别 / 定位详情）',
     suggestions_json      JSON          DEFAULT NULL COMMENT '改进建议 JSON（问题码 → 建议模板）',
-    evaluator_type        VARCHAR(20)   NOT NULL DEFAULT 'RULE' COMMENT '评测引擎类型（字典 evaluator_type，值为字典码；迭代 5 预留 ASR / POSTURE，与 media_analysis_json 同步启用）',
+    evaluator_type        VARCHAR(20)   NOT NULL DEFAULT 'RULE' COMMENT '评测引擎类型（字典 evaluator_type，值为字典码；RULE / ASR / POSTURE / LLM，多引擎共同参与时记 HYBRID，与 media_analysis_json 同步启用）',
     media_analysis_json   JSON          DEFAULT NULL COMMENT '语音识别 / 人体关键点原始数据 JSON（迭代 5；API 失败回退时为 NULL）',
     created_at            DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '评测时间',
     updated_at            DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
@@ -794,6 +794,7 @@ INSERT INTO sys_dict_item (dict_type, item_value, item_label, sort_no) VALUES
 ('evaluator_type',   'LLM',           '大模型',       2),
 ('evaluator_type',   'ASR',           '语音识别',     3),
 ('evaluator_type',   'POSTURE',       '姿态识别',     4),
+('evaluator_type',   'HYBRID',        '混合评测',     5),
 -- 题目类型
 ('question_type',    'TRIAL',         '试讲题',       1),
 ('question_type',    'STRUCTURED',    '结构化面试题', 2),
