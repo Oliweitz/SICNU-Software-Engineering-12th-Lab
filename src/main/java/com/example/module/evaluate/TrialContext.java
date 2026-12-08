@@ -49,6 +49,13 @@ public class TrialContext {
     private String videoPath;
 
     /**
+     * 试讲音频的语音识别文本（可选，迭代 4 起）
+     *
+     * <p>由 trial 模块在音视频上传后调用本地 ASR sidecar 得到并传入；为空时 {@code AsrEvaluator} 返回空结果， 教学表达维度自动退回纯文本规则分。
+     */
+    private String asrTranscript;
+
+    /**
      * 自评量表结果（10 项自评，来自 trial.self_assessment_json）
      *
      * <p>用途：普通话 / 教姿教态维度的**保底数据来源**——百度 API 未配置、调用失败或超额度时，{@code AsrEvaluator} / {@code

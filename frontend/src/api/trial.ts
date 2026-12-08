@@ -47,6 +47,10 @@ export interface Report {
   issues: IssueItem[]
   evaluatorType: string
   createdAt: string
+  audioUrl?: string | null
+  videoUrl?: string | null
+  asrTranscript?: string | null
+  asrCer?: number | null
 }
 
 export interface TrialDetail {
@@ -85,4 +89,32 @@ export async function getTrial(id: number): Promise<TrialDetail> {
 export async function getReport(trialId: number): Promise<Report> {
   const response = await http.get<ApiResult<Report>>(`/reports/${trialId}`)
   return response.data.data
+}
+
+/** 上传试讲音视频（音频为 WAV 时会同步 ASR 并重新评测） */
+export async function uploadTrialMedia(
+  trialId: number,
+  kind: 'audio' | 'video',
+  file: File,
+): Promise<Report> {
+  const form = new FormData()
+  form.append('kind', kind)
+  form.append('file', file)
+  const response = await http.post<ApiResult<Report>>(`/trials/${trialId}/media`, form, {
+    // ASR 转写可能较慢，单独放宽超时
+    timeout: 120000,
+  })
+  return response.data.data
+}
+
+/** 以 blob 方式拉取音视频（携带 JWT），供 <audio>/<video> 回放 */
+export async function fetchTrialMedia(
+  trialId: number,
+  kind: 'audio' | 'video',
+): Promise<Blob> {
+  const response = await http.get(`/trials/${trialId}/media/${kind}`, {
+    responseType: 'blob',
+    timeout: 120000,
+  })
+  return response.data as Blob
 }

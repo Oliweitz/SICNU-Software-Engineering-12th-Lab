@@ -1,6 +1,6 @@
 # 本地 ASR 接入指南（SenseVoice）
 
-> 适用版本：2026-12-08 起。当前只提供独立的「WAV → 文本」接口，**尚未接入试讲提交/评测链路**。
+> 适用版本：2026-12-08 起。提供独立「WAV → 文本」接口，并已接入试讲音视频上传/评测链路（`POST /api/v1/trials/{id}/media` 上传 WAV 后同步转写，`AsrEvaluator` 按 CER 计入教学表达维度并重算报告）。
 > 模型权重不提交仓库（`asr-service/models/` 已 gitignore），首次使用需下载。
 
 ## 1. 架构
