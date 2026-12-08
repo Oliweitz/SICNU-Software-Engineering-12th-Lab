@@ -1,7 +1,7 @@
 # 师范专业 AI 试讲台系统
 
 > 软件工程课程设计 · 2024 级 · 选题：**师范专业 AI 试讲台系统**
-> 当前工作区：迭代 0~3 核心业务闭环、迭代 4 达标证书/虚拟课堂/音视频上传回放、系统日志中心已落地 · 单元测试 **96/96** 通过 · 日志可靠写入（Redis Streams）、本地 SenseVoice ASR 转写与 **ASR 接入试讲评测**已落地 · 迭代 4 剩余 LlmEvaluator 与迭代 5 待实施
+> 当前工作区：迭代 0~3 核心业务闭环、迭代 4 达标证书/虚拟课堂/音视频上传回放、系统日志中心已落地 · 单元测试 **98/98** 通过 · 日志可靠写入（Redis Streams）、本地 SenseVoice ASR 转写与 **ASR 接入试讲评测**已落地 · 迭代 4 剩余 LlmEvaluator 与迭代 5 待实施
 
 面向师范类专业学生的 AI 虚拟试讲训练与考核平台：用虚拟学生 + AI 多维度评测替代/辅助真实课堂试讲，
 覆盖课前磨课、技能训练、教学评价、达标认证全流程。适用场景：微格教学、教师资格证面试训练、
@@ -31,7 +31,7 @@
 | [技术方案.md](docs/技术方案.md) | 需求分析／架构／数据库摘要／评测引擎／接口／系统日志／迭代计划 | 需求与架构的**唯一权威源** |
 | [数据库设计规范.md](docs/数据库设计规范.md) | 命名／类型／索引／约束／字符集／注释／逻辑删除 / 变更流程 / **数据字典** | 数据库设计的**唯一权威源** |
 | [init.sql](docs/init.sql) | 建库建表 + 种子数据（含**数据字典**两表及其取值） | **表结构与枚举取值的唯一权威源** |
-| [migration/](docs/migration/) | 已有数据环境的增量变更脚本（V2 已合并至 `init.sql`；V3 RBAC；V4 认证字段；V5 用户级权限覆盖；V6 模拟 IdP 与身份绑定；V7 系统日志与 `log:read`；V8 虚拟课堂；V9 日志分区/实例/导出权限；V10 日志事件幂等键 `event_id`） | 增量变更记录 |
+| [migration/](docs/migration/) | 已有数据环境的增量变更脚本（V2 已合并至 `init.sql`；V3 RBAC；V4 认证字段；V5 用户级权限覆盖；V6 模拟 IdP 与身份绑定；V7 系统日志与 `log:read`；V8 虚拟课堂；V9 日志分区/实例/导出权限；V10 日志事件幂等键 `event_id`；V11 评测引擎类型 `HYBRID`（姿态评测分支）；V12 小组训练 `clazz_group` / `task.group_id`） | 增量变更记录 |
 | [认证与授权设计.md](docs/认证与授权设计.md) | 登录流程、四种登录方式、验证码、注册/找回密码、统一提示、独立模拟 IdP、CAS 与 RBAC | 认证与授权的**实现与验收说明** |
 | [代码规范.md](docs/代码规范.md) | Java 分层／命名／异常日志／SQL／前端／测试规范 | 编码规约 |
 | [Git工作流与提交规范.md](docs/Git工作流与提交规范.md) | 分支模型／提交信息／评审流程／常见问题 | 协作规约 |
@@ -152,7 +152,7 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 │   ├── 代码规范.md                 # Java/前端/SQL 编码规范
 │   ├── Git工作流与提交规范.md       # 分支模型/提交信息/评审流程
 │   ├── 认证与授权设计.md            # 四种登录方式/验证码/注册找回/独立模拟 IdP/RBAC
-│   ├── migration/                 # 增量变更（V3 RBAC；V4 手机/邮箱；V5 用户级权限；V6 模拟 IdP；V7 系统日志；V8 虚拟课堂；V9 日志分区；V10 日志幂等键）
+│   ├── migration/                 # 增量变更（V3 RBAC；V4 手机/邮箱；V5 用户级权限；V6 模拟 IdP；V7 系统日志；V8 虚拟课堂；V9 日志分区；V10 日志幂等键；V11 评测引擎类型；V12 小组训练）
 │   └── init.sql                   # 建库建表脚本 + 种子数据（表结构与枚举取值权威源）
 ├── asr-service/                   # 本地 SenseVoice ASR sidecar（Node + sherpa-onnx，127.0.0.1:8765）
 │   ├── server.js                  # /health 与 /transcribe（Bearer 鉴权）
@@ -228,6 +228,8 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 | **日志可靠写入**（2026-12-08） | ✅ 完成（Redis Streams 消费组 + AOF always + `event_id` 幂等 + pending 重试/死信 + Redis 故障直写 DB 熔断；V10 迁移；见《日志与审计部署指南》） |
 | **本地 ASR 转写接口**（2026-12-08） | ✅ 完成（SenseVoice int8 sidecar，`POST /api/v1/asr/transcribe`；已接入试讲评测链路；见《本地ASR接入指南》） |
 | **音视频上传/回放 + ASR 评测**（2026-12-08） | ✅ 完成（`POST /trials/{id}/media` 上传音视频、`GET /trials/{id}/media/{kind}` 回放；WAV 音频同步转写，`AsrEvaluator` 按 CER 贡献教学表达维度并重算报告） |
+| **小组训练**（迭代 5，2026-12-08） | ✅ 完成（`clazz_group` / `clazz_group_student` 建组与成员维护；`task.group_id` 指定小组；学生端只看到「全班任务 + 本组任务」，提交试讲也校验小组归属；`Classes.vue` 小组抽屉 + `Tasks.vue` 指定小组） |
+| **CI 流水线**（横切，2026-12-08） | ✅ 完成（`.github/workflows/ci.yml`：spotless + `mvn test` + 前端构建 + Trivy 依赖扫描，HIGH 门禁、CRITICAL 报告；对应安全报告 §3.1 方案 C） |
 | **教师批阅**（迭代 3） | ✅ 完成（review 模块 + `Reviews.vue`；教师评分 / 文字点评，报告页展示教师点评） |
 | **题库与教学资源**（迭代 3） | ✅ 完成（question_bank / resource CRUD + `Resources.vue`；RUBRIC JSON 校验） |
 | **统计分析与成绩导出**（迭代 3） | ✅ 完成（班级看板、维度均分、排行榜、学生进步曲线、全局统计、Excel 导出 + `Stats.vue`） |
@@ -262,6 +264,8 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 >   `sys_log` 增加 `instance_id`、主键改为 `(id, created_at)` 并月度分区，新增 `log:export` 权限。
 >   **日志可靠写入**请再执行 **`docs/migration/V10__log_reliable.sql`**：
 >   `sys_log` 增加 `event_id` 与唯一键 `uk_event(event_id, created_at)`，配合 Redis Streams 重试实现幂等落库。
+>   **小组训练**请再执行 **`docs/migration/V12__clazz_group.sql`**：
+>   新建 `clazz_group`、`clazz_group_student` 两表，`task` 增加 `group_id` 与 `idx_group`（NULL 表示全班）。
 >   增量脚本一律不含 `DROP DATABASE` / `DROP TABLE`、**可重复执行**，末尾带校验查询（**预期返回 0 行**；
 >   有输出说明库里存在字典外的旧取值，人工确认后补一条 `UPDATE` 再重跑）。
 > - **全新环境**：直接跑 `docs/init.sql`（已含 RBAC 五表、模拟 IdP 两表、日志表、虚拟课堂两表、认证字段、日志幂等键与授权种子，**无需**再跑 V3~V10）。
@@ -324,7 +328,7 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 - 评测相关 27 项单元测试：引擎 19 项（加权合并、权重归一化、契约校验、未评测判定）
   + `RuleEvaluator` 3 项（五维产出、无时长不产出时间维度、空稿问题定位）
   + `RubricValidator` 5 项（合法 dimensions、空数组、未知维度、非正权重、重复维度）；
-  另加证书规则 3 项、虚拟课堂脚本 3 项、ASR/CER 与媒体存储 8 项与 RBAC/种子一致性检查；全项目当前 **96 项测试**
+  另加证书规则 3 项、虚拟课堂脚本 3 项、ASR/CER 与媒体存储 8 项与 RBAC/种子一致性检查；全项目当前 **98 项测试**
 
 > `RuleEvaluator`、`AsrEvaluator` 已落地；`PostureEvaluator` / `LlmEvaluator`
 > 仍是待填充骨架，分别在迭代 5 / 4 落地。
