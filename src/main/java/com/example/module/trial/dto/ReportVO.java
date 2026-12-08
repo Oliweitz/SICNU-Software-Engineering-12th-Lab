@@ -28,4 +28,16 @@ public class ReportVO {
     private List<IssueItem> issues;
     private String evaluatorType;
     private LocalDateTime createdAt;
+
+    /** 试讲音频回放地址（相对前端 baseURL，未上传时为 null） */
+    private String audioUrl;
+
+    /** 试讲视频回放地址（相对前端 baseURL，未上传时为 null） */
+    private String videoUrl;
+
+    /** 语音识别文本（未上传音频或 ASR 不可用时为 null） */
+    private String asrTranscript;
+
+    /** 语音识别字错率（0~1，未识别时为 null） */
+    private Double asrCer;
 }

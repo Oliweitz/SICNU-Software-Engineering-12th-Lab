@@ -27,9 +27,10 @@ spring:
       connect-timeout: ${REDIS_CONNECT_TIMEOUT:2s}
   servlet:
     multipart:
-      # ASR 转写接口上传 WAV（最大 10MB，约 5 分钟 16kHz 单声道音频）
-      max-file-size: ${UPLOAD_MAX_FILE_SIZE:10MB}
-      max-request-size: ${UPLOAD_MAX_REQUEST_SIZE:10MB}
+      # 音视频上传：音频约 5 分钟（16kHz WAV）约 10MB，视频放宽到 100MB；
+      # ASR 转写接口自身仍限制 10MB（app.asr.max-bytes）
+      max-file-size: ${UPLOAD_MAX_FILE_SIZE:100MB}
+      max-request-size: ${UPLOAD_MAX_REQUEST_SIZE:110MB}
 
 server:
   port: 8080

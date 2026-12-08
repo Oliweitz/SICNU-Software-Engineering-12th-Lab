@@ -6,7 +6,7 @@ import AppHeader from '../components/AppHeader.vue'
 import PageHeader from '../components/PageHeader.vue'
 import { useAuthStore } from '../stores/auth'
 import { getTask, type Task } from '../api/task'
-import { submitTrial } from '../api/trial'
+import { submitTrial, uploadTrialMedia } from '../api/trial'
 import { listDictItems, toLabelMap, type DictItem } from '../api/dict'
 
 const route = useRoute()
@@ -16,6 +16,8 @@ const auth = useAuthStore()
 const task = ref<Task | null>(null)
 const loading = ref(false)
 const submitting = ref(false)
+const audioFile = ref<File | null>(null)
+const videoFile = ref<File | null>(null)
 const stageDict = ref<DictItem[]>([])
 const modeDict = ref<DictItem[]>([])
 const stageLabels = computed(() => toLabelMap(stageDict.value))
@@ -93,11 +95,42 @@ async function submit() {
       stageTimes: form.stageTimes,
       selfAssessment: form.selfAssessment,
     })
-    ElMessage.success('试讲已提交，AI 评测完成')
+    const failed: string[] = []
+    if (audioFile.value) {
+      try {
+        await uploadTrialMedia(report.trialId, 'audio', audioFile.value)
+      } catch {
+        failed.push('音频')
+      }
+    }
+    if (videoFile.value) {
+      try {
+        await uploadTrialMedia(report.trialId, 'video', videoFile.value)
+      } catch {
+        failed.push('视频')
+      }
+    }
+    if (failed.length > 0) {
+      ElMessage.warning(`试讲已提交，但${failed.join('、')}上传失败，报告仍可查看`)
+    } else if (audioFile.value || videoFile.value) {
+      ElMessage.success('试讲已提交，音视频已上传并完成评测')
+    } else {
+      ElMessage.success('试讲已提交，AI 评测完成')
+    }
     router.replace(`/reports/${report.trialId}`)
   } finally {
     submitting.value = false
   }
+}
+
+function onAudioPick(event: Event) {
+  const input = event.target as HTMLInputElement
+  audioFile.value = input.files?.[0] ?? null
+}
+
+function onVideoPick(event: Event) {
+  const input = event.target as HTMLInputElement
+  videoFile.value = input.files?.[0] ?? null
 }
 
 onMounted(async () => {
@@ -214,6 +247,28 @@ onMounted(async () => {
               <span>互动自评</span>
               <el-rate v-model="form.selfAssessment.interaction" :max="5" />
             </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <h2>试讲音视频</h2>
+              <span>可选</span>
+            </div>
+            <div class="media-picker">
+              <label class="file-picker">
+                <input type="file" accept="audio/*" @change="onAudioPick" />
+                <span class="file-icon">音频</span>
+                <span class="file-name">{{ audioFile?.name || '选择音频文件' }}</span>
+              </label>
+              <label class="file-picker">
+                <input type="file" accept="video/*" @change="onVideoPick" />
+                <span class="file-icon">视频</span>
+                <span class="file-name">{{ videoFile?.name || '选择视频文件' }}</span>
+              </label>
+            </div>
+            <p class="hint">
+              上传 WAV 音频后会自动语音识别并比对试讲稿，将普通话表现计入教学表达维度；音视频均可在报告页回放。
+            </p>
           </section>
 
           <el-button
@@ -336,6 +391,48 @@ onMounted(async () => {
 
 .submit-button {
   width: 100%;
+}
+
+.media-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.file-picker {
+  position: relative;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 12px;
+  font-size: 13px;
+  color: #4a647b;
+  cursor: pointer;
+  background: #f8fbfd;
+  border: 1px dashed #cfe0ec;
+  border-radius: 10px;
+}
+
+.file-picker input {
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.file-icon {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  font-size: 12px;
+  color: #207a7a;
+  background: #e8f4f4;
+  border-radius: 6px;
+}
+
+.file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 @media (max-width: 1080px) {
