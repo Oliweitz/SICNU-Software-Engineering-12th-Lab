@@ -19,6 +19,9 @@ public class SysLog {
     @TableId(type = IdType.AUTO)
     private Long id;
 
+    /** 日志事件唯一标识（Redis Streams 至少一次投递下的幂等键，生产端生成 UUID） */
+    private String eventId;
+
     /** 日志类型（字典 log_type：OPERATION / LOGIN / EXCEPTION / SYSTEM） */
     private String logType;
 

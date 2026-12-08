@@ -14,6 +14,22 @@ spring:
     date-format: yyyy-MM-dd HH:mm:ss
     time-zone: Asia/Shanghai
     default-property-inclusion: non_null
+  data:
+    redis:
+      # 项目专用 Redis（scripts/start-redis.ps1 在 6380 启动，AOF 持久化）
+      # 不要指向禅道的 6379（rediszt3），它带密码且由禅道管理
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6380}
+      password: ${REDIS_PASSWORD:}
+      database: ${REDIS_DATABASE:0}
+      # 必须大于消费者 XREADGROUP 的 poll-timeout（默认 1s），否则阻塞读会被客户端判超时
+      timeout: ${REDIS_TIMEOUT:5s}
+      connect-timeout: ${REDIS_CONNECT_TIMEOUT:2s}
+  servlet:
+    multipart:
+      # ASR 转写接口上传 WAV（最大 10MB，约 5 分钟 16kHz 单声道音频）
+      max-file-size: ${UPLOAD_MAX_FILE_SIZE:10MB}
+      max-request-size: ${UPLOAD_MAX_REQUEST_SIZE:10MB}
 
 server:
   port: 8080
@@ -131,6 +147,19 @@ app:
     partition-ahead-months: ${LOG_PARTITION_AHEAD_MONTHS:2}
     # 分区维护时间（默认每天 03:30）
     partition-cron: "${LOG_PARTITION_CRON:0 30 3 * * ?}"
+    # 可靠写入：Redis Streams（AOF）→ 消费组 → MySQL；入队失败回退直写 DB
+    reliable:
+      enabled: ${LOG_RELIABLE_ENABLED:true}
+      stream-key: ${LOG_STREAM_KEY:ai-trial:syslog:stream}
+      group: ${LOG_STREAM_GROUP:syslog-writers}
+      dead-letter-key: ${LOG_DEAD_LETTER_KEY:ai-trial:syslog:dead}
+      max-delivery-attempts: ${LOG_MAX_DELIVERY_ATTEMPTS:100}
+      retry-idle-seconds: ${LOG_RETRY_IDLE_SECONDS:30}
+      retry-interval-ms: ${LOG_RETRY_INTERVAL_MS:15000}
+      group-check-interval-ms: ${LOG_GROUP_CHECK_INTERVAL_MS:30000}
+      fallback-cooldown-ms: ${LOG_FALLBACK_COOLDOWN_MS:30000}
+      batch-size: ${LOG_STREAM_BATCH_SIZE:16}
+      poll-timeout: ${LOG_STREAM_POLL_TIMEOUT:1s}
     alert:
       # 默认关闭；配置 webhook-url 并置 true 后启用登录失败 / ERROR 激增告警
       enabled: ${LOG_ALERT_ENABLED:false}
@@ -141,6 +170,13 @@ app:
       cooldown-minutes: ${LOG_ALERT_COOLDOWN_MINUTES:30}
       check-interval-ms: ${LOG_ALERT_CHECK_INTERVAL_MS:300000}
       initial-delay-ms: ${LOG_ALERT_INITIAL_DELAY_MS:60000}
+  # 本地 SenseVoice ASR sidecar（asr-service/start-asr.ps1）；token 必须与 sidecar 一致
+  asr:
+    enabled: ${ASR_ENABLED:true}
+    base-url: ${ASR_BASE_URL:http://127.0.0.1:8765}
+    token: ${ASR_TOKEN:ai-trial-dev-asr-token}
+    timeout: ${ASR_TIMEOUT:30s}
+    max-bytes: ${ASR_MAX_BYTES:10485760}
 
 # ------------------------------------------------------------
 # Actuator 监控端点（答辩演示 /actuator/health）

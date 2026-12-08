@@ -30,6 +30,10 @@ logs/
 *.log
 uploads/
 *.local
+data/
+asr-service/node_modules/
+asr-service/models/
+asr-service/samples/*.wav
 
 # ============ 敏感配置（勿提交真实密钥） ============
 application-secret.yml
