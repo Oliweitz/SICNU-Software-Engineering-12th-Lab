@@ -1,11 +1,19 @@
-﻿<script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { ElMessage, type InputInstance } from 'element-plus'
 import * as echarts from 'echarts'
 import AppHeader from '../components/AppHeader.vue'
 import PageHeader from '../components/PageHeader.vue'
 import { useAuthStore } from '../stores/auth'
-import { getReport, fetchTrialMedia, type IssueItem, type Report } from '../api/trial'
+import {
+  fetchTrialMedia,
+  getReport,
+  getTrialLive,
+  type IssueItem,
+  type LiveStream,
+  type Report,
+} from '../api/trial'
 import { listReviews, type Review } from '../api/review'
 
 const route = useRoute()
@@ -20,6 +28,22 @@ const audioSrc = ref('')
 const videoSrc = ref('')
 const chartRef = ref<HTMLDivElement | null>(null)
 let chart: echarts.ECharts | null = null
+
+const live = ref<LiveStream | null>(null)
+const liveFailed = ref(false)
+const hlsInputRef = ref<InputInstance>()
+const rtmpInputRef = ref<InputInstance>()
+const copyHints = reactive<Record<'hls' | 'rtmp', string>>({ hls: '', rtmp: '' })
+
+/** 浏览器是否支持原生 HLS（Safari/iOS 返回 maybe/probably，Chrome 返回空串） */
+const nativeHlsSupported = (() => {
+  if (typeof document === 'undefined') return false
+  try {
+    return document.createElement('video').canPlayType('application/vnd.apple.mpegurl') !== ''
+  } catch {
+    return false
+  }
+})()
 
 const dimensionLabels: Record<string, string> = {
   content: '教学内容',
@@ -67,6 +91,8 @@ async function loadReport() {
   loading.value = true
   try {
     report.value = await getReport(Number(route.params.trialId))
+    // 直播是可选增强：独立加载，不阻塞报告主体，失败时静默降级
+    void loadLive()
     const result = await listReviews({
       trialId: Number(route.params.trialId),
       pageNum: 1,
@@ -78,6 +104,34 @@ async function loadReport() {
     await loadMedia()
   } finally {
     loading.value = false
+  }
+}
+
+async function loadLive() {
+  liveFailed.value = false
+  try {
+    live.value = await getTrialLive(Number(route.params.trialId))
+  } catch {
+    // 接口 404/403 或网络异常：不报错、不影响报告主体，只显示一行灰色提示
+    live.value = null
+    liveFailed.value = true
+  }
+}
+
+async function copyLiveUrl(target: 'hls' | 'rtmp', url: string | null) {
+  if (!url) return
+  copyHints[target] = ''
+  try {
+    if (!navigator.clipboard?.writeText) {
+      throw new Error('clipboard unavailable')
+    }
+    await navigator.clipboard.writeText(url)
+    ElMessage.success(target === 'hls' ? '观看地址已复制' : '推流地址已复制')
+  } catch {
+    // 非安全上下文或用户拒绝授权时，降级为选中文本并提示手动复制
+    const input = target === 'hls' ? hlsInputRef.value : rtmpInputRef.value
+    input?.select()
+    copyHints[target] = '复制失败，已选中地址，请按 Ctrl+C 手动复制'
   }
 }
 
@@ -287,6 +341,104 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </section>
+
+        <section v-if="live" class="panel live-panel">
+          <div class="panel-head">
+            <h2>直播观摩</h2>
+            <el-tag :type="live.available ? 'success' : 'info'" size="small" effect="plain">
+              {{ live.available ? '直播已接入' : '未部署直播' }}
+            </el-tag>
+          </div>
+
+          <template v-if="!live.available">
+            <el-alert
+              type="info"
+              :closable="false"
+              show-icon
+              :title="live.note || '当前环境未部署流媒体服务，请使用文字观摩点评'"
+            />
+            <p class="live-note">
+              未部署直播不影响评测与批阅，可继续使用本页的「试讲音视频回放」与「教师点评」完成观摩；
+              <el-button
+                v-if="auth.hasPermission('review:manage')"
+                link
+                type="primary"
+                @click="router.push('/reviews')"
+              >
+                去批阅
+              </el-button>
+              <span v-else>教师批阅后会在此页展示打分与指导。</span>
+            </p>
+          </template>
+
+          <template v-else>
+            <div v-if="live.hlsUrl" class="live-body">
+              <video
+                v-if="nativeHlsSupported"
+                class="live-video"
+                :src="live.hlsUrl"
+                controls
+                playsinline
+                preload="metadata"
+                aria-label="试讲直播画面"
+              ></video>
+              <template v-else>
+                <el-alert
+                  type="warning"
+                  :closable="false"
+                  show-icon
+                  title="当前浏览器不支持原生 HLS，可用 Safari 或 VLC 打开该地址；或用回放与文字点评"
+                />
+                <div class="live-url-row">
+                  <el-input
+                    ref="hlsInputRef"
+                    :model-value="live.hlsUrl"
+                    readonly
+                    aria-label="HLS 直播观看地址"
+                  >
+                    <template #append>
+                      <el-button @click="copyLiveUrl('hls', live.hlsUrl)">复制</el-button>
+                    </template>
+                  </el-input>
+                </div>
+                <p v-if="copyHints.hls" class="live-copy-hint">{{ copyHints.hls }}</p>
+              </template>
+            </div>
+            <el-alert
+              v-else
+              type="info"
+              :closable="false"
+              show-icon
+              title="直播已开启，但暂未获取到观看地址，请稍后刷新或改用回放与文字点评"
+            />
+
+            <div v-if="live.rtmpPushUrl" class="live-push">
+              <p class="live-push-title">推流地址（仅本人可见）</p>
+              <div class="live-url-row">
+                <el-input
+                  ref="rtmpInputRef"
+                  :model-value="live.rtmpPushUrl"
+                  readonly
+                  aria-label="RTMP 推流地址"
+                >
+                  <template #append>
+                    <el-button @click="copyLiveUrl('rtmp', live.rtmpPushUrl)">复制</el-button>
+                  </template>
+                </el-input>
+              </div>
+              <p v-if="copyHints.rtmp" class="live-copy-hint">{{ copyHints.rtmp }}</p>
+              <p class="live-note">
+                使用 OBS / ffmpeg 推流到该地址后，教师即可实时观摩并指导；该地址仅本人可见，请勿外传。
+              </p>
+            </div>
+
+            <p v-if="live.note" class="live-note">{{ live.note }}</p>
+          </template>
+        </section>
+
+        <p v-else-if="liveFailed" class="live-offline">
+          直播观摩暂不可用，已为你展示回放与教师点评。
+        </p>
 
         <section class="panel review-panel">
           <div class="panel-head">
@@ -527,6 +679,61 @@ onBeforeUnmount(() => {
   white-space: pre-wrap;
 }
 
+.live-panel {
+  margin-bottom: 16px;
+}
+
+.live-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.live-video {
+  width: 100%;
+  max-height: 420px;
+  background: #0f1c26;
+  border-radius: 10px;
+}
+
+.live-url-row {
+  width: 100%;
+}
+
+.live-copy-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #b28335;
+}
+
+.live-push {
+  padding-top: 14px;
+  margin-top: 14px;
+  border-top: 1px dashed #e6eef5;
+}
+
+.live-push-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #35516b;
+}
+
+.live-note {
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #8aa0b3;
+}
+
+.live-offline {
+  margin: 0 0 16px;
+  padding: 0 4px;
+  font-size: 12px;
+  color: #9aacbc;
+}
+
 .review-panel {
   margin-bottom: 16px;
 }
@@ -636,6 +843,22 @@ onBeforeUnmount(() => {
     flex-direction: column;
     gap: 16px;
     align-items: flex-start;
+  }
+}
+
+@media (max-width: 900px) {
+  .live-video {
+    max-height: 300px;
+  }
+}
+
+@media (max-width: 640px) {
+  .live-panel {
+    padding: 14px;
+  }
+
+  .live-url-row :deep(.el-input-group__append) {
+    padding: 0 10px;
   }
 }
 </style>
