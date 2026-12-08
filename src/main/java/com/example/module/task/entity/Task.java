@@ -21,6 +21,13 @@ public class Task {
     /** 发布到的班级 */
     private Long clazzId;
 
+    /**
+     * 限定小组（{@code clazz_group.id}，NULL 表示发给全班）
+     *
+     * <p>对应题目需求 1.3「小组训练」：任务只对本组学生可见、可领取。
+     */
+    private Long groupId;
+
     /** 学科（字典 subject） */
     private String subject;
 
