@@ -1,7 +1,7 @@
 # 师范专业 AI 试讲台系统
 
 > 软件工程课程设计 · 2024 级 · 选题：**师范专业 AI 试讲台系统**
-> 当前工作区：迭代 0~3 核心业务闭环、迭代 4 达标证书/虚拟课堂/音视频上传回放、系统日志中心已落地 · 单元测试 **96/96** 通过 · 日志可靠写入（Redis Streams）、本地 SenseVoice ASR 转写与 **ASR 接入试讲评测**已落地 · 迭代 4 已全部完成 · 迭代 5 待实施
+> 当前工作区：迭代 0~3 核心业务闭环、迭代 4 达标证书/虚拟课堂/音视频上传回放、系统日志中心已落地 · 单元测试 **115/115** 通过 · 日志可靠写入（Redis Streams）、本地 SenseVoice ASR 转写与 **ASR 接入试讲评测**已落地 · 迭代 4 已全部完成 · 迭代 5 待实施
 
 面向师范类专业学生的 AI 虚拟试讲训练与考核平台：用虚拟学生 + AI 多维度评测替代/辅助真实课堂试讲，
 覆盖课前磨课、技能训练、教学评价、达标认证全流程。适用场景：微格教学、教师资格证面试训练、
@@ -36,6 +36,7 @@
 | [代码规范.md](docs/代码规范.md) | Java 分层／命名／异常日志／SQL／前端／测试规范 | 编码规约 |
 | [Git工作流与提交规范.md](docs/Git工作流与提交规范.md) | 分支模型／提交信息／评审流程／常见问题 | 协作规约 |
 | [环境配置.md](docs/环境配置.md) | 环境准备、组件安装、常见问题排查 | 环境说明 |
+| [微服务拆分方案.md](docs/微服务拆分方案.md) | 模块化单体的拆分路线、evaluate-service 契约与阶段计划（含实施状态） | 微服务演进论证 |
 | [本地ASR接入指南.md](docs/本地ASR接入指南.md) | SenseVoice sidecar、模型下载、接口与权限、验证步骤 | ASR 接入说明 |
 | [日志与审计部署指南.md](docs/日志与审计部署指南.md) | Redis Streams 可靠写入、消费组重试、死信、分区与指标 | 日志运维说明 |
 
@@ -129,7 +130,7 @@ npm run dev
 ## 常用命令
 
 ```bash
-mvn test                # 运行单元测试（当前 88/88 通过）
+mvn test                # 运行单元测试（当前 115/115 通过）
 cd frontend && npm run build   # 前端类型检查 + 生产构建
 mvn package             # 打包可执行 jar
 mvn spotless:apply      # 提交前格式化代码（必做）
@@ -227,6 +228,7 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 | **日志运维与合规**（横切） | ✅ 完成（V9 月度分区 + 180 天保留自动清理、`instance_id` 多机区分、PII 兜底脱敏、登录失败/ERROR 激增 webhook 告警、异步 MDC/优雅关闭/指标；见《日志与审计部署指南》） |
 | **日志可靠写入**（2026-12-08） | ✅ 完成（Redis Streams 消费组 + AOF always + `event_id` 幂等 + pending 重试/死信 + Redis 故障直写 DB 熔断；V10 迁移；见《日志与审计部署指南》） |
 | **本地 ASR 转写接口**（2026-12-08） | ✅ 完成（SenseVoice int8 sidecar，`POST /api/v1/asr/transcribe`；已接入试讲评测链路；见《本地ASR接入指南》） |
+| **评测调用抽象 + 远程评测（微服务阶段 0/2）**（迭代 5，2026-12-08） | ✅ 完成（`EvaluationClient`：本地实现默认、`RemoteEvaluationClient` 远程调用 + 超时 + **失败自动回退本地规则评测**；`app.evaluate.remote.*` 开关；`HttpEvaluationTransport` 契约与解析单测） |
 | **音视频上传/回放 + ASR 评测**（2026-12-08） | ✅ 完成（`POST /trials/{id}/media` 上传音视频、`GET /trials/{id}/media/{kind}` 回放；WAV 音频同步转写，`AsrEvaluator` 按 CER 贡献教学表达维度并重算报告） |
 | **大模型语义评测（可选）**（2026-12-08） | ✅ 完成（`LlmEvaluator` + `evaluate.llm.*` 开关；OpenAI 兼容接口，内容/表达/互动三维低权重加权，失败自动回退规则分） |
 | **教姿教态评测（降级）**（2026-12-08） | 🔶 自评回退（`PostureEvaluator` 按 `selfAssessment.posture` 1~5 折算；未填自评时该维度不参与总分；视频关键点分析待接入） |
