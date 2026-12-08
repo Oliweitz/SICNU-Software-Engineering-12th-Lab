@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import AppHeader from '../components/AppHeader.vue'
@@ -95,7 +95,8 @@ onMounted(async () => {
       </section>
 
       <section class="panel table-panel">
-        <el-table v-loading="loading" :data="rows" row-key="id">
+        <div class="table-scroll table-scroll--xwide">
+          <el-table v-loading="loading" :data="rows" row-key="id">
           <el-table-column label="任务" min-width="240">
             <template #default="{ row }">
               <strong>{{ row.taskTitle || '—' }}</strong>
@@ -154,7 +155,8 @@ onMounted(async () => {
               @action="router.push('/tasks')"
             />
           </template>
-        </el-table>
+          </el-table>
+        </div>
 
         <el-pagination
           v-model:current-page="pageNum"
@@ -179,7 +181,7 @@ onMounted(async () => {
 }
 
 .page-main {
-  width: min(var(--page-standard), calc(100% - 64px));
+  width: min(var(--page-standard), calc(100% - var(--page-inline)));
   padding: 30px 0 56px;
   margin: 0 auto;
 }
@@ -192,6 +194,7 @@ onMounted(async () => {
 
 .filter-panel {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   align-items: center;
   padding: 16px 18px;
@@ -239,5 +242,35 @@ onMounted(async () => {
 .pagination {
   justify-content: flex-end;
   margin-top: 14px;
+}
+
+/* md：表格面板留白收紧 */
+@media (max-width: 900px) {
+  .table-panel {
+    padding: 8px 10px 14px;
+  }
+}
+
+/* sm：筛选换行、分页居中，表格横向滚动 */
+@media (max-width: 640px) {
+  .page-main {
+    padding: 20px 0 40px;
+  }
+
+  .filter-panel {
+    padding: 14px;
+  }
+
+  .filter-select {
+    width: 100%;
+  }
+
+  .table-panel {
+    padding: 6px 8px 12px;
+  }
+
+  .pagination {
+    justify-content: center;
+  }
 }
 </style>

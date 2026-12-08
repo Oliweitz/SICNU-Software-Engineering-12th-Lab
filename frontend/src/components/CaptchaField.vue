@@ -56,6 +56,7 @@ const code = computed({
 
 .captcha-row .el-input {
   flex: 1;
+  min-width: 0;
 }
 
 .captcha-image {
@@ -89,5 +90,17 @@ const code = computed({
 .captcha-image span {
   font-size: 12px;
   color: #9aa7b4;
+}
+
+/* sm：验证码图片收窄，保证输入框仍有足够宽度 */
+@media (max-width: 640px) {
+  .captcha-row {
+    gap: 8px;
+  }
+
+  .captcha-image {
+    width: 104px;
+    height: 40px;
+  }
 }
 </style>

@@ -19,6 +19,23 @@
   --page-standard: 1280px;
   --page-wide: 1360px;
   --page-admin: 1480px;
+
+  /* H5 响应式断点约定：sm ≤ 640px（手机）、md ≤ 900px（平板竖屏）、lg ≤ 1200px（小笔记本）。
+     新增页面只复用这三档，不再另起 560 / 620 / 720 / 760 / 980 / 1080 等散点。 */
+  /* 页面左右留白：与各页 width: min(var(--page-*), calc(100% - var(--page-inline))) 配合 */
+  --page-inline: 64px;
+}
+
+@media (max-width: 900px) {
+  :root {
+    --page-inline: 40px;
+  }
+}
+
+@media (max-width: 640px) {
+  :root {
+    --page-inline: 32px;
+  }
 }
 
 * {
@@ -85,4 +102,92 @@ a:hover {
   font-size: 12px;
   color: #b28335;
   line-height: 1.6;
+}
+
+/* ---------- H5 通用适配：以下类 / 兜底规则跨页复用 ---------- */
+
+/* 表格横向滚动容器：窄屏优先保留全部列并滚动，而不是隐藏次要列。
+   用法：<div class="table-scroll table-scroll--wide"><el-table ... /></div>
+   默认 720px；narrow 用于 3 列内小表，compact 用于 4-5 列，wide / xwide 用于多列表。 */
+.table-scroll {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+
+.table-scroll > .el-table {
+  min-width: 720px;
+}
+
+.table-scroll--narrow > .el-table {
+  min-width: 360px;
+}
+
+.table-scroll--compact > .el-table {
+  min-width: 480px;
+}
+
+.table-scroll--wide > .el-table {
+  min-width: 960px;
+}
+
+.table-scroll--xwide > .el-table {
+  min-width: 1180px;
+}
+
+/* 弹窗 / 抽屉 / 确认框：各页仍用固定 width、size 书写，这里兜底避免窄屏溢出 */
+.el-dialog {
+  max-width: calc(100vw - 32px);
+}
+
+.el-drawer {
+  max-width: 100vw;
+}
+
+.el-message-box {
+  max-width: calc(100vw - 32px);
+}
+
+/* 分页在窄屏换行，避免页码与每页条数挤出卡片 */
+.el-pagination {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+
+/* 触控：行内文字按钮保持原尺寸，普通按钮保证 ≥ 36px 可点高度与 ≥ 8px 间距 */
+@media (max-width: 640px) {
+  .el-dialog {
+    max-width: calc(100vw - 24px);
+  }
+
+  .el-button:not(.is-link):not(.is-text) {
+    min-height: 36px;
+  }
+
+  .el-button + .el-button {
+    margin-left: 8px;
+  }
+
+  /* 表单：窄屏下标签与控件上下排，避免 label-width 挤压输入框 */
+  .el-form-item {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .el-form-item__label {
+    width: auto !important;
+    padding-right: 0;
+    justify-content: flex-start;
+  }
+
+  .el-form-item__content {
+    width: 100%;
+    margin-left: 0 !important;
+  }
+
+  .auth-links {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
 }

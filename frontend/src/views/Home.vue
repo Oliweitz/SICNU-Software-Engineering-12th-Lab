@@ -801,7 +801,31 @@ onMounted(async () => {
   }
 }
 
-@media (max-width: 620px) {
+/* sm：单列卡片 + 收紧页面留白 */
+@media (max-width: 640px) {
+  .home-main {
+    padding: 20px 16px 40px;
+  }
+
+  .hero {
+    gap: 16px;
+    padding: 24px 18px;
+    border-radius: 14px;
+  }
+
+  .hero h1 {
+    font-size: 23px;
+  }
+
+  .panel {
+    padding: 20px 18px;
+  }
+
+  .panel-head {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+  }
+
   .info-list {
     grid-template-columns: 1fr;
   }
@@ -818,8 +842,8 @@ onMounted(async () => {
     grid-template-columns: 1fr;
   }
 
-  .hero h1 {
-    font-size: 23px;
+  .todo-card strong {
+    font-size: 24px;
   }
 }
 </style>

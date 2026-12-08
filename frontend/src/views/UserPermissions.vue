@@ -257,15 +257,16 @@ onMounted(async () => {
             </template>
           </el-input>
 
-          <el-table
-            v-loading="usersLoading"
-            :data="users"
-            row-key="userId"
-            :row-class-name="rowClassName"
-            size="small"
-            class="user-table"
-            @row-click="selectUser"
-          >
+          <div class="table-scroll table-scroll--narrow">
+            <el-table
+              v-loading="usersLoading"
+              :data="users"
+              row-key="userId"
+              :row-class-name="rowClassName"
+              size="small"
+              class="user-table"
+              @row-click="selectUser"
+            >
             <el-table-column label="账号" min-width="150">
               <template #default="{ row }">
                 <div class="user-cell">
@@ -308,7 +309,8 @@ onMounted(async () => {
             <template #empty>
               <el-empty description="没有匹配的用户" :image-size="60" />
             </template>
-          </el-table>
+            </el-table>
+          </div>
 
           <el-pagination
             v-model:current-page="pageNum"
@@ -512,7 +514,7 @@ onMounted(async () => {
 }
 
 .admin-main {
-  width: min(var(--page-standard), calc(100% - 64px));
+  width: min(var(--page-standard), calc(100% - var(--page-inline)));
   padding: 30px 0 56px;
   margin: 0 auto;
 }
@@ -546,6 +548,11 @@ onMounted(async () => {
   grid-template-columns: 370px minmax(0, 1fr);
   gap: 20px;
   align-items: start;
+}
+
+/* 表格滚动容器的 min-content 不应把栅格列撑出视口 */
+.admin-grid > * {
+  min-width: 0;
 }
 
 .panel {
@@ -938,8 +945,9 @@ onMounted(async () => {
   place-items: center;
 }
 
-@media (max-width: 1080px) {
-.formula {
+/* lg：用户列表与权限详情上下排，权限行改为单列 */
+@media (max-width: 1200px) {
+  .formula {
     text-align: left;
   }
 
@@ -965,10 +973,37 @@ onMounted(async () => {
   }
 }
 
-@media (max-width: 720px) {
+/* md：详情头与保存栏收窄 */
+@media (max-width: 900px) {
+  .module-head {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .save-bar {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+}
+
+/* sm：页面留白收紧，详情头/保存栏改上下排，触控按钮均分 */
+@media (max-width: 640px) {
   .admin-main {
-    width: calc(100% - 40px);
     padding: 20px 0 36px;
+  }
+
+  .formula {
+    width: 100%;
+    padding: 12px 14px;
+  }
+
+  .user-panel {
+    padding: 16px;
+  }
+
+  .detail-panel {
+    min-height: auto;
+    padding: 16px 14px 0;
   }
 
   .detail-head {
@@ -986,6 +1021,10 @@ onMounted(async () => {
     text-align: left;
   }
 
+  .legend {
+    gap: 10px;
+  }
+
   .legend-hint {
     margin-left: 0;
   }
@@ -997,6 +1036,14 @@ onMounted(async () => {
 
   .save-actions {
     justify-content: flex-end;
+  }
+
+  .save-actions .el-button {
+    flex: 1;
+  }
+
+  .detail-empty {
+    min-height: 320px;
   }
 }
 </style>

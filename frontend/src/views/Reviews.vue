@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import AppHeader from '../components/AppHeader.vue'
@@ -119,7 +119,8 @@ onMounted(async () => {
       </PageHeader>
 
       <section v-if="canReview" class="panel table-panel">
-        <el-table v-loading="loading" :data="rows" row-key="id">
+        <div class="table-scroll">
+          <el-table v-loading="loading" :data="rows" row-key="id">
           <el-table-column label="试讲任务" min-width="230">
             <template #default="{ row }">
               <div class="task-cell">
@@ -157,7 +158,8 @@ onMounted(async () => {
               hint="学生提交试讲后会进入批阅列表；批阅结果会出现在学生的报告页。"
             />
           </template>
-        </el-table>
+          </el-table>
+        </div>
 
         <el-pagination
           v-model:current-page="pageNum"
@@ -173,7 +175,8 @@ onMounted(async () => {
       </section>
 
       <section v-else class="panel table-panel">
-        <el-table v-loading="loading" :data="reviews" row-key="id">
+        <div class="table-scroll table-scroll--wide">
+          <el-table v-loading="loading" :data="reviews" row-key="id">
           <el-table-column label="试讲任务" min-width="220">
             <template #default="{ row }">
               <strong>{{ row.taskTitle || '—' }}</strong>
@@ -203,7 +206,8 @@ onMounted(async () => {
               hint="教师批阅后会显示在这里，可与 AI 评测报告对照查看。"
             />
           </template>
-        </el-table>
+          </el-table>
+        </div>
 
         <el-pagination
           v-model:current-page="pageNum"
@@ -274,7 +278,7 @@ onMounted(async () => {
 }
 
 .page-main {
-  width: min(var(--page-standard), calc(100% - 64px));
+  width: min(var(--page-standard), calc(100% - var(--page-inline)));
   padding: 30px 0 56px;
   margin: 0 auto;
 }
@@ -395,5 +399,35 @@ onMounted(async () => {
   font-size: 12px;
   line-height: 1.6;
   color: #6a8095;
+}
+
+/* md：表格面板留白收紧 */
+@media (max-width: 900px) {
+  .table-panel {
+    padding: 8px 10px 14px;
+  }
+}
+
+/* sm：列表与批阅弹窗在窄屏可用，分页居中 */
+@media (max-width: 640px) {
+  .page-main {
+    padding: 20px 0 40px;
+  }
+
+  .table-panel {
+    padding: 6px 8px 12px;
+  }
+
+  .pagination {
+    justify-content: center;
+  }
+
+  .trial-summary {
+    padding: 10px 12px;
+  }
+
+  .existing-item > div {
+    flex-wrap: wrap;
+  }
 }
 </style>

@@ -251,7 +251,8 @@ defineProps<{
   color: #a9b5c1;
 }
 
-@media (max-width: 980px) {
+/* md：品牌侧栏改为顶部通栏，表单占满宽度 */
+@media (max-width: 900px) {
   .auth-page {
     flex-direction: column;
   }
@@ -280,13 +281,27 @@ defineProps<{
   }
 }
 
-@media (max-width: 560px) {
+/* sm：认证卡片贴近屏幕边缘，减少左右留白 */
+@media (max-width: 640px) {
   .brand-text h1 {
     font-size: 18px;
   }
 
+  .brand-panel {
+    padding: 22px 18px 20px;
+  }
+
+  .form-panel {
+    padding: 24px 14px;
+  }
+
   .form-card {
     padding: 26px 18px;
+    border-radius: 14px;
+  }
+
+  .form-card h2 {
+    font-size: 22px;
   }
 }
 </style>

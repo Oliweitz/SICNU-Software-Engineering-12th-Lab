@@ -244,4 +244,20 @@ onBeforeUnmount(() => {
 .target-line b {
   color: var(--brand-500);
 }
+
+/* sm：找回密码步骤条与提示行在窄屏换行 */
+@media (max-width: 640px) {
+  .reset-steps {
+    margin-bottom: 20px;
+  }
+
+  .reset-steps :deep(.el-step__title) {
+    font-size: 12px;
+  }
+
+  .target-line {
+    flex-wrap: wrap;
+    line-height: 1.6;
+  }
+}
 </style>

@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AppHeader from '../components/AppHeader.vue'
@@ -353,7 +353,8 @@ onMounted(async () => {
               </el-button>
             </div>
 
-            <el-table v-loading="questionLoading" :data="questions" row-key="id">
+            <div class="table-scroll">
+              <el-table v-loading="questionLoading" :data="questions" row-key="id">
               <el-table-column label="学科" width="90">
                 <template #default="{ row }">
                   {{ subjectLabels[row.subject] ?? row.subject }}
@@ -391,7 +392,8 @@ onMounted(async () => {
                   @action="openQuestionCreate"
                 />
               </template>
-            </el-table>
+              </el-table>
+            </div>
 
             <el-pagination
               v-model:current-page="questionPage"
@@ -438,7 +440,8 @@ onMounted(async () => {
               </el-button>
             </div>
 
-            <el-table v-loading="resourceLoading" :data="resources" row-key="id">
+            <div class="table-scroll table-scroll--wide">
+              <el-table v-loading="resourceLoading" :data="resources" row-key="id">
               <el-table-column label="标题" min-width="220">
                 <template #default="{ row }">
                   <strong>{{ row.title }}</strong>
@@ -481,7 +484,8 @@ onMounted(async () => {
                   @action="openResourceCreate"
                 />
               </template>
-            </el-table>
+              </el-table>
+            </div>
 
             <el-pagination
               v-model:current-page="resourcePage"
@@ -617,7 +621,7 @@ onMounted(async () => {
 }
 
 .page-main {
-  width: min(var(--page-wide), calc(100% - 64px));
+  width: min(var(--page-wide), calc(100% - var(--page-inline)));
   padding: 30px 0 56px;
   margin: 0 auto;
 }
@@ -694,5 +698,40 @@ onMounted(async () => {
   background: #f7fafc;
   border: 1px solid #e6eef5;
   border-radius: 10px;
+}
+
+/* md：资源面板留白收紧，表格获得更多横向空间 */
+@media (max-width: 900px) {
+  .main-panel {
+    padding: 8px 12px 14px;
+  }
+}
+
+/* sm：筛选逐行占满、弹窗表单单列、分页居中 */
+@media (max-width: 640px) {
+  .page-main {
+    padding: 20px 0 40px;
+  }
+
+  .main-panel {
+    padding: 6px 10px 12px;
+  }
+
+  .filter-select,
+  .filter-keyword {
+    width: 100%;
+  }
+
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .pagination {
+    justify-content: center;
+  }
+
+  .view-content {
+    padding: 12px;
+  }
 }
 </style>

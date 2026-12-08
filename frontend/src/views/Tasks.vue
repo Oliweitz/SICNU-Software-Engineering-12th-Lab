@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -310,7 +310,8 @@ onMounted(async () => {
       </section>
 
       <section class="panel table-panel">
-        <el-table v-loading="loading" :data="rows" row-key="id" size="default">
+        <div class="table-scroll table-scroll--wide">
+          <el-table v-loading="loading" :data="rows" row-key="id" size="default">
           <el-table-column label="任务" min-width="240">
             <template #default="{ row }">
               <div class="task-cell">
@@ -395,7 +396,8 @@ onMounted(async () => {
               @action="openCreate"
             />
           </template>
-        </el-table>
+          </el-table>
+        </div>
 
         <el-pagination
           v-model:current-page="pageNum"
@@ -531,7 +533,7 @@ onMounted(async () => {
 }
 
 .page-main {
-  width: min(var(--page-standard), calc(100% - 64px));
+  width: min(var(--page-standard), calc(100% - var(--page-inline)));
   padding: 30px 0 56px;
   margin: 0 auto;
 }
@@ -544,6 +546,7 @@ onMounted(async () => {
 
 .filter-panel {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   align-items: center;
   padding: 16px 18px;
@@ -639,5 +642,45 @@ onMounted(async () => {
   font-size: 12px;
   line-height: 1.7;
   color: #8a99a8;
+}
+
+/* md：任务表单与权重矩阵由 3 列降为 2 列 */
+@media (max-width: 900px) {
+  .table-panel {
+    padding: 8px 10px 14px;
+  }
+
+  .weight-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* sm：筛选整行、任务表单单列、权重单列，按钮不溢出 */
+@media (max-width: 640px) {
+  .page-main {
+    padding: 20px 0 40px;
+  }
+
+  .filter-panel {
+    padding: 14px;
+  }
+
+  .filter-keyword,
+  .filter-select {
+    width: 100%;
+  }
+
+  .table-panel {
+    padding: 6px 8px 12px;
+  }
+
+  .form-grid,
+  .weight-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .pagination {
+    justify-content: center;
+  }
 }
 </style>
