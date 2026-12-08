@@ -1,0 +1,97 @@
+package com.example.module.evaluate.impl;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+
+import com.example.common.storage.StorageService;
+import com.example.module.asr.config.AsrProperties;
+import com.example.module.evaluate.TrialContext;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+/**
+ * 普通话评测器：降级行为与打分档位
+ *
+ * <p>不触网：只验证「无音频 / 未启用时返回 null（引擎按剩余权重归一化）」与字错率档位映射。 转写链路本身由 {@code AsrController} 的接口测试与 sidecar
+ * 联调覆盖。
+ */
+class AsrEvaluatorTest {
+
+    private final AsrProperties properties = new AsrProperties();
+
+    private final StorageService storageService =
+            new StorageService() {
+                @Override
+                public com.example.common.storage.StoredFile store(
+                        com.example.common.storage.MediaKind kind,
+                        String category,
+                        org.springframework.web.multipart.MultipartFile file) {
+                    throw new UnsupportedOperationException("本用例不应触发上传");
+                }
+
+                @Override
+                public java.nio.file.Path locate(String relativePath) {
+                    throw new UnsupportedOperationException("本用例不应触发文件读取");
+                }
+
+                @Override
+                public byte[] read(String relativePath) {
+                    throw new UnsupportedOperationException("本用例不应触发文件读取");
+                }
+
+                @Override
+                public boolean delete(String relativePath) {
+                    return false;
+                }
+            };
+
+    @Test
+    @DisplayName("未上传音频：不产出普通话分（返回 null，由引擎按剩余权重归一化）")
+    void returnsNullWhenNoAudio() {
+        AsrEvaluator evaluator = new AsrEvaluator(null, storageService, properties);
+
+        TrialContext context =
+                TrialContext.builder().taskId(1L).scriptText("同学们好，今天我们来学习分数的初步认识。").build();
+
+        assertNull(evaluator.evaluate(context));
+    }
+
+    @Test
+    @DisplayName("ASR 全局关闭：即使有音频也不产出普通话分")
+    void returnsNullWhenAsrDisabled() {
+        properties.setEnabled(false);
+        AsrEvaluator evaluator = new AsrEvaluator(null, storageService, properties);
+
+        TrialContext context =
+                TrialContext.builder()
+                        .taskId(1L)
+                        .scriptText("同学们好，今天我们来学习分数的初步认识。")
+                        .audioPath("trial-media/2026-12/demo.wav")
+                        .build();
+
+        assertNull(evaluator.evaluate(context));
+    }
+
+    @Test
+    @DisplayName("字错率档位映射：≤3% 优秀 95 分，>25% 55 分")
+    void scoreMapping() {
+        assertEquals(95, AsrEvaluator.scoreOfCer(0.0));
+        assertEquals(95, AsrEvaluator.scoreOfCer(0.03));
+        assertEquals(90, AsrEvaluator.scoreOfCer(0.05));
+        assertEquals(82, AsrEvaluator.scoreOfCer(0.10));
+        assertEquals(74, AsrEvaluator.scoreOfCer(0.15));
+        assertEquals(65, AsrEvaluator.scoreOfCer(0.25));
+        assertEquals(55, AsrEvaluator.scoreOfCer(0.60));
+    }
+
+    @Test
+    @DisplayName("贡献契约：教学表达维度内权重 40（与规则分 60 加权合并）")
+    void contributionWeight() {
+        AsrEvaluator evaluator = new AsrEvaluator(null, storageService, properties);
+
+        assertEquals(
+                40,
+                evaluator.contributions().get(com.example.module.evaluate.Dimension.EXPRESSION));
+        assertEquals("ASR", evaluator.code());
+    }
+}

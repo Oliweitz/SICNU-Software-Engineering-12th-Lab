@@ -3,9 +3,12 @@ package com.example.module.trial.service;
 import com.example.common.PageResult;
 import com.example.module.trial.dto.ReportVO;
 import com.example.module.trial.dto.TrialDetailVO;
+import com.example.module.trial.dto.TrialMediaFile;
+import com.example.module.trial.dto.TrialMediaVO;
 import com.example.module.trial.dto.TrialSubmitRequest;
 import com.example.module.trial.dto.TrialVO;
 import com.example.security.LoginUser;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
  * 试讲提交与查询服务（UC-S04 / UC-S05）
@@ -23,4 +26,36 @@ public interface TrialService {
 
     /** 试讲详情 + 报告 */
     TrialDetailVO detail(Long id, LoginUser current);
+
+    /**
+     * 上传试讲音视频（本人或管理员）
+     *
+     * @param trialId 试讲 id
+     * @param kind 媒体类型短码：audio / video
+     * @param file 上传文件
+     * @param current 当前用户
+     * @return 上传结果（含播放地址）
+     */
+    TrialMediaVO uploadMedia(Long trialId, String kind, MultipartFile file, LoginUser current);
+
+    /**
+     * 读取试讲音视频（本人 / 带班教师 / 管理员）
+     *
+     * @param trialId 试讲 id
+     * @param kind 媒体类型短码：audio / video
+     * @param current 当前用户
+     * @return 物理文件 + 媒体类型
+     */
+    TrialMediaFile loadMedia(Long trialId, String kind, LoginUser current);
+
+    /**
+     * 重新评测：把已上传的音视频纳入评测后重新生成报告（本人或管理员触发）
+     *
+     * <p>对应技术方案 §6.4 的技术债决策——慢评测不阻塞提交接口，改为**显式重评测接口**触发。
+     *
+     * @param trialId 试讲 id
+     * @param current 当前用户
+     * @return 重新生成的评测报告
+     */
+    ReportVO reEvaluate(Long trialId, LoginUser current);
 }

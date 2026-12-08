@@ -51,7 +51,7 @@ public class TrialContext {
     /**
      * 自评量表结果（10 项自评，来自 trial.self_assessment_json）
      *
-     * <p>用途：普通话 / 教姿教态维度的**保底数据来源**——百度 API 未配置、调用失败或超额度时，{@code AsrEvaluator} / {@code
+     * <p>用途：普通话 / 教姿教态维度的**保底数据来源**——ASR 服务不可用、未上传音视频或识别失败时，{@code AsrEvaluator} / {@code
      * PostureEvaluator} 回退为「自评量表 + 教师评分」（见技术方案第 6.4 节）。
      */
     private Map<String, Integer> selfAssessment;

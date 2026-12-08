@@ -25,4 +25,7 @@ public class AsrProperties {
 
     /** 允许上传的最大音频字节数 */
     private long maxBytes = 10L * 1024 * 1024;
+
+    /** 识别语言：zh / en / yue / ja / ko（SenseVoice 支持多语种，评测默认按普通话） */
+    private String language = "zh";
 }

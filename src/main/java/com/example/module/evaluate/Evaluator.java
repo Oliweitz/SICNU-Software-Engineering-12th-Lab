@@ -14,7 +14,7 @@ import java.util.Map;
  *
  * <p>合并由 {@link EvaluationEngine} 执行：同一维度的最终分 = Σ(各评测器该维度得分 × 其贡献权重) ÷ Σ(已产出该维度分的评测器权重)。
  *
- * <p>因此**某评测器未接入或未产出某维度分时，引擎按剩余权重自动归一化**—— 这正是「百度 API 不可用时自动回退保底方案」的实现机制，引擎无需为此写特判。
+ * <p>因此**某评测器未接入或未产出某维度分时，引擎按剩余权重自动归一化**—— 这正是「ASR 不可用时自动回退纯文本分」的实现机制，引擎无需为此写特判。
  *
  * <h3>契约约束</h3>
  *
@@ -51,4 +51,25 @@ public interface Evaluator {
      * @return 本评测器负责维度的得分、问题与建议；无有效输入时可返回空结果
      */
     EvaluationResult evaluate(TrialContext ctx);
+
+    /**
+     * 评测器代号：写入 {@code evaluation_report.evaluator_type} 的字典码（{@code evaluator_type} 字典）
+     *
+     * <p>默认实现去掉类名后缀 {@code Evaluator} 并转大写：{@code RuleEvaluator → RULE}、{@code AsrEvaluator →
+     * ASR}。多个评测器同时产出时由调用方记为 {@code HYBRID}（混合评测），见 {@code TrialServiceImpl}。
+     *
+     * @return 评测器代号
+     */
+    default String code() {
+        String simpleName = getClass().getSimpleName();
+        if (simpleName == null || simpleName.isBlank() || simpleName.contains("Lambda")) {
+            // 单测里的匿名 / Lambda 实现没有稳定类名，统一记为 CUSTOM
+            return "CUSTOM";
+        }
+        String base =
+                simpleName.endsWith("Evaluator")
+                        ? simpleName.substring(0, simpleName.length() - "Evaluator".length())
+                        : simpleName;
+        return base.toUpperCase(java.util.Locale.ROOT);
+    }
 }

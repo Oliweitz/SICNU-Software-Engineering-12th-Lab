@@ -7,6 +7,9 @@ import com.example.common.BizException;
 import com.example.common.PageResult;
 import com.example.common.ResultCode;
 import com.example.common.enums.Role;
+import com.example.common.storage.MediaKind;
+import com.example.common.storage.StorageService;
+import com.example.common.storage.StoredFile;
 import com.example.module.cert.service.CertificateService;
 import com.example.module.clazz.entity.Clazz;
 import com.example.module.clazz.entity.ClazzStudent;
@@ -24,6 +27,8 @@ import com.example.module.task.entity.Task;
 import com.example.module.task.mapper.TaskMapper;
 import com.example.module.trial.dto.ReportVO;
 import com.example.module.trial.dto.TrialDetailVO;
+import com.example.module.trial.dto.TrialMediaFile;
+import com.example.module.trial.dto.TrialMediaVO;
 import com.example.module.trial.dto.TrialSubmitRequest;
 import com.example.module.trial.dto.TrialVO;
 import com.example.module.trial.entity.EvaluationReport;
@@ -39,6 +44,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -54,6 +60,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
+import org.springframework.web.multipart.MultipartFile;
 
 /** 试讲提交与查询实现 */
 @Slf4j
@@ -86,6 +93,8 @@ public class TrialServiceImpl implements TrialService {
     private final EvaluationEngine evaluationEngine;
 
     private final ObjectMapper objectMapper;
+
+    private final StorageService storageService;
 
     @Override
     @Transactional
@@ -148,12 +157,7 @@ public class TrialServiceImpl implements TrialService {
 
         EvaluationReport report = new EvaluationReport();
         report.setTrialId(trial.getId());
-        report.setTotalScore(
-                BigDecimal.valueOf(result.getTotalScore()).setScale(1, RoundingMode.HALF_UP));
-        report.setDimensionScoresJson(toJson(result.getDimensions()));
-        report.setIssuesJson(toJson(result.getIssues()));
-        report.setSuggestionsJson(toJson(suggestions(result.getIssues())));
-        report.setEvaluatorType("RULE");
+        fillReport(report, result);
         reportMapper.insert(report);
 
         trial.setStatus(TRIAL_EVALUATED);
@@ -215,6 +219,198 @@ public class TrialServiceImpl implements TrialService {
                 .trial(views.get(0))
                 .report(report == null ? null : toReportVO(report, trial, task, student))
                 .build();
+    }
+
+    @Override
+    @Transactional
+    public TrialMediaVO uploadMedia(
+            Long trialId, String kind, MultipartFile file, LoginUser current) {
+        Trial trial = findTrial(trialId);
+        MediaKind mediaKind = MediaKind.fromCode(kind);
+        ensureCanEditMedia(trial, current);
+
+        StoredFile stored = storageService.store(mediaKind, "trial-media", file);
+        String previous =
+                mediaKind == MediaKind.AUDIO ? trial.getAudioPath() : trial.getVideoPath();
+        if (StringUtils.hasText(previous) && !previous.equals(stored.relativePath())) {
+            // 重新上传时清掉旧文件，避免存储目录无限增长
+            storageService.delete(previous);
+        }
+        if (mediaKind == MediaKind.AUDIO) {
+            trial.setAudioPath(stored.relativePath());
+        } else {
+            trial.setVideoPath(stored.relativePath());
+        }
+        trialMapper.updateById(trial);
+        log.info(
+                "试讲媒体上传成功：trialId={}, kind={}, size={}B",
+                trial.getId(),
+                mediaKind.getCode(),
+                stored.sizeBytes());
+
+        return TrialMediaVO.builder()
+                .trialId(trial.getId())
+                .kind(mediaKind.getCode())
+                .fileName(stored.originalFileName())
+                .sizeBytes(stored.sizeBytes())
+                .url("/api/v1/trials/" + trial.getId() + "/media/" + mediaKind.getCode())
+                .build();
+    }
+
+    @Override
+    public TrialMediaFile loadMedia(Long trialId, String kind, LoginUser current) {
+        Trial trial = findTrial(trialId);
+        Task task = findTask(trial.getTaskId());
+        ensureVisible(trial, task, current);
+
+        MediaKind mediaKind = MediaKind.fromCode(kind);
+        String relativePath =
+                mediaKind == MediaKind.AUDIO ? trial.getAudioPath() : trial.getVideoPath();
+        if (!StringUtils.hasText(relativePath)) {
+            throw new BizException(
+                    ResultCode.NOT_FOUND,
+                    mediaKind == MediaKind.AUDIO ? "该试讲还没有上传音频" : "该试讲还没有上传视频");
+        }
+        Path path = storageService.locate(relativePath);
+        return new TrialMediaFile(path, contentTypeOf(relativePath, mediaKind), fileNameOf(path));
+    }
+
+    @Override
+    @Transactional
+    public ReportVO reEvaluate(Long trialId, LoginUser current) {
+        Trial trial = findTrial(trialId);
+        Task task = findTask(trial.getTaskId());
+        ensureCanEditMedia(trial, current);
+
+        EvaluationResult result = evaluationEngine.evaluate(buildContext(trial, task));
+        if (!result.evaluated()) {
+            throw new BizException(ResultCode.BUSINESS_ERROR, "评测未完成：请补充试讲稿与环节时长");
+        }
+
+        EvaluationReport report =
+                reportMapper.selectOne(
+                        Wrappers.<EvaluationReport>lambdaQuery()
+                                .eq(EvaluationReport::getTrialId, trial.getId()));
+        boolean insert = report == null;
+        if (insert) {
+            report = new EvaluationReport();
+            report.setTrialId(trial.getId());
+        }
+        fillReport(report, result);
+        if (insert) {
+            reportMapper.insert(report);
+        } else {
+            reportMapper.updateById(report);
+        }
+
+        if (!TRIAL_EVALUATED.equals(trial.getStatus())) {
+            trial.setStatus(TRIAL_EVALUATED);
+            trialMapper.updateById(trial);
+        }
+
+        try {
+            certificateService.issueIfQualified(
+                    trial.getId(), trial.getStudentId(), task.getId(), result.getDimensions());
+        } catch (Exception e) {
+            log.warn("证书自动颁发失败: trialId={}, studentId={}", trial.getId(), trial.getStudentId(), e);
+        }
+
+        log.info(
+                "试讲重新评测完成：trialId={}, evaluators={}, totalScore={}",
+                trial.getId(),
+                result.getEvaluators(),
+                result.getTotalScore());
+        SysUser student = userMapper.selectById(trial.getStudentId());
+        return toReportVO(report, trial, task, student);
+    }
+
+    /** 统一填充报告字段，提交与重评测共用，避免两处规则漂移 */
+    private void fillReport(EvaluationReport report, EvaluationResult result) {
+        report.setTotalScore(
+                BigDecimal.valueOf(result.getTotalScore()).setScale(1, RoundingMode.HALF_UP));
+        report.setDimensionScoresJson(toJson(result.getDimensions()));
+        report.setIssuesJson(toJson(result.getIssues()));
+        report.setSuggestionsJson(toJson(suggestions(result.getIssues())));
+        report.setEvaluatorType(evaluatorTypeOf(result));
+        report.setMediaAnalysisJson(toJson(result.getMediaAnalysis()));
+    }
+
+    /**
+     * 落库的评测引擎类型：单引擎记自身代号，多引擎（规则 + 语音等）记 {@code HYBRID}
+     *
+     * <p>取值来自字典 {@code evaluator_type}，见 docs/init.sql。
+     */
+    private String evaluatorTypeOf(EvaluationResult result) {
+        List<String> codes = result.getEvaluators();
+        if (codes == null || codes.isEmpty()) {
+            return "RULE";
+        }
+        return codes.size() == 1 ? codes.get(0) : "HYBRID";
+    }
+
+    /** 由已落库的试讲记录重建评测上下文（重评测用，音视频路径一并带上） */
+    private TrialContext buildContext(Trial trial, Task task) {
+        RubricData rubric = parseRubric(task.getRubricJson());
+        Map<String, Integer> stageTimes = parseIntMap(trial.getStageTimesJson());
+        Map<String, Integer> selfAssessment = parseIntMap(trial.getSelfAssessmentJson());
+        return TrialContext.builder()
+                .taskId(task.getId())
+                .scriptText(trial.getScriptText())
+                .knowledgePoints(rubric.knowledgePoints())
+                .dimensionWeights(rubric.weights())
+                .stageTimes(stageTimes)
+                .durationSeconds(resolveDurationSeconds(trial.getDurationActual(), stageTimes))
+                .selfAssessment(selfAssessment)
+                .audioPath(trial.getAudioPath())
+                .videoPath(trial.getVideoPath())
+                .build();
+    }
+
+    /** 解析 {@code {"导入":120,...}} 形式的 JSON 为有序整数 Map；非法或空返回空 Map */
+    private Map<String, Integer> parseIntMap(String json) {
+        if (!StringUtils.hasText(json)) {
+            return Map.of();
+        }
+        try {
+            return toIntMap(objectMapper.readTree(json));
+        } catch (Exception e) {
+            log.warn("解析试讲 JSON 字段失败，按空处理：{}", e.getMessage());
+            return Map.of();
+        }
+    }
+
+    /** 只有试讲本人或管理员可以上传音视频 / 触发重评测 */
+    private void ensureCanEditMedia(Trial trial, LoginUser current) {
+        if (current != null && Objects.equals(trial.getStudentId(), current.getId())) {
+            return;
+        }
+        if (isAdmin(current)) {
+            return;
+        }
+        throw new BizException(ResultCode.FORBIDDEN, "只有试讲本人可以上传音视频或重新评测");
+    }
+
+    /** 由扩展名推断响应 Content-Type（下载 / 播放用） */
+    private String contentTypeOf(String relativePath, MediaKind kind) {
+        int dot = relativePath.lastIndexOf('.');
+        String extension = dot < 0 ? "" : relativePath.substring(dot + 1).toLowerCase();
+        return switch (extension) {
+            case "wav" -> "audio/wav";
+            case "mp3" -> "audio/mpeg";
+            case "m4a" -> "audio/mp4";
+            case "aac" -> "audio/aac";
+            case "ogg" -> "audio/ogg";
+            case "mp4" -> "video/mp4";
+            case "webm" -> "video/webm";
+            case "mov" -> "video/quicktime";
+            case "mkv" -> "video/x-matroska";
+            default -> kind == MediaKind.AUDIO ? "audio/*" : "video/*";
+        };
+    }
+
+    /** 下载文件名：trial-<id>-<kind>.<ext>，不暴露服务器上的 UUID 文件名 */
+    private String fileNameOf(Path path) {
+        return path.getFileName().toString();
     }
 
     private List<TrialVO> enrich(List<Trial> trials) {
@@ -294,6 +490,8 @@ public class TrialServiceImpl implements TrialService {
                                     .latestReviewScore(
                                             latestReview == null ? null : latestReview.getScore())
                                     .reviewAvgScore(reviewAvg)
+                                    .audioAvailable(StringUtils.hasText(trial.getAudioPath()))
+                                    .videoAvailable(StringUtils.hasText(trial.getVideoPath()))
                                     .createdAt(trial.getCreatedAt())
                                     .build();
                         })

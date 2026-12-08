@@ -27,9 +27,9 @@ spring:
       connect-timeout: ${REDIS_CONNECT_TIMEOUT:2s}
   servlet:
     multipart:
-      # ASR 转写接口上传 WAV（最大 10MB，约 5 分钟 16kHz 单声道音频）
-      max-file-size: ${UPLOAD_MAX_FILE_SIZE:10MB}
-      max-request-size: ${UPLOAD_MAX_REQUEST_SIZE:10MB}
+      # 试讲音视频上传（视频上限 200MB，见 storage.limits）；ASR 转写接口自身再校验 10MB
+      max-file-size: ${UPLOAD_MAX_FILE_SIZE:200MB}
+      max-request-size: ${UPLOAD_MAX_REQUEST_SIZE:210MB}
 
 server:
   port: 8080
@@ -126,12 +126,18 @@ evaluate:
     api-key: ""
 
 # ------------------------------------------------------------
-# 文件存储（试讲音视频上传，迭代 4 使用；本地磁盘模拟对象存储）
+# 文件存储（试讲音视频上传，迭代 4/5 使用；本地磁盘模拟对象存储）
+# 接口层为 common/storage/StorageService，换 MinIO/OSS 只需新增实现类
 # ------------------------------------------------------------
 storage:
   type: local
   local:
-    base-dir: ./uploads
+    base-dir: ${STORAGE_BASE_DIR:./uploads}
+  limits:
+    # 音频上限：16kHz 单声道 WAV 约 10 分钟
+    max-audio-bytes: ${STORAGE_MAX_AUDIO_BYTES:20971520}
+    # 视频上限：200MB
+    max-video-bytes: ${STORAGE_MAX_VIDEO_BYTES:209715200}
 
 # ------------------------------------------------------------
 # 系统日志运维（分区 / 保留 / 告警；多实例用 INSTANCE_ID 区分来源）
@@ -177,6 +183,8 @@ app:
     token: ${ASR_TOKEN:ai-trial-dev-asr-token}
     timeout: ${ASR_TIMEOUT:30s}
     max-bytes: ${ASR_MAX_BYTES:10485760}
+    # 识别语言：SenseVoice 支持 zh/en/yue/ja/ko，普通话评测用 zh
+    language: ${ASR_LANGUAGE:zh}
 
 # ------------------------------------------------------------
 # Actuator 监控端点（答辩演示 /actuator/health）

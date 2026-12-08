@@ -2,6 +2,7 @@ package com.example.module.evaluate;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -16,8 +17,8 @@ import org.springframework.stereotype.Component;
  * <h3>计算规则</h3>
  *
  * <ol>
- *   <li><b>维度分</b> = Σ(各评测器该维度得分 × 其贡献权重) ÷ Σ(已产出该维度分的评测器权重)。 某评测器未接入或未产出该维度分时按剩余权重自动归一化——这就是「百度
- *       API 不可用时回退保底方案」的实现机制。
+ *   <li><b>维度分</b> = Σ(各评测器该维度得分 × 其贡献权重) ÷ Σ(已产出该维度分的评测器权重)。 某评测器未接入或未产出该维度分时按剩余权重自动归一化——这就是「ASR
+ *       不可用时回退纯文本分」的实现机制。
  *   <li><b>总分</b> = Σ(维度分 × 维度权重) ÷ Σ(维度权重)，权重取自任务 {@code rubric_json}; <b>未产出分数的维度不参与计算</b>（否则迭代 2
  *       尚无教姿教态分时会被记 0 分，不公平）。
  *   <li>评测器返回<b>未声明或未知</b>的维度时告警并忽略该条，防止契约漂移。
@@ -60,6 +61,8 @@ public class EvaluationEngine {
         Map<Dimension, Double> weightedSum = new EnumMap<>(Dimension.class);
         Map<Dimension, Integer> weightSum = new EnumMap<>(Dimension.class);
         List<IssueItem> issues = new ArrayList<>();
+        List<String> contributingEvaluators = new ArrayList<>();
+        Map<String, Object> mediaAnalysis = new LinkedHashMap<>();
 
         for (Evaluator evaluator : evaluators) {
             EvaluationResult result = evaluator.evaluate(ctx);
@@ -70,6 +73,16 @@ public class EvaluationEngine {
                 issues.addAll(result.getIssues());
             }
             mergeContributions(evaluator, result, weightedSum, weightSum);
+            if (result.getMediaAnalysis() != null && !result.getMediaAnalysis().isEmpty()) {
+                // 音视频评测的原始素材统一汇总，由调用方落 media_analysis_json
+                mediaAnalysis.putAll(result.getMediaAnalysis());
+            }
+            if (result.getDimensions() != null
+                    && !result.getDimensions().isEmpty()
+                    && !contributingEvaluators.contains(evaluator.code())) {
+                // 只有真的产出了维度分的评测器才计入「本次评测用了哪些引擎」
+                contributingEvaluators.add(evaluator.code());
+            }
         }
 
         Map<Dimension, Integer> rubricWeights = resolveRubricWeights(ctx);
@@ -94,6 +107,8 @@ public class EvaluationEngine {
                         .totalScore(totalScore(dimensions))
                         .dimensions(dimensions)
                         .issues(issues)
+                        .evaluators(contributingEvaluators)
+                        .mediaAnalysis(mediaAnalysis)
                         .build();
 
         if (!result.evaluated()) {

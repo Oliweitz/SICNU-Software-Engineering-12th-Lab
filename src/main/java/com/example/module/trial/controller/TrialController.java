@@ -6,13 +6,22 @@ import com.example.common.Result;
 import com.example.common.ResultCode;
 import com.example.module.trial.dto.ReportVO;
 import com.example.module.trial.dto.TrialDetailVO;
+import com.example.module.trial.dto.TrialMediaFile;
+import com.example.module.trial.dto.TrialMediaVO;
 import com.example.module.trial.dto.TrialSubmitRequest;
 import com.example.module.trial.dto.TrialVO;
 import com.example.module.trial.service.TrialService;
 import com.example.security.LoginUser;
 import com.example.security.UserContext;
 import jakarta.validation.Valid;
+import java.io.IOException;
+import java.nio.file.Files;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -21,6 +30,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
  * 试讲接口（UC-S04 提交试讲 / UC-S05 查看报告，见 docs/技术方案.md §7）
@@ -29,6 +39,9 @@ import org.springframework.web.bind.annotation.RestController;
  *   <li>POST /api/v1/trials —— 提交试讲，同一请求内完成评测并返回报告
  *   <li>GET /api/v1/trials —— 试讲列表（按角色裁剪）
  *   <li>GET /api/v1/trials/{id} —— 试讲详情 + 报告
+ *   <li>POST /api/v1/trials/{id}/media —— 上传试讲音视频
+ *   <li>GET /api/v1/trials/{id}/media/{kind} —— 播放 / 下载试讲音视频
+ *   <li>POST /api/v1/trials/{id}/re-evaluate —— 纳入音视频后重新评测（见技术方案 §6.4）
  * </ul>
  */
 @RestController
@@ -61,6 +74,50 @@ public class TrialController {
     @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).TRIAL_READ)")
     public Result<TrialDetailVO> detail(@PathVariable Long id) {
         return Result.ok(trialService.detail(id, currentUser()));
+    }
+
+    /**
+     * 上传试讲音视频（multipart）
+     *
+     * @param id 试讲 id
+     * @param kind audio / video
+     * @param file 上传文件
+     */
+    @PostMapping(value = "/{id}/media", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).TRIAL_SUBMIT)")
+    public Result<TrialMediaVO> uploadMedia(
+            @PathVariable Long id,
+            @RequestParam("kind") String kind,
+            @RequestParam("file") MultipartFile file) {
+        return Result.ok(trialService.uploadMedia(id, kind, file, currentUser()));
+    }
+
+    /**
+     * 播放 / 下载试讲音视频
+     *
+     * <p>响应带 {@code Content-Disposition: inline}，浏览器可用 blob 播放；需要 {@code Authorization} 头， 故前端用
+     * axios 取回 blob 后再播放，不能把该 URL 直接写进 {@code <video src>}。
+     */
+    @GetMapping("/{id}/media/{kind}")
+    @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).TRIAL_READ)")
+    public ResponseEntity<Resource> downloadMedia(@PathVariable Long id, @PathVariable String kind)
+            throws IOException {
+        TrialMediaFile media = trialService.loadMedia(id, kind, currentUser());
+        Resource resource = new FileSystemResource(media.path());
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(media.contentType()))
+                .contentLength(Files.size(media.path()))
+                .header(
+                        HttpHeaders.CONTENT_DISPOSITION,
+                        "inline; filename=\"" + media.fileName() + "\"")
+                .body(resource);
+    }
+
+    /** 纳入已上传的音视频后重新评测（显式触发，避免慢评测阻塞提交接口） */
+    @PostMapping("/{id}/re-evaluate")
+    @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).TRIAL_SUBMIT)")
+    public Result<ReportVO> reEvaluate(@PathVariable Long id) {
+        return Result.ok(trialService.reEvaluate(id, currentUser()));
     }
 
     private LoginUser currentUser() {
