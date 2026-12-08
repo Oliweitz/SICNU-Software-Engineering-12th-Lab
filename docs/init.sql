@@ -164,7 +164,7 @@ SET NAMES utf8mb4;
 --   evaluation_report(id, trial_id{FK,UK}, total_score, dimension_scores_json,
 --         issues_json, suggestions_json, evaluator_type, media_analysis_json,
 --         created_at, updated_at, deleted)
---   review(id, trial_id{FK}, teacher_id{FK}, score, comment,
+--   review(id, trial_id{FK}, teacher_id{FK}, score, comment, audio_path,
 --          created_at, updated_at, deleted)
 --   certificate(id, student_id{FK}, task_id{FK}, type, file_path, issued_at,
 --               created_at, deleted)
@@ -493,6 +493,7 @@ CREATE TABLE review (
     teacher_id BIGINT        NOT NULL COMMENT '批阅教师 id（sys_user.id）',
     score      DECIMAL(5, 1) NOT NULL COMMENT '教师评分（0.0~100.0）',
     comment    TEXT          DEFAULT NULL COMMENT '文字点评',
+    audio_path VARCHAR(255)  DEFAULT NULL COMMENT '语音点评音频相对路径（迭代 5，可空；NULL 表示仅文字点评）',
     created_at DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '批阅时间',
     updated_at DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     deleted    TINYINT       NOT NULL DEFAULT 0 COMMENT '逻辑删除：0 正常 / 1 已删除',
