@@ -1,7 +1,7 @@
 # 师范专业 AI 试讲台系统
 
 > 软件工程课程设计 · 2024 级 · 选题：**师范专业 AI 试讲台系统**
-> 当前工作区：迭代 0~3 核心业务闭环、迭代 4 达标证书/虚拟课堂/音视频上传回放、系统日志中心已落地 · 单元测试 **96/96** 通过 · 日志可靠写入（Redis Streams）、本地 SenseVoice ASR 转写与 **ASR 接入试讲评测**已落地 · 迭代 4 已全部完成 · 迭代 5 待实施
+> 当前工作区：迭代 0~3 核心业务闭环、迭代 4 达标证书/虚拟课堂/音视频上传回放、系统日志中心已落地 · 单元测试 **111/111** 通过 · 日志可靠写入（Redis Streams）、本地 SenseVoice ASR 转写与 **ASR 接入试讲评测**已落地 · 迭代 4 已全部完成 · 迭代 5 待实施
 
 面向师范类专业学生的 AI 虚拟试讲训练与考核平台：用虚拟学生 + AI 多维度评测替代/辅助真实课堂试讲，
 覆盖课前磨课、技能训练、教学评价、达标认证全流程。适用场景：微格教学、教师资格证面试训练、
@@ -31,7 +31,7 @@
 | [技术方案.md](docs/技术方案.md) | 需求分析／架构／数据库摘要／评测引擎／接口／系统日志／迭代计划 | 需求与架构的**唯一权威源** |
 | [数据库设计规范.md](docs/数据库设计规范.md) | 命名／类型／索引／约束／字符集／注释／逻辑删除 / 变更流程 / **数据字典** | 数据库设计的**唯一权威源** |
 | [init.sql](docs/init.sql) | 建库建表 + 种子数据（含**数据字典**两表及其取值） | **表结构与枚举取值的唯一权威源** |
-| [migration/](docs/migration/) | 已有数据环境的增量变更脚本（V2 已合并至 `init.sql`；V3 RBAC；V4 认证字段；V5 用户级权限覆盖；V6 模拟 IdP 与身份绑定；V7 系统日志与 `log:read`；V8 虚拟课堂；V9 日志分区/实例/导出权限；V10 日志事件幂等键 `event_id`） | 增量变更记录 |
+| [migration/](docs/migration/) | 已有数据环境的增量变更脚本（V2 已合并至 `init.sql`；V3 RBAC；V4 认证字段；V5 用户级权限覆盖；V6 模拟 IdP 与身份绑定；V7 系统日志与 `log:read`；V8 虚拟课堂；V9 日志分区/实例/导出权限；V10 日志事件幂等键 `event_id`；V13 语音点评 `review.audio_path`） | 增量变更记录 |
 | [认证与授权设计.md](docs/认证与授权设计.md) | 登录流程、四种登录方式、验证码、注册/找回密码、统一提示、独立模拟 IdP、CAS 与 RBAC | 认证与授权的**实现与验收说明** |
 | [代码规范.md](docs/代码规范.md) | Java 分层／命名／异常日志／SQL／前端／测试规范 | 编码规约 |
 | [Git工作流与提交规范.md](docs/Git工作流与提交规范.md) | 分支模型／提交信息／评审流程／常见问题 | 协作规约 |
@@ -129,7 +129,7 @@ npm run dev
 ## 常用命令
 
 ```bash
-mvn test                # 运行单元测试（当前 88/88 通过）
+mvn test                # 运行单元测试（当前 111/111 通过）
 cd frontend && npm run build   # 前端类型检查 + 生产构建
 mvn package             # 打包可执行 jar
 mvn spotless:apply      # 提交前格式化代码（必做）
@@ -152,7 +152,7 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 │   ├── 代码规范.md                 # Java/前端/SQL 编码规范
 │   ├── Git工作流与提交规范.md       # 分支模型/提交信息/评审流程
 │   ├── 认证与授权设计.md            # 四种登录方式/验证码/注册找回/独立模拟 IdP/RBAC
-│   ├── migration/                 # 增量变更（V3 RBAC；V4 手机/邮箱；V5 用户级权限；V6 模拟 IdP；V7 系统日志；V8 虚拟课堂；V9 日志分区；V10 日志幂等键）
+│   ├── migration/                 # 增量变更（V3 RBAC；V4 手机/邮箱；V5 用户级权限；V6 模拟 IdP；V7 系统日志；V8 虚拟课堂；V9 日志分区；V10 日志幂等键；V13 语音点评）
 │   └── init.sql                   # 建库建表脚本 + 种子数据（表结构与枚举取值权威源）
 ├── asr-service/                   # 本地 SenseVoice ASR sidecar（Node + sherpa-onnx，127.0.0.1:8765）
 │   ├── server.js                  # /health 与 /transcribe（Bearer 鉴权）
@@ -228,6 +228,7 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 | **日志可靠写入**（2026-12-08） | ✅ 完成（Redis Streams 消费组 + AOF always + `event_id` 幂等 + pending 重试/死信 + Redis 故障直写 DB 熔断；V10 迁移；见《日志与审计部署指南》） |
 | **本地 ASR 转写接口**（2026-12-08） | ✅ 完成（SenseVoice int8 sidecar，`POST /api/v1/asr/transcribe`；已接入试讲评测链路；见《本地ASR接入指南》） |
 | **音视频上传/回放 + ASR 评测**（2026-12-08） | ✅ 完成（`POST /trials/{id}/media` 上传音视频、`GET /trials/{id}/media/{kind}` 回放；WAV 音频同步转写，`AsrEvaluator` 按 CER 贡献教学表达维度并重算报告） |
+| **教师语音点评**（迭代 5，2026-12-08） | ✅ 完成（`review.audio_path` + `POST /reviews/{id}/audio` 上传、`GET /reviews/{id}/audio` 鉴权播放；文字与语音点评并存；`Reviews.vue` 上传与播放） |
 | **大模型语义评测（可选）**（2026-12-08） | ✅ 完成（`LlmEvaluator` + `evaluate.llm.*` 开关；OpenAI 兼容接口，内容/表达/互动三维低权重加权，失败自动回退规则分） |
 | **教姿教态评测（降级）**（2026-12-08） | 🔶 自评回退（`PostureEvaluator` 按 `selfAssessment.posture` 1~5 折算；未填自评时该维度不参与总分；视频关键点分析待接入） |
 | **教师批阅**（迭代 3） | ✅ 完成（review 模块 + `Reviews.vue`；教师评分 / 文字点评，报告页展示教师点评） |
@@ -264,6 +265,8 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 >   `sys_log` 增加 `instance_id`、主键改为 `(id, created_at)` 并月度分区，新增 `log:export` 权限。
 >   **日志可靠写入**请再执行 **`docs/migration/V10__log_reliable.sql`**：
 >   `sys_log` 增加 `event_id` 与唯一键 `uk_event(event_id, created_at)`，配合 Redis Streams 重试实现幂等落库。
+>   **语音点评**请再执行 **`docs/migration/V13__review_audio.sql`**：
+>   `review` 增加 `audio_path`（NULL 表示仅文字点评）。
 >   增量脚本一律不含 `DROP DATABASE` / `DROP TABLE`、**可重复执行**，末尾带校验查询（**预期返回 0 行**；
 >   有输出说明库里存在字典外的旧取值，人工确认后补一条 `UPDATE` 再重跑）。
 > - **全新环境**：直接跑 `docs/init.sql`（已含 RBAC 五表、模拟 IdP 两表、日志表、虚拟课堂两表、认证字段、日志幂等键与授权种子，**无需**再跑 V3~V10）。
@@ -367,7 +370,7 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 
 每个迭代执行：设计 → 编码 → JUnit 单测 → 演示记录（截图） → 合并 `develop` + 打 tag。
 
-**需求覆盖情况**：题目原文共 54 项要求（功能 41 + 技术要求 13），其中 ✅ 完整实现 34 项、🔶 降级实现 20 项，
+**需求覆盖情况**：题目原文共 54 项要求（功能 41 + 技术要求 13），其中 ✅ 完整实现 35 项、🔶 降级实现 19 项，
 **无未声明的遗漏**——逐条核对表见 [docs/技术方案.md](docs/技术方案.md) 第 2.5 节。
 
 详细设计见 [docs/技术方案.md](docs/技术方案.md) 第 9 节。
