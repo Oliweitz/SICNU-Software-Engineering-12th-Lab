@@ -9,6 +9,7 @@ import com.example.module.evaluate.IssueLevel;
 import com.example.module.evaluate.TrialContext;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
 
 /**
@@ -25,6 +26,18 @@ public class AsrEvaluator implements Evaluator {
     /** 教学表达维度内普通话分所占的贡献权重（其余 60 由 RuleEvaluator 的文本分承担） */
     private static final int EXPRESSION_WEIGHT = 40;
 
+    /** 参与编辑距离计算的最大字符数：超长文本跳过 ASR 评分，避免 O(n×m) 拖慢提交接口 */
+    private static final int MAX_COMPARE_CHARS = 5000;
+
+    /** [板书] 及其后同行内容：板书通常不逐字朗读，不参与普通话比对 */
+    private static final Pattern BOARD_PATTERN = Pattern.compile("\\[板书][^\\n]*");
+
+    /** 其余 [环节] 标记，如 [导入] / [新授] / [练习] / [小结] / [作业] */
+    private static final Pattern MARKER_PATTERN = Pattern.compile("\\[[^]]+]");
+
+    /** 保留所有文字与数字（兼容中文/英文/日文/韩文），其余字符（标点、空白、标记残留）不参与比对 */
+    private static final Pattern NON_SPEECH_PATTERN = Pattern.compile("[^\\p{L}\\p{N}]");
+
     @Override
     public Map<Dimension, Integer> contributions() {
         return Map.of(Dimension.EXPRESSION, EXPRESSION_WEIGHT);
@@ -33,14 +46,11 @@ public class AsrEvaluator implements Evaluator {
     @Override
     public EvaluationResult evaluate(TrialContext ctx) {
         String transcript = ctx == null ? null : ctx.getAsrTranscript();
-        if (transcript == null || transcript.isBlank()) {
-            // 无语音识别结果：不产出该维度分，由引擎按剩余权重归一化
+        if (!isApplicable(ctx == null ? null : ctx.getScriptText(), transcript)) {
+            // 无转写文本 / 空稿 / 超长文本：不产出该维度分，由引擎按剩余权重归一化
             return EvaluationResult.empty();
         }
         String reference = normalize(ctx.getScriptText());
-        if (reference.isEmpty()) {
-            return EvaluationResult.empty();
-        }
         String hypothesis = normalize(transcript);
         double cer = characterErrorRate(reference, hypothesis);
         double score = scoreOfCer(cer);
@@ -71,6 +81,27 @@ public class AsrEvaluator implements Evaluator {
                                     .build()));
         }
         return builder.build();
+    }
+
+    /**
+     * 当前输入是否具备执行普通话评测的条件
+     *
+     * <p>试讲稿与转写文本归一化后都必须非空，且不超过编辑距离计算上限。
+     *
+     * @param scriptText 试讲稿原文
+     * @param transcript ASR 转写文本
+     * @return true 表示 {@link #evaluate} 会产出教学表达维度分
+     */
+    public static boolean isApplicable(String scriptText, String transcript) {
+        if (transcript == null || transcript.isBlank()) {
+            return false;
+        }
+        String reference = normalize(scriptText);
+        String hypothesis = normalize(transcript);
+        return !reference.isEmpty()
+                && !hypothesis.isEmpty()
+                && reference.length() <= MAX_COMPARE_CHARS
+                && hypothesis.length() <= MAX_COMPARE_CHARS;
     }
 
     /**
@@ -125,18 +156,17 @@ public class AsrEvaluator implements Evaluator {
         return 50;
     }
 
-    /** 归一化：去掉 [环节] 标记、空白与标点，只保留文字与数字，降低格式差异对 CER 的干扰 */
+    /**
+     * 归一化：去掉 [板书] 行、其余 [环节] 标记、空白与标点，只保留文字与数字
+     *
+     * <p>环节标记和板书内容通常不会逐字朗读，若留在参考稿中会造成 CER 虚高。
+     */
     public static String normalize(String text) {
-        if (text == null) {
+        if (text == null || text.isBlank()) {
             return "";
         }
-        StringBuilder builder = new StringBuilder(text.length());
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (Character.isLetterOrDigit(c)) {
-                builder.append(c);
-            }
-        }
-        return builder.toString();
+        String withoutBoard = BOARD_PATTERN.matcher(text).replaceAll("");
+        String withoutMarker = MARKER_PATTERN.matcher(withoutBoard).replaceAll("");
+        return NON_SPEECH_PATTERN.matcher(withoutMarker).replaceAll("");
     }
 }

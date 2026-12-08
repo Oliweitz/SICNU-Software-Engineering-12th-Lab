@@ -66,10 +66,37 @@ class AsrEvaluatorTest {
     }
 
     @Test
-    @DisplayName("归一化去除环节标记、标点与空白")
+    @DisplayName("归一化去除环节标记、板书行、标点与空白")
     void normalizeRemovesMarkersAndPunctuation() {
-        assertEquals("导入同学们好", AsrEvaluator.normalize("[导入] 同学们好！"));
+        assertEquals("同学们好", AsrEvaluator.normalize("[导入] 同学们好！"));
         assertEquals("", AsrEvaluator.normalize(null));
+        assertEquals(
+                "同学们好",
+                AsrEvaluator.normalize("[导入] 同学们好！\n[板书] 分数 1/2 平均分"));
+    }
+
+    @Test
+    @DisplayName("环节标记与板书内容不参与比对，不会抬高字错率")
+    void markersAndBoardDoNotInflateCer() {
+        EvaluationResult result =
+                evaluator.evaluate(
+                        TrialContext.builder()
+                                .scriptText("[导入] 同学们好，今天我们学习分数。\n[板书] 1/2 平均分")
+                                .asrTranscript("同学们好今天我们学习分数")
+                                .build());
+
+        assertEquals(100.0, result.getDimensions().get(0).getScore());
+    }
+
+    @Test
+    @DisplayName("超长文本：跳过 ASR 评测，避免编辑距离拖慢提交接口")
+    void overlongInputIsSkipped() {
+        String overlong = "好".repeat(5001);
+        TrialContext context =
+                TrialContext.builder().scriptText(overlong).asrTranscript(overlong).build();
+
+        assertFalse(AsrEvaluator.isApplicable(overlong, overlong));
+        assertFalse(evaluator.evaluate(context).evaluated());
     }
 
     @Test

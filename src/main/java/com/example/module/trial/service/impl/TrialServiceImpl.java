@@ -256,6 +256,8 @@ public class TrialServiceImpl implements TrialService {
         String effectiveTranscript = transcript != null ? transcript.text() : existingTranscript;
         Double cer =
                 transcript != null
+                                && AsrEvaluator.isApplicable(
+                                        trial.getScriptText(), transcript.text())
                         ? AsrEvaluator.characterErrorRate(
                                 AsrEvaluator.normalize(trial.getScriptText()),
                                 AsrEvaluator.normalize(transcript.text()))
@@ -283,7 +285,7 @@ public class TrialServiceImpl implements TrialService {
             report.setDimensionScoresJson(toJson(result.getDimensions()));
             report.setIssuesJson(toJson(result.getIssues()));
             report.setSuggestionsJson(toJson(suggestions(result.getIssues())));
-            if (StringUtils.hasText(effectiveTranscript)) {
+            if (AsrEvaluator.isApplicable(trial.getScriptText(), effectiveTranscript)) {
                 report.setEvaluatorType("ASR");
             }
         }
