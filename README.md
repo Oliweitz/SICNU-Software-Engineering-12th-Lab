@@ -229,12 +229,13 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 | **本地 ASR 转写接口**（2026-12-08） | ✅ 完成（SenseVoice int8 sidecar，`POST /api/v1/asr/transcribe`；已接入试讲评测链路；见《本地ASR接入指南》） |
 | **音视频上传/回放 + ASR 评测**（2026-12-08） | ✅ 完成（`POST /trials/{id}/media` 上传音视频、`GET /trials/{id}/media/{kind}` 回放；WAV 音频同步转写，`AsrEvaluator` 按 CER 贡献教学表达维度并重算报告） |
 | **大模型语义评测（可选）**（2026-12-08） | ✅ 完成（`LlmEvaluator` + `evaluate.llm.*` 开关；OpenAI 兼容接口，内容/表达/互动三维低权重加权，失败自动回退规则分） |
+| **教姿教态评测（降级）**（2026-12-08） | 🔶 自评回退（`PostureEvaluator` 按 `selfAssessment.posture` 1~5 折算；未填自评时该维度不参与总分；视频关键点分析待接入） |
 | **教师批阅**（迭代 3） | ✅ 完成（review 模块 + `Reviews.vue`；教师评分 / 文字点评，报告页展示教师点评） |
 | **题库与教学资源**（迭代 3） | ✅ 完成（question_bank / resource CRUD + `Resources.vue`；RUBRIC JSON 校验） |
 | **统计分析与成绩导出**（迭代 3） | ✅ 完成（班级看板、维度均分、排行榜、学生进步曲线、全局统计、Excel 导出 + `Stats.vue`） |
 | **达标证书**（迭代 4） | ✅ 完成（评测维度 ≥85 自动颁发；HTML 证书生成与下载；`Certificates.vue`） |
 | **虚拟课堂**（迭代 4） | ✅ 完成（`classroom_session` / `student_behavior_event` + WebSocket 事件流 + `Classroom.vue` 座位网格） |
-| 迭代 5 | ⏳ 待实施（姿态评测、直播、微服务） |
+| 迭代 5 | 🔶 姿态评测已降级实现（自评回退）；直播、微服务待做 |
 
 > 日志切面覆盖 `com.example.module..controller..` 下的全部接口，新增模块无需单独埋点；
 > 日志查询与导出共用同一套筛选条件，导出自动包含新模块产生的日志。
@@ -326,10 +327,10 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
   + `RuleEvaluator` 3 项（五维产出、无时长不产出时间维度、空稿问题定位）
   + `RubricValidator` 5 项（合法 dimensions、空数组、未知维度、非正权重、重复维度）；
   另加证书规则 3 项、虚拟课堂脚本 3 项、ASR/CER 与媒体存储 8 项与 RBAC/种子一致性检查；
-  本次新增 `LlmEvaluator` 8 项（本地 HttpServer 桩，新增用例待本地复跑）；原有 **96 项测试**通过
+  本次新增 `LlmEvaluator` 8 项、`PostureEvaluator` 6 项（新增用例待本地复跑）；原有 **96 项测试**通过
 
 > `RuleEvaluator`、`AsrEvaluator`、`LlmEvaluator` 已落地；`PostureEvaluator`
-> 仍是待填充骨架，在迭代 5 落地。
+> 已按自评量表降级实现，视频关键点客观分析仍待接入。
 
 ## 开发约定（摘要）
 
@@ -362,7 +363,7 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 | 迭代 2：核心闭环 | 任务发布、试讲提交、RuleEvaluator、评测报告 + 雷达图 | ✅ 已完成（2026-11-29；规则评测五维 + 报告雷达图） |
 | 迭代 3：支撑功能 | 题库资源、教师批阅、班级看板、Excel 导出、排行榜、进步曲线 | ✅ 已完成（2026-11-29；含日志导出） |
 | 迭代 4：增强（可选） | 虚拟课堂简版（WebSocket 事件流）、音视频上传、达标证书、LlmEvaluator 接入 | ✅ 已完成（达标证书 + 虚拟课堂 2026-11-29；音视频上传/回放 + ASR 评测、LlmEvaluator 2026-12-08） |
-| 迭代 5：AI 音视频评测与延后项（尽力） | 普通话 ASR 评测、姿态分析、直播（SRS/HLS）、微服务最小拆分 | 🟡 ASR 评测已在迭代 4 提前完成；姿态分析、直播、微服务待做 |
+| 迭代 5：AI 音视频评测与延后项（尽力） | 普通话 ASR 评测、姿态分析、直播（SRS/HLS）、微服务最小拆分 | 🟡 ASR 评测已完成；姿态评测已降级（自评回退）；直播、微服务待做 |
 
 每个迭代执行：设计 → 编码 → JUnit 单测 → 演示记录（截图） → 合并 `develop` + 打 tag。
 
