@@ -75,8 +75,7 @@ class PostureEvaluatorTest {
         RuleEvaluator rule = new RuleEvaluator();
         EvaluationEngine engine = new EvaluationEngine(List.of(rule, evaluator));
 
-        EvaluationResult withPosture =
-                engine.evaluate(context(Map.of("posture", 4, "volume", 4)));
+        EvaluationResult withPosture = engine.evaluate(context(Map.of("posture", 4, "volume", 4)));
         EvaluationResult withoutPosture = engine.evaluate(context(null));
 
         assertTrue(hasPosture(withPosture));
