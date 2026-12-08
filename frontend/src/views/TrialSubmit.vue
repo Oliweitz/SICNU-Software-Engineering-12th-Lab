@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import AppHeader from '../components/AppHeader.vue'
@@ -18,6 +18,18 @@ const loading = ref(false)
 const submitting = ref(false)
 const audioFile = ref<File | null>(null)
 const videoFile = ref<File | null>(null)
+const recordCanvas = ref<HTMLCanvasElement | null>(null)
+const recording = ref(false)
+const recordSeconds = ref(0)
+const recordStatus = ref('')
+const recordedUrl = ref('')
+let mediaRecorder: MediaRecorder | null = null
+let recordStreams: MediaStream[] = []
+let audioContext: AudioContext | null = null
+let drawFrameId: number | null = null
+let recordTimer: number | undefined
+let screenVideoEl: HTMLVideoElement | null = null
+let cameraVideoEl: HTMLVideoElement | null = null
 const stageDict = ref<DictItem[]>([])
 const modeDict = ref<DictItem[]>([])
 const stageLabels = computed(() => toLabelMap(stageDict.value))
@@ -130,8 +142,240 @@ function onAudioPick(event: Event) {
 
 function onVideoPick(event: Event) {
   const input = event.target as HTMLInputElement
-  videoFile.value = input.files?.[0] ?? null
+  const picked = input.files?.[0] ?? null
+  if (picked && recordedUrl.value) {
+    URL.revokeObjectURL(recordedUrl.value)
+    recordedUrl.value = ''
+  }
+  videoFile.value = picked
 }
+
+/** 浏览器录制：屏幕为主画面、摄像头人像画中画叠加，声音取屏幕音频 + 麦克风混音 */
+async function startRecording() {
+  if (recording.value) return
+  if (!navigator.mediaDevices?.getDisplayMedia || typeof MediaRecorder === 'undefined') {
+    ElMessage.error('当前浏览器不支持屏幕录制，请使用 Chrome / Edge 最新版')
+    return
+  }
+  try {
+    recordStatus.value = '请选择要共享的屏幕或白板窗口…'
+    const screenStream = await navigator.mediaDevices.getDisplayMedia({
+      video: { frameRate: 30 },
+      audio: true,
+    })
+
+    recordStatus.value = '正在启动摄像头…'
+    let cameraStream: MediaStream | null = null
+    try {
+      cameraStream = await navigator.mediaDevices.getUserMedia({
+        video: { width: 1280, height: 720 },
+        audio: true,
+      })
+    } catch {
+      ElMessage.warning('摄像头不可用，将仅录制屏幕画面')
+    }
+
+    recordStreams = [screenStream, ...(cameraStream ? [cameraStream] : [])]
+    await nextTick()
+    const canvas = recordCanvas.value
+    const ctx = canvas?.getContext('2d')
+    if (!canvas || !ctx) throw new Error('录制画布未就绪')
+    canvas.width = 1280
+    canvas.height = 720
+
+    screenVideoEl = await createVideoElement(screenStream)
+    if (cameraStream) {
+      cameraVideoEl = await createVideoElement(cameraStream)
+    }
+
+    // 音频混音：屏幕共享音频（若有）+ 麦克风
+    audioContext = new AudioContext()
+    await audioContext.resume().catch(() => {})
+    const destination = audioContext.createMediaStreamDestination()
+    for (const stream of recordStreams) {
+      if (stream.getAudioTracks().length > 0) {
+        audioContext.createMediaStreamSource(stream).connect(destination)
+      }
+    }
+
+    drawComposite(ctx, canvas)
+
+    const canvasStream = canvas.captureStream(30)
+    const output = new MediaStream()
+    canvasStream.getVideoTracks().forEach((track) => output.addTrack(track))
+    destination.stream.getAudioTracks().forEach((track) => output.addTrack(track))
+
+    const mimeType = pickRecorderMimeType()
+    const options: MediaRecorderOptions = {
+      videoBitsPerSecond: 1_200_000,
+      audioBitsPerSecond: 96_000,
+    }
+    if (mimeType) options.mimeType = mimeType
+
+    const recorder = new MediaRecorder(output, options)
+    const chunks: Blob[] = []
+    recorder.ondataavailable = (event) => {
+      if (event.data.size > 0) chunks.push(event.data)
+    }
+    recorder.onstop = () => finishRecording(chunks, recorder.mimeType)
+
+    mediaRecorder = recorder
+    recorder.start(1000)
+    recording.value = true
+    recordSeconds.value = 0
+    recordStatus.value = '正在录制（屏幕 + 人像画中画，声音已混音）'
+    recordTimer = window.setInterval(() => {
+      recordSeconds.value += 1
+    }, 1000)
+    // 用户从浏览器工具栏点击「停止共享」时同步结束录制
+    screenStream.getVideoTracks().forEach((track) => {
+      track.onended = () => {
+        if (recording.value) stopRecording()
+      }
+    })
+  } catch (error) {
+    cleanupRecording()
+    recordStatus.value = ''
+    const cancelled = error instanceof DOMException && error.name === 'NotAllowedError'
+    ElMessage.error(
+      cancelled ? '已取消屏幕共享，或未授权摄像头/麦克风' : '无法开始录制，请检查浏览器权限',
+    )
+  }
+}
+
+function stopRecording() {
+  if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+    recordStatus.value = '正在生成视频…'
+    mediaRecorder.stop()
+  }
+  if (recordTimer) {
+    clearInterval(recordTimer)
+    recordTimer = undefined
+  }
+  recording.value = false
+}
+
+function finishRecording(chunks: Blob[], mimeType: string) {
+  const type = mimeType || 'video/webm'
+  const blob = new Blob(chunks, { type })
+  const extension = type.includes('mp4') ? 'mp4' : 'webm'
+  const file = new File([blob], `record-${Date.now()}.${extension}`, { type })
+  if (recordedUrl.value) URL.revokeObjectURL(recordedUrl.value)
+  recordedUrl.value = URL.createObjectURL(blob)
+  videoFile.value = file
+  recordStatus.value = ''
+  cleanupRecording()
+}
+
+function discardRecording() {
+  if (recordedUrl.value) URL.revokeObjectURL(recordedUrl.value)
+  recordedUrl.value = ''
+  videoFile.value = null
+}
+
+function cleanupRecording() {
+  if (drawFrameId !== null) {
+    cancelAnimationFrame(drawFrameId)
+    drawFrameId = null
+  }
+  recordStreams.forEach((stream) => stream.getTracks().forEach((track) => track.stop()))
+  recordStreams = []
+  screenVideoEl = null
+  cameraVideoEl = null
+  if (audioContext) {
+    audioContext.close().catch(() => {})
+    audioContext = null
+  }
+  if (recordTimer) {
+    clearInterval(recordTimer)
+    recordTimer = undefined
+  }
+  mediaRecorder = null
+  recording.value = false
+}
+
+async function createVideoElement(stream: MediaStream): Promise<HTMLVideoElement> {
+  const video = document.createElement('video')
+  video.srcObject = stream
+  video.muted = true
+  video.playsInline = true
+  await video.play().catch(() => {})
+  return video
+}
+
+function drawComposite(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement) {
+  const draw = () => {
+    const width = canvas.width
+    const height = canvas.height
+    ctx.fillStyle = '#0b1620'
+    ctx.fillRect(0, 0, width, height)
+    drawContain(ctx, screenVideoEl, 0, 0, width, height)
+    if (cameraVideoEl) {
+      const pipWidth = Math.round(width * 0.24)
+      const pipHeight = Math.round(pipWidth * 0.75)
+      const margin = Math.round(width * 0.018)
+      const x = width - pipWidth - margin
+      const y = height - pipHeight - margin
+      roundRect(ctx, x - 4, y - 4, pipWidth + 8, pipHeight + 8, 14)
+      ctx.fillStyle = '#ffffff'
+      ctx.fill()
+      drawContain(ctx, cameraVideoEl, x, y, pipWidth, pipHeight)
+    }
+    drawFrameId = requestAnimationFrame(draw)
+  }
+  draw()
+}
+
+function drawContain(
+  ctx: CanvasRenderingContext2D,
+  video: HTMLVideoElement | null,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+) {
+  if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return
+  const scale = Math.min(width / video.videoWidth, height / video.videoHeight)
+  const drawWidth = video.videoWidth * scale
+  const drawHeight = video.videoHeight * scale
+  ctx.drawImage(video, x + (width - drawWidth) / 2, y + (height - drawHeight) / 2, drawWidth, drawHeight)
+}
+
+function roundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  radius: number,
+) {
+  ctx.beginPath()
+  ctx.moveTo(x + radius, y)
+  ctx.arcTo(x + width, y, x + width, y + height, radius)
+  ctx.arcTo(x + width, y + height, x, y + height, radius)
+  ctx.arcTo(x, y + height, x, y, radius)
+  ctx.arcTo(x, y, x + width, y, radius)
+  ctx.closePath()
+}
+
+function pickRecorderMimeType(): string {
+  const candidates = [
+    'video/webm;codecs=vp9,opus',
+    'video/webm;codecs=vp8,opus',
+    'video/webm',
+    'video/mp4',
+  ]
+  return candidates.find((type) => MediaRecorder.isTypeSupported(type)) ?? ''
+}
+
+onBeforeUnmount(() => {
+  if (mediaRecorder) {
+    mediaRecorder.onstop = null
+    if (mediaRecorder.state !== 'inactive') mediaRecorder.stop()
+  }
+  cleanupRecording()
+  if (recordedUrl.value) URL.revokeObjectURL(recordedUrl.value)
+})
 
 onMounted(async () => {
   try {
@@ -251,9 +495,29 @@ onMounted(async () => {
 
           <section class="panel">
             <div class="panel-head">
-              <h2>试讲音视频</h2>
-              <span>可选</span>
+              <h2>试讲录制</h2>
+              <span>屏幕 + 人像画中画</span>
             </div>
+            <div class="record-bar">
+              <el-button v-if="!recording" type="primary" plain size="small" @click="startRecording">
+                开始录制
+              </el-button>
+              <el-button v-else type="danger" size="small" @click="stopRecording">
+                停止录制（{{ recordSeconds }}s）
+              </el-button>
+              <span v-if="recordStatus" class="record-status">{{ recordStatus }}</span>
+            </div>
+            <canvas v-show="recording" ref="recordCanvas" class="record-canvas" />
+            <div v-if="recordedUrl" class="record-result">
+              <video :src="recordedUrl" class="record-playback" controls />
+              <div class="record-meta">
+                <span>已生成：{{ videoFile?.name }}</span>
+                <el-button link type="danger" @click="discardRecording">删除重录</el-button>
+              </div>
+            </div>
+            <p class="hint">
+              录制时请共享屏幕/白板窗口，摄像头人像会以画中画叠加到右下角，声音自动混音；也可在下方直接选择已有文件。
+            </p>
             <div class="media-picker">
               <label class="file-picker">
                 <input type="file" accept="audio/*" @change="onAudioPick" />
@@ -391,6 +655,47 @@ onMounted(async () => {
 
 .submit-button {
   width: 100%;
+}
+
+.record-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.record-status {
+  font-size: 12px;
+  color: #8aa0b3;
+}
+
+.record-canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  margin-bottom: 10px;
+  background: #0b1620;
+  border-radius: 10px;
+}
+
+.record-result {
+  margin-bottom: 10px;
+}
+
+.record-playback {
+  width: 100%;
+  background: #0b1620;
+  border-radius: 10px;
+}
+
+.record-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 6px;
+  font-size: 12px;
+  color: #8aa0b3;
 }
 
 .media-picker {
