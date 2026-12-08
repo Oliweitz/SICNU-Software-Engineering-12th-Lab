@@ -2,6 +2,7 @@ package com.example.module.trial.service;
 
 import com.example.common.BizException;
 import com.example.common.ResultCode;
+import com.example.module.evaluate.support.MediaFileLocator;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -22,9 +23,11 @@ import org.springframework.web.multipart.MultipartFile;
  * media/{trialId}/} 目录，文件名使用 UUID，避免原始文件名中的路径分隔符、中文与重名问题。
  *
  * <p>只接受音视频扩展名白名单；实际大小上限由 {@code spring.servlet.multipart.max-file-size} 控制。
+ *
+ * <p>同时实现 {@link MediaFileLocator}：评测模块（姿态分析）等只需要把存储相对路径解析成物理路径， **不反向依赖 trial 模块**，保持依赖方向一致。
  */
 @Service
-public class MediaStorageService {
+public class MediaStorageService implements MediaFileLocator {
 
     private static final Set<String> AUDIO_EXTENSIONS = Set.of("wav", "mp3", "m4a", "aac", "ogg");
 
@@ -85,6 +88,11 @@ public class MediaStorageService {
             throw new BizException(ResultCode.BAD_REQUEST, "非法的文件路径");
         }
         return target;
+    }
+
+    @Override
+    public Path locate(String relativePath) {
+        return resolve(relativePath);
     }
 
     /** 解析扩展名：取最后一段并小写；无扩展名返回空串 */

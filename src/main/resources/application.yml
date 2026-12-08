@@ -178,6 +178,13 @@ app:
     token: ${ASR_TOKEN:ai-trial-dev-asr-token}
     timeout: ${ASR_TIMEOUT:30s}
     max-bytes: ${ASR_MAX_BYTES:10485760}
+  # 教姿教态评测（人体关键点 → 直立度/走动/手势/朝向）
+  # 默认关闭：先部署关键点识别服务，再配置 endpoint 并置 enabled=true；未启用时姿态维度不参与评测
+  posture:
+    enabled: ${POSTURE_ENABLED:false}
+    endpoint: ${POSTURE_ENDPOINT:}
+    token: ${POSTURE_TOKEN:}
+    timeout: ${POSTURE_TIMEOUT:120s}
 
 # ------------------------------------------------------------
 # Actuator 监控端点（答辩演示 /actuator/health）
