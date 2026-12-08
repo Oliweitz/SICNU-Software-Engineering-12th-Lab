@@ -7,7 +7,7 @@ import EmptyState from '../components/EmptyState.vue'
 import PageHeader from '../components/PageHeader.vue'
 import { useAuthStore } from '../stores/auth'
 import { listDictItems, toLabelMap, type DictItem } from '../api/dict'
-import { listClazzes, type Clazz } from '../api/clazz'
+import { listClazzGroups, listClazzes, type Clazz, type GroupVO } from '../api/clazz'
 import {
   closeTask,
   createTask,
@@ -53,6 +53,8 @@ const statusLabels = computed(() => toLabelMap(statusDict.value))
 const textbookLabels = computed(() => toLabelMap(textbookDict.value))
 
 const clazzOptions = ref<Clazz[]>([])
+const groupOptions = ref<GroupVO[]>([])
+const groupLoading = ref(false)
 
 const dialogVisible = ref(false)
 const saving = ref(false)
@@ -60,6 +62,7 @@ const editingId = ref<number | null>(null)
 const form = reactive({
   title: '',
   clazzId: null as number | null,
+  groupId: null as number | null,
   subject: '',
   stage: '',
   textbookVersion: '',
@@ -92,6 +95,27 @@ async function loadDicts() {
 async function loadClazzOptions() {
   const result = await listClazzes({ pageNum: 1, pageSize: 100 })
   clazzOptions.value = result.records
+}
+
+/** 按班级加载可选小组；切换班级时清空不再有效的小组选择 */
+async function loadGroupOptions(clazzId: number | null) {
+  if (!clazzId) {
+    groupOptions.value = []
+    return
+  }
+  groupLoading.value = true
+  try {
+    const items = await listClazzGroups(clazzId)
+    if (form.clazzId !== clazzId) return
+    groupOptions.value = items
+    if (form.groupId !== null && !items.some((item) => item.id === form.groupId)) {
+      form.groupId = null
+    }
+  } catch {
+    groupOptions.value = []
+  } finally {
+    groupLoading.value = false
+  }
 }
 
 async function loadRows() {
@@ -128,6 +152,8 @@ function openCreate() {
   editingId.value = null
   form.title = ''
   form.clazzId = clazzOptions.value[0]?.id ?? null
+  form.groupId = null
+  groupOptions.value = []
   form.subject = clazzOptions.value[0]?.course ?? ''
   form.stage = ''
   form.textbookVersion = ''
@@ -137,12 +163,14 @@ function openCreate() {
   form.knowledgePoints = ''
   resetWeights()
   dialogVisible.value = true
+  void loadGroupOptions(form.clazzId)
 }
 
 function openEdit(row: Task) {
   editingId.value = row.id
   form.title = row.title
   form.clazzId = row.clazzId
+  form.groupId = row.groupId ?? null
   form.subject = row.subject
   form.stage = row.stage
   form.textbookVersion = row.textbookVersion ?? ''
@@ -157,6 +185,7 @@ function openEdit(row: Task) {
   }
   form.knowledgePoints = (row.rubric?.knowledgePoints ?? []).join('，')
   dialogVisible.value = true
+  void loadGroupOptions(row.clazzId)
 }
 
 function onClazzChange(clazzId: number) {
@@ -164,6 +193,8 @@ function onClazzChange(clazzId: number) {
   if (selected) {
     form.subject = selected.course
   }
+  form.groupId = null
+  void loadGroupOptions(clazzId)
 }
 
 function buildPayload(): TaskSaveRequest | null {
@@ -183,6 +214,7 @@ function buildPayload(): TaskSaveRequest | null {
   return {
     title: form.title.trim(),
     clazzId: form.clazzId,
+    groupId: typeof form.groupId === 'number' ? form.groupId : null,
     subject: form.subject,
     stage: form.stage,
     textbookVersion: form.textbookVersion || null,
@@ -314,7 +346,12 @@ onMounted(async () => {
           <el-table-column label="任务" min-width="240">
             <template #default="{ row }">
               <div class="task-cell">
-                <strong>{{ row.title }}</strong>
+                <div class="task-title">
+                  <strong>{{ row.title }}</strong>
+                  <el-tag v-if="row.groupName" size="small" type="warning" effect="plain">
+                    小组：{{ row.groupName }}
+                  </el-tag>
+                </div>
                 <span>
                   {{ row.clazzName || '—' }} ·
                   {{ subjectLabels[row.subject] ?? row.subject }} ·
@@ -431,6 +468,23 @@ onMounted(async () => {
               />
             </el-select>
           </el-form-item>
+          <el-form-item label="指定小组">
+            <el-select
+              v-model="form.groupId"
+              clearable
+              class="full"
+              :loading="groupLoading"
+              placeholder="不指定（发给全班）"
+              no-data-text="该班级还没有小组"
+            >
+              <el-option
+                v-for="item in groupOptions"
+                :key="item.id"
+                :label="`${item.name}（${item.memberCount} 人）`"
+                :value="item.id"
+              />
+            </el-select>
+          </el-form-item>
           <el-form-item label="学科" required>
             <el-select v-model="form.subject" class="full">
               <el-option
@@ -487,6 +541,7 @@ onMounted(async () => {
 
         <p class="form-hint">
           训练模式决定试讲的组织方式；教材版本用于题目与统计筛选，可留空。
+          指定小组后该任务只对该组学生可见，留空表示发给全班；小组可在「班级管理」中维护。
         </p>
 
         <el-form-item label="知识点">
@@ -566,6 +621,13 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   gap: 3px;
+}
+
+.task-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
 }
 
 .task-cell strong {
