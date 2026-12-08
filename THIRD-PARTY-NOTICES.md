@@ -213,3 +213,14 @@
 | `vue-router` | MIT |
 | `zrender` | BSD-3-Clause |
 
+
+## ASR sidecar（`asr-service/package.json`，2026-12-08）
+
+| Package / Asset | License |
+|---|---|
+| `sherpa-onnx-node` 1.13.8 | Apache-2.0 |
+| `sherpa-onnx-win-x64` 原生包 | Apache-2.0 |
+| SenseVoiceSmall int8 模型（`model.int8.onnx`） | 以模型仓库（csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17）许可证为准；权重不提交仓库 |
+| Silero VAD 模型（`silero_vad.onnx`） | 以模型仓库许可证为准；权重不提交仓库 |
+
+> Windows 上 ASR sidecar 仅用于本地/演示环境，模型文件与 `node_modules/` 均已 gitignore。

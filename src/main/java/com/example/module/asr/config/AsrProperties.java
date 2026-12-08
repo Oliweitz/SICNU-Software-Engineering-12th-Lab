@@ -1,0 +1,28 @@
+package com.example.module.asr.config;
+
+import java.time.Duration;
+import lombok.Data;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.stereotype.Component;
+
+/** 本地 ASR sidecar 配置（application.yml 的 {@code app.asr.*} 节）。 */
+@Data
+@Component
+@ConfigurationProperties(prefix = "app.asr")
+public class AsrProperties {
+
+    /** 是否启用语音转写接口 */
+    private boolean enabled = true;
+
+    /** SenseVoice sidecar 地址（仅监听本机） */
+    private String baseUrl = "http://127.0.0.1:8765";
+
+    /** Bearer Token，必须与 sidecar 的 ASR_TOKEN 一致 */
+    private String token = "ai-trial-dev-asr-token";
+
+    /** 单次转写超时 */
+    private Duration timeout = Duration.ofSeconds(30);
+
+    /** 允许上传的最大音频字节数 */
+    private long maxBytes = 10L * 1024 * 1024;
+}
