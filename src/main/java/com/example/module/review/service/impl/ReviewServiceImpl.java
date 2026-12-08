@@ -42,6 +42,9 @@ import org.springframework.web.multipart.MultipartFile;
 @RequiredArgsConstructor
 public class ReviewServiceImpl implements ReviewService {
 
+    /** 语音点评单文件上限：20MB（前端同口径预校验） */
+    private static final long REVIEW_AUDIO_MAX_BYTES = 20L * 1024 * 1024;
+
     private final ReviewMapper reviewMapper;
 
     private final TrialMapper trialMapper;
@@ -88,6 +91,13 @@ public class ReviewServiceImpl implements ReviewService {
         Review review = findReview(reviewId);
         if (!isAdmin(current) && !Objects.equals(review.getTeacherId(), current.getId())) {
             throw new BizException(ResultCode.FORBIDDEN, "只能为自己的批阅上传语音点评");
+        }
+        if (file == null || file.isEmpty()) {
+            throw new BizException(ResultCode.BAD_REQUEST, "上传文件为空");
+        }
+        if (file.getSize() > REVIEW_AUDIO_MAX_BYTES) {
+            // 语音点评是「一段话」，20MB 足够；接口级硬限制，避免依赖全局 multipart 上限
+            throw new BizException(ResultCode.BAD_REQUEST, "语音点评音频不能超过 20MB");
         }
         MediaStorageService.StoredFile stored =
                 mediaStorageService.storeTo(file, "media/review/" + review.getId(), "audio");
