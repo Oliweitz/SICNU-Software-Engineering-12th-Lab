@@ -31,4 +31,7 @@ public class UserAuthorityVO {
 
     /** 权限码列表 */
     private List<String> permissions;
+
+    /** 当前令牌版本（供 JWT 过滤器校验旧令牌是否已失效） */
+    private Integer tokenVersion;
 }

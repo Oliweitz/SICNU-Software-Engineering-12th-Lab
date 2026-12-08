@@ -223,6 +223,8 @@ public class AuthServiceImpl implements AuthService {
         }
 
         user.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        // 令牌版本 +1：已签发的旧 JWT 立即失效（认证设计 §10.2）
+        user.setTokenVersion(user.getTokenVersion() == null ? 1 : user.getTokenVersion() + 1);
         userMapper.updateById(user);
         loginAttemptService.reset(user.getUsername());
         log.info("密码重置成功: userId={}, channel={}", user.getId(), channel);
@@ -265,6 +267,10 @@ public class AuthServiceImpl implements AuthService {
                         .realName(user.getRealName())
                         .roles(authority.getRoles())
                         .permissions(authority.getPermissions())
+                        .tokenVersion(
+                                authority.getTokenVersion() == null
+                                        ? 0
+                                        : authority.getTokenVersion())
                         .build();
         String token = jwtUtil.generateToken(loginUser);
 
