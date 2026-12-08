@@ -35,6 +35,8 @@
     <log4j2.version>2.25.5</log4j2.version>
     <commons-compress.version>1.26.0</commons-compress.version>
     <commons-lang3.version>3.18.0</commons-lang3.version>
+    <!-- EasyExcel 4.0.3 传递引入 POI 5.2.5，CVE-2025-31672 需 ≥ 5.3.0；统一抬升至 5.4.0 -->
+    <poi.version>5.4.0</poi.version>
     <!-- 显式锁定 Lombok：父工程默认版本在 JDK 23+ 下注解处理器可能失效，锁定兼容版本 -->
     <lombok.version>1.18.48</lombok.version>
     <spotless.version>2.44.5</spotless.version>
@@ -48,6 +50,23 @@
         <groupId>org.apache.commons</groupId>
         <artifactId>commons-compress</artifactId>
         <version>${commons-compress.version}</version>
+      </dependency>
+      <!-- 安全补丁：EasyExcel 4.0.3 传递引入 POI 5.2.5，存在 CVE-2025-31672；
+           由 dependencyManagement 统一固定 poi / poi-ooxml / poi-ooxml-lite，避免版本错配 -->
+      <dependency>
+        <groupId>org.apache.poi</groupId>
+        <artifactId>poi</artifactId>
+        <version>${poi.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.poi</groupId>
+        <artifactId>poi-ooxml</artifactId>
+        <version>${poi.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.poi</groupId>
+        <artifactId>poi-ooxml-lite</artifactId>
+        <version>${poi.version}</version>
       </dependency>
     </dependencies>
   </dependencyManagement>
@@ -69,6 +88,12 @@
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-security</artifactId>
+    </dependency>
+
+    <!-- Redis：日志可靠写入（Streams 消费组）与后续缓存 -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-data-redis</artifactId>
     </dependency>
 
     <!-- AOP：系统日志切面（自动记录操作 / 登录 / 异常日志） -->
