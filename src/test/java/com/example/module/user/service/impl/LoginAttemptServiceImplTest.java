@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.example.common.BizException;
+import com.example.common.cache.InMemoryCacheStore;
 import com.example.config.AuthProperties;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -20,7 +21,7 @@ class LoginAttemptServiceImplTest {
         AuthProperties properties = new AuthProperties();
         properties.getLogin().setMaxFailures(3);
         properties.getLogin().setLockMinutes(15);
-        loginAttemptService = new LoginAttemptServiceImpl(properties);
+        loginAttemptService = new LoginAttemptServiceImpl(properties, new InMemoryCacheStore());
     }
 
     @Test

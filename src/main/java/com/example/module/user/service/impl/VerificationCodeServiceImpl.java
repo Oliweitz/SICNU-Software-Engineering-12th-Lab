@@ -2,6 +2,7 @@ package com.example.module.user.service.impl;
 
 import com.example.common.BizException;
 import com.example.common.ResultCode;
+import com.example.common.cache.CacheStore;
 import com.example.config.AuthProperties;
 import com.example.module.user.channel.EmailCodeSender;
 import com.example.module.user.channel.SmsSender;
@@ -11,9 +12,9 @@ import com.example.module.user.service.VerificationCodeService;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.util.Locale;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.Optional;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -22,8 +23,15 @@ import org.springframework.stereotype.Service;
 /**
  * 短信/邮箱验证码实现
  *
- * <p>存储结构：{@code scene + ":" + target} → 验证码、过期时间、重发时间、已尝试次数。 验证码一次性使用；同一目标同一场景 60 秒内不能重发；连续校验失败 5
- * 次即作废。
+ * <p>状态存 {@link CacheStore}（默认进程内，{@code app.cache.type=redis} 时多实例共享），三组键：
+ *
+ * <ul>
+ *   <li>{@code auth:code:{scene}:{target}} —— 验证码，TTL = 有效期
+ *   <li>{@code auth:code:resend:{scene}:{target}} —— 重发冷却占位，TTL = 冷却秒数（{@code putIfAbsent} 保证并发安全）
+ *   <li>{@code auth:code:try:{scene}:{target}} —— 已校验次数，超过上限即作废
+ * </ul>
+ *
+ * <p>验证码一次性使用；同一目标同一场景冷却期内不能重发；连续校验失败到上限即作废。
  */
 @Slf4j
 @Service
@@ -36,13 +44,19 @@ public class VerificationCodeServiceImpl implements VerificationCodeService {
 
     private static final SecureRandom RANDOM = new SecureRandom();
 
+    private static final String CODE_PREFIX = "auth:code:";
+
+    private static final String RESEND_PREFIX = "auth:code:resend:";
+
+    private static final String TRY_PREFIX = "auth:code:try:";
+
     private final AuthProperties authProperties;
 
     private final SmsSender smsSender;
 
     private final EmailCodeSender emailCodeSender;
 
-    private final Map<String, Entry> store = new ConcurrentHashMap<>();
+    private final CacheStore cacheStore;
 
     @Override
     public String send(CodeScene scene, CodeChannel channel, String target) {
@@ -50,31 +64,23 @@ public class VerificationCodeServiceImpl implements VerificationCodeService {
         validateTarget(channel, normalized);
 
         AuthProperties.Code config = authProperties.getCode();
-        String key = key(scene, normalized);
         String code = generateCode();
-        Entry newEntry;
+        String codeKey = CODE_PREFIX + key(scene, normalized);
+        String resendKey = RESEND_PREFIX + key(scene, normalized);
 
-        synchronized (this) {
-            cleanupExpired();
-            Entry existing = store.get(key);
-            long now = System.currentTimeMillis();
-            if (existing != null && now - existing.sentAt < config.getResendSeconds() * 1000L) {
-                long waitSeconds =
-                        Math.max(
-                                1,
-                                (config.getResendSeconds() * 1000L - (now - existing.sentAt) + 999)
-                                        / 1000);
-                throw new BizException(ResultCode.BAD_REQUEST, "发送过于频繁，请 " + waitSeconds + " 秒后再试");
-            }
-            newEntry =
-                    new Entry(
-                            code,
-                            now + config.getExpireMinutes() * 60_000L,
-                            now,
-                            0,
-                            config.getMaxVerifyAttempts());
-            store.put(key, newEntry);
+        Optional<Duration> cooling = cacheStore.ttl(resendKey);
+        if (cooling.isPresent()) {
+            long waitSeconds = Math.max(1, (cooling.get().toMillis() + 999) / 1000);
+            throw new BizException(ResultCode.BAD_REQUEST, "发送过于频繁，请 " + waitSeconds + " 秒后再试");
         }
+        if (!cacheStore.putIfAbsent(
+                resendKey, "1", Duration.ofSeconds(config.getResendSeconds()))) {
+            // 并发重发：另一个请求刚占住冷却位
+            throw new BizException(ResultCode.BAD_REQUEST, "发送过于频繁，请稍后再试");
+        }
+        cacheStore.put(codeKey, code, Duration.ofMinutes(config.getExpireMinutes()));
+        // 重新发送时校验次数从 0 开始
+        cacheStore.remove(TRY_PREFIX + key(scene, normalized));
 
         try {
             if (channel == CodeChannel.SMS) {
@@ -83,8 +89,9 @@ public class VerificationCodeServiceImpl implements VerificationCodeService {
                 emailCodeSender.send(normalized, code, scene, config.getExpireMinutes());
             }
         } catch (RuntimeException e) {
-            // 发送失败时释放冷却，允许用户立即重试；只删除本次写入的条目，避免误删并发重发的新验证码
-            store.remove(key, newEntry);
+            // 发送失败时释放冷却与验证码，允许用户立即重试
+            cacheStore.remove(resendKey);
+            cacheStore.remove(codeKey);
             throw e;
         }
         log.info(
@@ -100,39 +107,33 @@ public class VerificationCodeServiceImpl implements VerificationCodeService {
     @Override
     public boolean verify(CodeScene scene, String target, String code) {
         String normalized = normalizeTarget(target);
-        String key = key(scene, normalized);
-        synchronized (this) {
-            Entry entry = store.get(key);
-            if (entry == null) {
-                return false;
-            }
-            if (entry.expireAt < System.currentTimeMillis()) {
-                store.remove(key);
-                return false;
-            }
-            byte[] expected = entry.code.getBytes(StandardCharsets.UTF_8);
-            byte[] actual =
-                    code == null ? new byte[0] : code.trim().getBytes(StandardCharsets.UTF_8);
-            if (MessageDigest.isEqual(expected, actual)) {
-                store.remove(key);
-                return true;
-            }
-            int attempts = entry.attempts + 1;
-            if (attempts >= entry.maxAttempts) {
-                store.remove(key);
-                log.warn("验证码校验超过最大次数，已作废: scene={}", scene);
-            } else {
-                store.put(
-                        key,
-                        new Entry(
-                                entry.code,
-                                entry.expireAt,
-                                entry.sentAt,
-                                attempts,
-                                entry.maxAttempts));
-            }
+        String suffix = key(scene, normalized);
+        String codeKey = CODE_PREFIX + suffix;
+        String tryKey = TRY_PREFIX + suffix;
+
+        Optional<String> stored = cacheStore.get(codeKey);
+        if (stored.isEmpty()) {
             return false;
         }
+        byte[] expected = stored.get().getBytes(StandardCharsets.UTF_8);
+        byte[] actual = code == null ? new byte[0] : code.trim().getBytes(StandardCharsets.UTF_8);
+        if (MessageDigest.isEqual(expected, actual)) {
+            // 一次性使用：成功即删除验证码、冷却占位与计数
+            cacheStore.remove(codeKey);
+            cacheStore.remove(RESEND_PREFIX + suffix);
+            cacheStore.remove(tryKey);
+            return true;
+        }
+
+        AuthProperties.Code config = authProperties.getCode();
+        long attempts = cacheStore.increment(tryKey, Duration.ofMinutes(config.getExpireMinutes()));
+        if (attempts >= config.getMaxVerifyAttempts()) {
+            cacheStore.remove(codeKey);
+            cacheStore.remove(RESEND_PREFIX + suffix);
+            cacheStore.remove(tryKey);
+            log.warn("验证码校验超过最大次数，已作废: scene={}", scene);
+        }
+        return false;
     }
 
     @Override
@@ -181,11 +182,4 @@ public class VerificationCodeServiceImpl implements VerificationCodeService {
     private String key(CodeScene scene, String target) {
         return scene.name() + ":" + target;
     }
-
-    private void cleanupExpired() {
-        long now = System.currentTimeMillis();
-        store.entrySet().removeIf(entry -> entry.getValue().expireAt < now);
-    }
-
-    private record Entry(String code, long expireAt, long sentAt, int attempts, int maxAttempts) {}
 }
