@@ -24,5 +24,16 @@ public class ReviewVO {
     private String teacherName;
     private BigDecimal score;
     private String comment;
+
+    /** 是否附有语音点评 */
+    private Boolean hasAudio;
+
+    /**
+     * 语音点评播放地址（相对路径，需要 Authorization 头）
+     *
+     * <p>前端需用 axios 以 blob 方式取回后再播放，不能直接塞进 {@code <audio src>}。
+     */
+    private String audioUrl;
+
     private LocalDateTime createdAt;
 }

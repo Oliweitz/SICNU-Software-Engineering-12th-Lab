@@ -62,6 +62,42 @@ public class MediaStorageService {
                         + UUID.randomUUID().toString().replace("-", "")
                         + "."
                         + extension;
+        return write(file, relativePath, extension);
+    }
+
+    /**
+     * 通用保存（迭代 5）：把文件写到指定相对目录，供试讲音视频之外的场景复用（如教师语音点评）
+     *
+     * @param file 上传文件
+     * @param relativeDir 相对目录（如 {@code media/review/12}），由调用方保证业务含义
+     * @param kind {@code audio} 或 {@code video}
+     * @return 相对路径等元信息
+     */
+    public StoredFile storeTo(MultipartFile file, String relativeDir, String kind) {
+        if (file == null || file.isEmpty()) {
+            throw new BizException(ResultCode.BAD_REQUEST, "上传文件为空");
+        }
+        String extension = extensionOf(file.getOriginalFilename());
+        if (!allowed(kind, extension)) {
+            throw new BizException(
+                    ResultCode.BAD_REQUEST,
+                    "不支持的文件类型：仅支持 "
+                            + ("audio".equals(kind)
+                                    ? "WAV/MP3/M4A/AAC/OGG 音频"
+                                    : "MP4/WEBM/MOV/M4V 视频"));
+        }
+        String dir = StringUtils.hasText(relativeDir) ? relativeDir.trim() : "media/misc";
+        String relativePath =
+                dir.replaceAll("/+$", "")
+                        + "/"
+                        + UUID.randomUUID().toString().replace("-", "")
+                        + "."
+                        + extension;
+        return write(file, relativePath, extension);
+    }
+
+    /** 落盘（含路径穿越校验），trial 与 review 等场景共用 */
+    private StoredFile write(MultipartFile file, String relativePath, String extension) {
         Path target = resolve(relativePath);
         try {
             Files.createDirectories(target.getParent());
@@ -85,6 +121,15 @@ public class MediaStorageService {
             throw new BizException(ResultCode.BAD_REQUEST, "非法的文件路径");
         }
         return target;
+    }
+
+    /** 删除文件（覆盖上传或清理时用）；不存在或删除失败返回 false，不抛异常 */
+    public boolean delete(String relativePath) {
+        try {
+            return Files.deleteIfExists(resolve(relativePath));
+        } catch (IOException | BizException e) {
+            return false;
+        }
     }
 
     /** 解析扩展名：取最后一段并小写；无扩展名返回空串 */

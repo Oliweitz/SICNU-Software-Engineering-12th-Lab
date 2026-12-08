@@ -9,6 +9,7 @@ import com.example.common.ResultCode;
 import com.example.common.enums.Role;
 import com.example.module.clazz.entity.Clazz;
 import com.example.module.clazz.mapper.ClazzMapper;
+import com.example.module.review.dto.ReviewAudioFile;
 import com.example.module.review.dto.ReviewCreateRequest;
 import com.example.module.review.dto.ReviewQuery;
 import com.example.module.review.dto.ReviewVO;
@@ -19,10 +20,12 @@ import com.example.module.task.entity.Task;
 import com.example.module.task.mapper.TaskMapper;
 import com.example.module.trial.entity.Trial;
 import com.example.module.trial.mapper.TrialMapper;
+import com.example.module.trial.service.MediaStorageService;
 import com.example.module.user.entity.SysUser;
 import com.example.module.user.mapper.UserMapper;
 import com.example.security.LoginUser;
 import java.math.RoundingMode;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -32,6 +35,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
+import org.springframework.web.multipart.MultipartFile;
 
 /** 教师批阅实现 */
 @Service
@@ -47,6 +51,8 @@ public class ReviewServiceImpl implements ReviewService {
     private final ClazzMapper clazzMapper;
 
     private final UserMapper userMapper;
+
+    private final MediaStorageService mediaStorageService;
 
     @Override
     @Transactional
@@ -74,6 +80,56 @@ public class ReviewServiceImpl implements ReviewService {
             reviewMapper.updateById(review);
         }
         return toVO(review, trial, task, userMapper.selectById(current.getId()));
+    }
+
+    @Override
+    @Transactional
+    public ReviewVO uploadAudio(Long reviewId, MultipartFile file, LoginUser current) {
+        Review review = findReview(reviewId);
+        if (!isAdmin(current) && !Objects.equals(review.getTeacherId(), current.getId())) {
+            throw new BizException(ResultCode.FORBIDDEN, "只能为自己的批阅上传语音点评");
+        }
+        MediaStorageService.StoredFile stored =
+                mediaStorageService.storeTo(file, "media/review/" + review.getId(), "audio");
+        String previous = review.getAudioPath();
+        if (StringUtils.hasText(previous) && !previous.equals(stored.relativePath())) {
+            // 覆盖上传时清掉旧文件，避免存储目录无限增长
+            mediaStorageService.delete(previous);
+        }
+        review.setAudioPath(stored.relativePath());
+        reviewMapper.updateById(review);
+
+        Trial trial = findTrial(review.getTrialId());
+        Task task = findTask(trial.getTaskId());
+        return toVO(review, trial, task, userMapper.selectById(review.getTeacherId()));
+    }
+
+    @Override
+    public ReviewAudioFile loadAudio(Long reviewId, LoginUser current) {
+        Review review = findReview(reviewId);
+        Trial trial = findTrial(review.getTrialId());
+        Task task = findTask(trial.getTaskId());
+        ensureVisible(trial, task, current);
+        if (!StringUtils.hasText(review.getAudioPath())) {
+            throw new BizException(ResultCode.NOT_FOUND, "该批阅没有语音点评");
+        }
+        Path path = mediaStorageService.resolve(review.getAudioPath());
+        if (!java.nio.file.Files.isRegularFile(path)) {
+            throw new BizException(ResultCode.NOT_FOUND, "语音点评文件已丢失");
+        }
+        String extension = MediaStorageService.extensionOf(review.getAudioPath());
+        return new ReviewAudioFile(
+                path,
+                MediaStorageService.contentTypeOf(extension),
+                "review-" + review.getId() + "." + extension);
+    }
+
+    private Review findReview(Long id) {
+        Review review = id == null ? null : reviewMapper.selectById(id);
+        if (review == null) {
+            throw new BizException(ResultCode.NOT_FOUND, "批阅记录不存在");
+        }
+        return review;
     }
 
     @Override
@@ -187,6 +243,11 @@ public class ReviewServiceImpl implements ReviewService {
                 .teacherName(studentName(teacher))
                 .score(review.getScore())
                 .comment(review.getComment())
+                .hasAudio(StringUtils.hasText(review.getAudioPath()))
+                .audioUrl(
+                        StringUtils.hasText(review.getAudioPath())
+                                ? "/api/v1/reviews/" + review.getId() + "/audio"
+                                : null)
                 .createdAt(review.getCreatedAt())
                 .build();
     }
