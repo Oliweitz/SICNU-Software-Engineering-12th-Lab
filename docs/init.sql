@@ -350,6 +350,7 @@ CREATE TABLE sys_user (
     grade      VARCHAR(20)  DEFAULT NULL COMMENT '年级（字典 grade，值为字典码，取值口径为入学年份；NULL 表示尚未绑定）',
     phone      VARCHAR(20)  DEFAULT NULL COMMENT '手机号（用于短信验证码登录/找回密码；接口与日志输出必须脱敏）',
     email      VARCHAR(100) DEFAULT NULL COMMENT '邮箱（用于邮箱验证码登录/找回密码；接口与日志输出必须脱敏）',
+    token_version INT       NOT NULL DEFAULT 0 COMMENT '令牌版本：改密/重置密码时 +1，旧 JWT 立即失效（认证设计 §10.2）',
     created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     updated_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     deleted    TINYINT      NOT NULL DEFAULT 0 COMMENT '逻辑删除：0 正常 / 1 已删除',
