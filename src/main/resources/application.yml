@@ -123,6 +123,14 @@ auth:
 # ------------------------------------------------------------
 evaluate:
   impl: rule
+  # 远程评测服务（微服务拆分阶段 2）：默认关闭，单体进程内计算；
+  # 部署独立 evaluate-service 后置 enabled=true，远程失败自动回退本地规则评测。
+  # 契约与阶段计划见 docs/微服务拆分方案.md
+  remote:
+    enabled: ${EVALUATE_REMOTE_ENABLED:false}
+    base-url: ${EVALUATE_REMOTE_BASE_URL:}
+    timeout: ${EVALUATE_REMOTE_TIMEOUT:10s}
+    fallback: ${EVALUATE_REMOTE_FALLBACK:true}
   llm:
     enabled: ${LLM_ENABLED:false}
     # OpenAI 兼容接口地址，如 https://api.deepseek.com/v1
