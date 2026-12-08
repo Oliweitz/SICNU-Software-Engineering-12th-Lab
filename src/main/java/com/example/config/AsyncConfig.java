@@ -1,8 +1,5 @@
 package com.example.config;
 
-import io.micrometer.core.instrument.Counter;
-import io.micrometer.core.instrument.Gauge;
-import io.micrometer.core.instrument.MeterRegistry;
 import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -16,55 +13,39 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 /**
  * 异步任务配置
  *
- * <p>系统日志落库使用独立线程池，避免数据库慢查询拖慢业务请求；队列满时回退到调用线程执行， 宁可短暂阻塞也不丢审计日志。
+ * <p>Redis Streams 日志消费者使用独立线程池，避免落库慢查询拖慢其他异步任务。
  *
  * <p>可靠性设计：
  *
  * <ul>
  *   <li>TaskDecorator 把提交线程的 MDC（TraceId）带进异步线程，日志中心与文件日志可串联；
- *   <li>应用关闭时等待队列排空（最多 30 秒），避免重启丢失审计日志；
- *   <li>队列深度、活跃线程、拒绝次数、写库失败次数全部暴露为 Micrometer 指标 （{@code sys.log.*}），可接 /actuator/metrics 或
- *       Prometheus 做容量与告警。
+ *   <li>应用关闭时等待任务排空（最多 30 秒）；
+ *   <li>队列满时回退到调用线程执行，绝不静默丢弃待处理任务。
  * </ul>
  */
 @Configuration
 @EnableAsync
 public class AsyncConfig {
 
-    /** 系统日志线程池（bean 名与 {@code @Async("logExecutor")} 对应） */
+    /** 日志消费者线程池（bean 名与 ReliableLogContainerConfig 的 {@code @Qualifier} 对应） */
     @Bean("logExecutor")
-    public Executor logExecutor(MeterRegistry meterRegistry) {
-        Counter rejected = meterRegistry.counter("sys.log.rejected");
+    public Executor logExecutor() {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
         executor.setCorePoolSize(1);
         executor.setMaxPoolSize(2);
         executor.setQueueCapacity(500);
-        executor.setThreadNamePrefix("log-async-");
+        executor.setThreadNamePrefix("log-writer-");
         executor.setRejectedExecutionHandler(
                 (task, pool) -> {
-                    // 队列满：计数后仍回退到调用线程执行，绝不静默丢弃审计日志
-                    rejected.increment();
+                    // 队列满：回退到调用线程执行，绝不静默丢弃
                     new ThreadPoolExecutor.CallerRunsPolicy().rejectedExecution(task, pool);
                 });
-        // @Async 线程默认不继承 MDC，不配这里的话异步线程里打的应用日志会丢 TraceId
+        // 异步线程默认不继承 MDC，不配这里的话异步线程里打的应用日志会丢 TraceId
         executor.setTaskDecorator(new MdcTaskDecorator());
-        // 应用关闭时等待队列排空，避免重启丢失审计日志
+        // 应用关闭时等待任务排空
         executor.setWaitForTasksToCompleteOnShutdown(true);
         executor.setAwaitTerminationSeconds(30);
         executor.initialize();
-
-        Gauge.builder(
-                        "sys.log.queue.size",
-                        executor,
-                        e -> e.getThreadPoolExecutor().getQueue().size())
-                .description("系统日志写入队列深度")
-                .register(meterRegistry);
-        Gauge.builder(
-                        "sys.log.active.threads",
-                        executor,
-                        e -> e.getThreadPoolExecutor().getActiveCount())
-                .description("系统日志写入活跃线程数")
-                .register(meterRegistry);
         return executor;
     }
 

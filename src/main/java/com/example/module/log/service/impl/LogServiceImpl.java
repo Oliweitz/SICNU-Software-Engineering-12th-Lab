@@ -14,10 +14,9 @@ import com.example.module.log.dto.LogSummaryVO;
 import com.example.module.log.dto.LogVO;
 import com.example.module.log.entity.SysLog;
 import com.example.module.log.mapper.SysLogMapper;
+import com.example.module.log.reliable.ReliableLogPipeline;
 import com.example.module.log.service.LogService;
-import com.example.module.log.support.LogInstanceIdProvider;
 import com.example.module.log.support.LogSanitizer;
-import io.micrometer.core.instrument.MeterRegistry;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -26,7 +25,6 @@ import java.util.Map;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -46,29 +44,18 @@ public class LogServiceImpl implements LogService {
 
     private final DictService dictService;
 
-    private final LogInstanceIdProvider instanceIdProvider;
+    private final ReliableLogPipeline reliableLogPipeline;
 
-    private final MeterRegistry meterRegistry;
-
-    @Async("logExecutor")
     @Override
     public void record(SysLog entry) {
         if (entry == null) {
             return;
         }
         try {
-            if (entry.getCreatedAt() == null) {
-                entry.setCreatedAt(LocalDateTime.now());
-            }
-            if (!StringUtils.hasText(entry.getInstanceId())) {
-                // 多实例部署时每条日志都带来源节点，便于区分日志散布在哪台机器上
-                entry.setInstanceId(LogSanitizer.truncate(instanceIdProvider.getInstanceId(), 100));
-            }
-            logMapper.insert(entry);
+            // Redis Streams 入队（失败自动回退直写 DB）；任何异常都不能影响业务请求
+            reliableLogPipeline.record(entry);
         } catch (Exception e) {
-            // 日志落库失败不能影响业务请求，也不能再次进入日志切面造成递归
-            meterRegistry.counter("sys.log.write.failed").increment();
-            log.error("系统日志落库失败: type={}, uri={}", entry.getLogType(), entry.getUri(), e);
+            log.error("系统日志写入失败（最后兜底）: type={}, uri={}", entry.getLogType(), entry.getUri(), e);
         }
     }
 

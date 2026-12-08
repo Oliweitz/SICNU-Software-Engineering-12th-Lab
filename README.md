@@ -1,7 +1,7 @@
 # 师范专业 AI 试讲台系统
 
 > 软件工程课程设计 · 2024 级 · 选题：**师范专业 AI 试讲台系统**
-> 当前工作区：迭代 0~3 核心业务闭环、迭代 4 达标证书与虚拟课堂、系统日志中心已落地 · 单元测试 **73/73** 通过 · 迭代 4 剩余项与迭代 5 待实施
+> 当前工作区：迭代 0~3 核心业务闭环、迭代 4 达标证书与虚拟课堂、系统日志中心已落地 · 单元测试 **88/88** 通过 · 日志可靠写入（Redis Streams）与本地 SenseVoice ASR 转写接口已接入 · 迭代 4 剩余项与迭代 5 待实施
 
 面向师范类专业学生的 AI 虚拟试讲训练与考核平台：用虚拟学生 + AI 多维度评测替代/辅助真实课堂试讲，
 覆盖课前磨课、技能训练、教学评价、达标认证全流程。适用场景：微格教学、教师资格证面试训练、
@@ -11,8 +11,10 @@
 
 | 层次 | 选型 |
 |---|---|
-| 后端 | Spring Boot 3.5.4 + MyBatis-Plus 3.5.12 + Spring Security(JWT, jjwt 0.12.6) |
-| 数据库 | MySQL 8.x（本工程在 8.0.45 上验证；Redis 可选） |
+| 后端 | Spring Boot 3.5.16 + MyBatis-Plus 3.5.12 + Spring Security(JWT, jjwt 0.12.6) |
+| 数据库 | MySQL 8.x（本工程在 8.0.45 上验证） |
+| 缓存 / 消息队列 | Redis 6.2（项目专用 6380，AOF always；Redis Streams 消费组用于日志可靠写入） |
+| 语音识别 | 本地 SenseVoiceSmall（int8）+ sherpa-onnx Node sidecar（127.0.0.1:8765，CPU 推理） |
 | 实时通信 | Spring WebSocket（虚拟课堂文字事件流） |
 | 前端 | Vue 3 + Vite + Element Plus + Pinia + Axios + ECharts（登录/注册/找回密码/工作台/用户权限管理已落地） |
 | 构建 | Maven 3.9.x / JDK 17 编译目标（21、24 等更高版本同样兼容）/ JUnit 5 |
@@ -29,11 +31,13 @@
 | [技术方案.md](docs/技术方案.md) | 需求分析／架构／数据库摘要／评测引擎／接口／系统日志／迭代计划 | 需求与架构的**唯一权威源** |
 | [数据库设计规范.md](docs/数据库设计规范.md) | 命名／类型／索引／约束／字符集／注释／逻辑删除 / 变更流程 / **数据字典** | 数据库设计的**唯一权威源** |
 | [init.sql](docs/init.sql) | 建库建表 + 种子数据（含**数据字典**两表及其取值） | **表结构与枚举取值的唯一权威源** |
-| [migration/](docs/migration/) | 已有数据环境的增量变更脚本（V2 已合并至 `init.sql`；V3 RBAC；V4 认证字段；V5 用户级权限覆盖；V6 模拟 IdP 与身份绑定；V7 系统日志与 `log:read`；V8 虚拟课堂；V9 日志分区/实例/导出权限） | 增量变更记录 |
+| [migration/](docs/migration/) | 已有数据环境的增量变更脚本（V2 已合并至 `init.sql`；V3 RBAC；V4 认证字段；V5 用户级权限覆盖；V6 模拟 IdP 与身份绑定；V7 系统日志与 `log:read`；V8 虚拟课堂；V9 日志分区/实例/导出权限；V10 日志事件幂等键 `event_id`） | 增量变更记录 |
 | [认证与授权设计.md](docs/认证与授权设计.md) | 登录流程、四种登录方式、验证码、注册/找回密码、统一提示、独立模拟 IdP、CAS 与 RBAC | 认证与授权的**实现与验收说明** |
 | [代码规范.md](docs/代码规范.md) | Java 分层／命名／异常日志／SQL／前端／测试规范 | 编码规约 |
 | [Git工作流与提交规范.md](docs/Git工作流与提交规范.md) | 分支模型／提交信息／评审流程／常见问题 | 协作规约 |
 | [环境配置.md](docs/环境配置.md) | 环境准备、组件安装、常见问题排查 | 环境说明 |
+| [本地ASR接入指南.md](docs/本地ASR接入指南.md) | SenseVoice sidecar、模型下载、接口与权限、验证步骤 | ASR 接入说明 |
+| [日志与审计部署指南.md](docs/日志与审计部署指南.md) | Redis Streams 可靠写入、消费组重试、死信、分区与指标 | 日志运维说明 |
 
 > **摘要与权威源的关系**：技术方案 §5 是表结构的**摘要**——允许不完整，**不允许与 `init.sql` 矛盾**。
 > 凡摘要中出现的字段，必须真实存在于 `init.sql`。
@@ -58,13 +62,24 @@ export DB_PASSWORD=你的密码
 #    Windows 用户级环境变量（之后新开的终端自动生效）：
 #    [Environment]::SetEnvironmentVariable("DB_PASSWORD","你的密码","User")
 
-# 3. 启动后端（8080）
+# 3. 启动项目专用 Redis（6380，AOF；另开一个终端，保持运行）
+powershell -ExecutionPolicy Bypass -File scripts/start-redis.ps1
+#    未启动 Redis 也能起服务，但日志会退化为「同步直写 DB」并在日志中告警
+
+# 4. 启动后端（8080）
 mvn spring-boot:run
 
-# 4. 健康检查
-curl http://localhost:8080/actuator/health
+# 5. 健康检查
+curl.exe http://localhost:8080/actuator/health
 
-# 5. 启动前端（5173，另开一个终端）
+# 6. （可选）本地 ASR：首次需安装依赖并下载 SenseVoice 模型（约 241MB）
+cd asr-service
+npm install
+npm run download-models
+powershell -ExecutionPolicy Bypass -File start-asr.ps1
+#    另开终端，默认监听 127.0.0.1:8765
+
+# 7. 启动前端（5173，另开一个终端）
 cd frontend
 npm install
 npm run dev
@@ -114,7 +129,7 @@ npm run dev
 ## 常用命令
 
 ```bash
-mvn test                # 运行单元测试（当前 73/73 通过）
+mvn test                # 运行单元测试（当前 88/88 通过）
 cd frontend && npm run build   # 前端类型检查 + 生产构建
 mvn package             # 打包可执行 jar
 mvn spotless:apply      # 提交前格式化代码（必做）
@@ -137,8 +152,14 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 │   ├── 代码规范.md                 # Java/前端/SQL 编码规范
 │   ├── Git工作流与提交规范.md       # 分支模型/提交信息/评审流程
 │   ├── 认证与授权设计.md            # 四种登录方式/验证码/注册找回/独立模拟 IdP/RBAC
-│   ├── migration/                 # 增量变更脚本（V2 已合并至 init.sql；V3 RBAC；V4 手机/邮箱；V5 用户级权限覆盖；V6 模拟 IdP；V7 系统日志；V8 虚拟课堂）
+│   ├── migration/                 # 增量变更（V3 RBAC；V4 手机/邮箱；V5 用户级权限；V6 模拟 IdP；V7 系统日志；V8 虚拟课堂；V9 日志分区；V10 日志幂等键）
 │   └── init.sql                   # 建库建表脚本 + 种子数据（表结构与枚举取值权威源）
+├── asr-service/                   # 本地 SenseVoice ASR sidecar（Node + sherpa-onnx，127.0.0.1:8765）
+│   ├── server.js                  # /health 与 /transcribe（Bearer 鉴权）
+│   ├── download-models.ps1        # 下载/校验 SenseVoice int8 + Silero VAD
+│   └── start-asr.ps1              # 启动 sidecar
+├── deploy/redis/                  # 项目专用 Redis 6380 配置（AOF always）
+├── scripts/                       # start-redis.ps1 / stop-redis.ps1
 ├── frontend/                      # Vue 3 前端（认证 + 班级/任务/试讲/报告/题库/批阅/统计 + 管理员日志）
 │   ├── src/api/                   # axios 实例 + 认证/权限/班级/任务/试讲/题库/批阅/统计/字典/日志接口
 │   ├── src/stores/auth.ts         # 登录态与权限（Pinia + localStorage）
@@ -152,7 +173,8 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 │   ├── common/                    # 统一响应 Result / 异常 / 分页 / 错误码 / 脱敏工具 / 角色枚举
 │   ├── config/                    # Security / AuthProperties / DataInitializer / MyBatis-Plus / CORS / Async / Jackson
 │   ├── security/                  # JWT 工具 / 认证过滤器（加载 RBAC 权限）/ 登录用户上下文
-│   └── module/                    # 业务域分包，13 个模块
+│   └── module/                    # 业务域分包，14 个模块
+│       ├── asr/                   # 本地语音转写接口（SenseVoice sidecar 客户端）
 │       ├── dict/                  # 数据字典：全项目枚举取值的权威源（只读接口已实现）
 │       ├── user/                  # 用户与认证：登录/注册/验证码/CAS/RBAC/个人资料
 │       ├── clazz/                 # 班级、课程、成员关系（迭代 1，已实现）
@@ -175,9 +197,10 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 └── src/test/java/com/example/     # 单元测试，与主结构同包镜像
     ├── ApplicationSmokeTest.java
     ├── common/                    # Result / PageResult / BizException / MaskUtil
-    ├── module/user/               # 图形验证码 / 短信邮箱验证码 / 登录锁定 / 权限覆盖
+    ├── module/user/               # 图形验证码 / 短信邮箱验证码 / 登录锁定 / 权限覆盖 / 密码强度
     ├── module/evaluate/           # Dimension / EvaluationEngine / RuleEvaluator
-    └── module/log/                # 日志脱敏
+    ├── module/log/                # 日志脱敏 / Excel 导出冒烟 / 事件编解码
+    └── security/                  # JWT / 前端原始 HTML 渲染守卫
 ```
 
 ## 当前进度
@@ -202,12 +225,14 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 | **试讲提交与报告**（迭代 2） | ✅ 完成（trial/evaluate/report + `ReportDetail.vue` 维度雷达图；规则引擎当前产出五维，教姿教态待音视频评测） |
 | **系统日志中心**（横切） | ✅ 完成（`sys_log` + AOP + TraceId + `SystemLogs.vue`；`log:read` 查询 / `log:export` 导出；访问审计与实例标识） |
 | **日志运维与合规**（横切） | ✅ 完成（V9 月度分区 + 180 天保留自动清理、`instance_id` 多机区分、PII 兜底脱敏、登录失败/ERROR 激增 webhook 告警、异步 MDC/优雅关闭/指标；见《日志与审计部署指南》） |
+| **日志可靠写入**（2026-12-08） | ✅ 完成（Redis Streams 消费组 + AOF always + `event_id` 幂等 + pending 重试/死信 + Redis 故障直写 DB 熔断；V10 迁移；见《日志与审计部署指南》） |
+| **本地 ASR 转写接口**（2026-12-08） | ✅ 独立接口完成（SenseVoice int8 sidecar，`POST /api/v1/asr/transcribe`；尚未接入试讲评测链路；见《本地ASR接入指南》） |
 | **教师批阅**（迭代 3） | ✅ 完成（review 模块 + `Reviews.vue`；教师评分 / 文字点评，报告页展示教师点评） |
 | **题库与教学资源**（迭代 3） | ✅ 完成（question_bank / resource CRUD + `Resources.vue`；RUBRIC JSON 校验） |
 | **统计分析与成绩导出**（迭代 3） | ✅ 完成（班级看板、维度均分、排行榜、学生进步曲线、全局统计、Excel 导出 + `Stats.vue`） |
 | **达标证书**（迭代 4） | ✅ 完成（评测维度 ≥85 自动颁发；HTML 证书生成与下载；`Certificates.vue`） |
 | **虚拟课堂**（迭代 4） | ✅ 完成（`classroom_session` / `student_behavior_event` + WebSocket 事件流 + `Classroom.vue` 座位网格） |
-| 迭代 4 剩余 + 迭代 5 | ⏳ 待实施（音视频上传/回放、LlmEvaluator、ASR/姿态、直播、微服务） |
+| 迭代 4 剩余 + 迭代 5 | ⏳ 待实施（音视频上传/回放、LlmEvaluator、ASR 评测/姿态（转写接口已单独接入）、直播、微服务） |
 
 > 日志切面覆盖 `com.example.module..controller..` 下的全部接口，新增模块无需单独埋点；
 > 日志查询与导出共用同一套筛选条件，导出自动包含新模块产生的日志。
@@ -234,9 +259,11 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 >   新建 `classroom_session`、`student_behavior_event` 两表与 `student_behavior` 字典。
 >   **日志分区 / 实例 / 导出权限**请再执行 **`docs/migration/V9__log_ops.sql`**：
 >   `sys_log` 增加 `instance_id`、主键改为 `(id, created_at)` 并月度分区，新增 `log:export` 权限。
+>   **日志可靠写入**请再执行 **`docs/migration/V10__log_reliable.sql`**：
+>   `sys_log` 增加 `event_id` 与唯一键 `uk_event(event_id, created_at)`，配合 Redis Streams 重试实现幂等落库。
 >   增量脚本一律不含 `DROP DATABASE` / `DROP TABLE`、**可重复执行**，末尾带校验查询（**预期返回 0 行**；
 >   有输出说明库里存在字典外的旧取值，人工确认后补一条 `UPDATE` 再重跑）。
-> - **全新环境**：直接跑 `docs/init.sql`（已含 RBAC 五表、模拟 IdP 两表、日志表、虚拟课堂两表、认证字段与授权种子，**无需**再跑 V3~V9）。
+> - **全新环境**：直接跑 `docs/init.sql`（已含 RBAC 五表、模拟 IdP 两表、日志表、虚拟课堂两表、认证字段、日志幂等键与授权种子，**无需**再跑 V3~V10）。
 >
 > 2026-09-22 的数据字典变更已按此流程落库：`ai_trial_platform` 由原 `V2__data_dict.sql`（现合并至 `init.sql`）收敛，
 > **12 张表 / 110 列的类型、可空、注释与全部索引均与 `init.sql` 逐项比对通过**，
@@ -274,8 +301,13 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 > `p_max`），新增 `log:export` 导出权限；应用侧新增分区自动预建/过期清理、日志中心访问审计、
 > PII 兜底脱敏、登录失败 / ERROR 激增 webhook 告警、异步 MDC 传播与优雅关闭、`sys.log.*` 指标。
 > 实库为 **22 张表 / 191 列**、21 个权限点（ADMIN 持有全部 21 个）；存量 344 条日志完整保留在
-> `p_history` 分区；临时库从 `init.sql` 全新建库并与实库整库结构 diff：**0 差异**；`mvn test` 81/81。
+> `p_history` 分区；临时库从 `init.sql` 全新建库并与实库整库结构 diff：**0 差异**；`mvn test` 88/88。
 > 多机部署与合规检查清单见 [日志与审计部署指南.md](docs/日志与审计部署指南.md)。
+> 2026-12-08 的日志可靠写入（`V10__log_reliable.sql`）为 `sys_log` 增加 `event_id` 与
+> `uk_event(event_id, created_at)`；写入链路改为 Redis Streams 消费组（AOF always）、幂等落库、
+> pending 重试与死信流，Redis 故障时熔断并直写 MySQL。本地新增 SenseVoice ASR sidecar 与
+> `POST /api/v1/asr/transcribe`（独立转写接口，尚未接入试讲评测）。实库为 **22 表 / 192 列**
+> （V10 已落库）；`mvn test` 88/88；接入说明见 [本地ASR接入指南.md](docs/本地ASR接入指南.md)。
 > 当前开发库保留可演示数据：班级「2024级数学1班」、两套试讲任务、80.9 分报告、
 > 教师 89.0 分批阅、时间管理证书，以及虚拟课堂会话与行为事件；日志中心已有审计记录，
 > 可直接演示筛选、详情与 Excel 导出。迭代 3 的接口 E2E 额外验证了题库/资源 CRUD、

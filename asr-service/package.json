@@ -1,0 +1,14 @@
+{
+  "name": "ai-trial-asr-service",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local SenseVoice ASR sidecar for the AI trial platform (sherpa-onnx)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "download-models": "powershell -NoProfile -ExecutionPolicy Bypass -File download-models.ps1"
+  },
+  "dependencies": {
+    "sherpa-onnx-node": "1.13.8"
+  }
+}

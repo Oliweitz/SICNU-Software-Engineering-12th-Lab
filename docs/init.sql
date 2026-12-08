@@ -41,6 +41,9 @@
 --  10. V9（日志运维与合规，2026-12-01）：sys_log 新增 instance_id（多实例区分来源），
 --      主键改为 (id, created_at) 并按 created_at 月度分区（应用定时任务自动预建/清理），
 --      新增 log:export 导出权限点；存量环境执行 docs/migration/V9__log_ops.sql。
+--  11. V10（日志可靠写入，2026-12-08）：sys_log 新增 event_id（日志事件唯一标识），
+--      唯一键 (event_id, created_at) 配合 Redis Streams 消费重试实现幂等落库；
+--      存量环境执行 docs/migration/V10__log_reliable.sql。
 --
 -- ⚠️ 本脚本含 DROP DATABASE，会清空同名库的全部数据！
 --    仅用于全新环境初始化；已有数据的环境请勿执行，改用 docs/migration/ 的增量脚本。
@@ -629,6 +632,7 @@ CREATE TABLE mock_sso_account (
 --     仅追加、不修改：豁免 updated_at / deleted（见 docs/数据库设计规范.md 第 3 节白名单）
 CREATE TABLE sys_log (
     id            BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+    event_id      VARCHAR(36)  DEFAULT NULL COMMENT '日志事件唯一标识（Redis Streams 消费重试的幂等键）',
     log_type      VARCHAR(20)  NOT NULL COMMENT '日志类型（字典 log_type，值为字典码）',
     log_level     VARCHAR(20)  NOT NULL DEFAULT 'INFO' COMMENT '日志级别（字典 log_level，值为字典码）',
     module        VARCHAR(20)  DEFAULT NULL COMMENT '所属模块（字典 log_module，值为字典码）',
@@ -659,7 +663,10 @@ CREATE TABLE sys_log (
     -- 服务查询：按业务模块筛选
     KEY idx_module (module),
     -- 服务查询：多实例部署按实例过滤 + 按时间倒序
-    KEY idx_instance_created (instance_id, created_at)
+    KEY idx_instance_created (instance_id, created_at),
+    -- 幂等：Redis Streams 至少一次投递下，重复消息不会重复落库。
+    -- 分区表的唯一键必须包含分区列，故为 (event_id, created_at)。
+    UNIQUE KEY uk_event (event_id, created_at)
 ) ENGINE = InnoDB
   COMMENT ='系统日志表（操作 / 登录 / 异常，仅追加不修改；按 created_at 月度分区）'
   -- 月度 RANGE 分区：p_history 承接历史存量，p_max 由应用定时任务
