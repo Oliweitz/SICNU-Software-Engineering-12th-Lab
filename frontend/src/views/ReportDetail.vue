@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import * as echarts from 'echarts'
@@ -29,9 +29,10 @@ const dimensionLabels: Record<string, string> = {
 
 const evaluatorLabels: Record<string, string> = {
   RULE: '规则评测',
-  LLM: '大模型评测',
-  ASR: '语音评测',
-  POSTURE: '姿态评测',
+  ASR: '语音识别',
+  POSTURE: '姿态识别',
+  LLM: '大模型',
+  HYBRID: '混合评测',
 }
 
 function evaluatorLabel(type?: string) {
@@ -187,7 +188,12 @@ onBeforeUnmount(() => {
             </div>
             <div>
               <span>评测引擎</span>
-              <strong>{{ evaluatorLabel(report.evaluatorType) }}</strong>
+              <strong class="evaluator-tag">
+                <el-tag v-if="report.evaluatorType" size="small" effect="plain">
+                  {{ evaluatorLabel(report.evaluatorType) }}
+                </el-tag>
+                <span v-else>—</span>
+              </strong>
             </div>
             <div>
               <span>评测时间</span>
@@ -329,13 +335,18 @@ onBeforeUnmount(() => {
   gap: 4px;
 }
 
-.score-meta span {
+.score-meta > div > span {
   font-size: 12px;
   opacity: 0.75;
 }
 
 .score-meta strong {
   font-size: 14px;
+}
+
+.evaluator-tag {
+  display: inline-flex;
+  align-items: center;
 }
 
 .report-grid {
