@@ -16,6 +16,10 @@ export interface Review {
   teacherName: string | null
   score: number
   comment: string | null
+  /** 是否附有教师语音点评 */
+  hasAudio?: boolean
+  /** 语音播放地址（形如 /api/v1/reviews/12/audio，需带 Authorization 头，不能直接作为 audio src） */
+  audioUrl?: string | null
   createdAt: string
 }
 
@@ -38,4 +42,29 @@ export async function listReviews(params: {
 export async function createReview(payload: ReviewCreateRequest): Promise<Review> {
   const response = await http.post<ApiResult<Review>>('/reviews', payload)
   return response.data.data
+}
+
+/** 上传 / 覆盖教师语音点评（multipart，字段名 file；后端限制 20MB 与音频扩展名） */
+export async function uploadReviewAudio(reviewId: number, file: File): Promise<Review> {
+  const form = new FormData()
+  form.append('file', file)
+  const response = await http.post<ApiResult<Review>>(`/reviews/${reviewId}/audio`, form, {
+    // 音频最大 20MB，适当放宽上传超时
+    timeout: 300000,
+  })
+  return response.data.data
+}
+
+/**
+ * 拉取语音点评音频流。
+ *
+ * 接口需要 Authorization 头，因此只能走 axios 以 blob 方式取回，
+ * 再由页面 URL.createObjectURL 生成可播放地址（不能直接写进 audio 的 src）。
+ */
+export async function fetchReviewAudioBlob(reviewId: number): Promise<Blob> {
+  const response = await http.get(`/reviews/${reviewId}/audio`, {
+    responseType: 'blob',
+    timeout: 120000,
+  })
+  return response.data as Blob
 }
