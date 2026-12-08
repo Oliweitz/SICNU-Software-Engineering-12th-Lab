@@ -43,6 +43,22 @@ export interface ProgressPoint {
   createdAt: string
 }
 
+export interface WeakDimension {
+  key: string
+  name: string
+  avgScore: number
+  reason: string
+}
+
+export interface RecommendedQuestion {
+  id: number
+  subject: string
+  stage: string
+  type: string
+  content: string
+  reason: string
+}
+
 export interface StudentStats {
   studentId: number
   username: string
@@ -55,6 +71,8 @@ export interface StudentStats {
   passRate: number
   dimensions: DimensionAvg[]
   progress: ProgressPoint[]
+  weakDimensions?: WeakDimension[]
+  recommendedQuestions?: RecommendedQuestion[]
 }
 
 export interface GlobalStats {

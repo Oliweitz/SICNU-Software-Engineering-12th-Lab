@@ -1,6 +1,8 @@
 package com.example.module.stats.service.impl;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.example.common.BizException;
 import com.example.common.ResultCode;
 import com.example.common.enums.Role;
@@ -10,6 +12,8 @@ import com.example.module.clazz.mapper.ClazzMapper;
 import com.example.module.clazz.mapper.ClazzStudentMapper;
 import com.example.module.evaluate.Dimension;
 import com.example.module.evaluate.DimensionScore;
+import com.example.module.resource.entity.QuestionBank;
+import com.example.module.resource.mapper.QuestionBankMapper;
 import com.example.module.review.entity.Review;
 import com.example.module.review.mapper.ReviewMapper;
 import com.example.module.stats.dto.ClassStatsVO;
@@ -17,9 +21,12 @@ import com.example.module.stats.dto.DimensionAvgVO;
 import com.example.module.stats.dto.GlobalStatsVO;
 import com.example.module.stats.dto.LeaderboardItemVO;
 import com.example.module.stats.dto.ProgressPointVO;
+import com.example.module.stats.dto.RecommendedQuestionVO;
 import com.example.module.stats.dto.ScoreExportRow;
 import com.example.module.stats.dto.StudentStatsVO;
+import com.example.module.stats.dto.WeakDimensionVO;
 import com.example.module.stats.service.StatsService;
+import com.example.module.stats.support.WeaknessAdvisor;
 import com.example.module.task.entity.Task;
 import com.example.module.task.mapper.TaskMapper;
 import com.example.module.trial.entity.EvaluationReport;
@@ -67,6 +74,8 @@ public class StatsServiceImpl implements StatsService {
     private final ReviewMapper reviewMapper;
 
     private final UserMapper userMapper;
+
+    private final QuestionBankMapper questionBankMapper;
 
     private final ObjectMapper objectMapper;
 
@@ -178,6 +187,9 @@ public class StatsServiceImpl implements StatsService {
                             .build());
         }
 
+        List<DimensionAvgVO> dimensions = dimensionAverages(reports.values());
+        List<WeaknessAdvisor.Weakness> weaknesses = WeaknessAdvisor.analyze(dimensions);
+
         return StudentStatsVO.builder()
                 .studentId(student.getId())
                 .username(student.getUsername())
@@ -197,9 +209,60 @@ public class StatsServiceImpl implements StatsService {
                         rate(
                                 scores.stream().filter(s -> s.compareTo(PASS_SCORE) >= 0).count(),
                                 scores.size()))
-                .dimensions(dimensionAverages(reports.values()))
+                .dimensions(dimensions)
                 .progress(progress)
+                .weakDimensions(
+                        weaknesses.stream()
+                                .map(
+                                        weakness ->
+                                                WeakDimensionVO.builder()
+                                                        .key(weakness.key())
+                                                        .name(weakness.name())
+                                                        .avgScore(weakness.avgScore())
+                                                        .reason(weakness.reason())
+                                                        .build())
+                                .toList())
+                .recommendedQuestions(recommendQuestions(student, weaknesses))
                 .build();
+    }
+
+    /**
+     * 按薄弱维度推荐题库练习（技术方案 §2.5 9.2 的降级实现：只给列表，不做主动推送）
+     *
+     * <p>优先按学生所学专业（{@code sys_user.major}，与 {@code question_bank.subject} 同为一本字典）筛选；
+     * 命中为空时退回全库，避免专业字典码与题库数据不一致时推荐为空白。
+     */
+    private List<RecommendedQuestionVO> recommendQuestions(
+            SysUser student, List<WeaknessAdvisor.Weakness> weaknesses) {
+        if (weaknesses.isEmpty()) {
+            return List.of();
+        }
+        String reason = "针对薄弱维度「" + weaknesses.get(0).name() + "」推荐";
+        List<QuestionBank> questions = queryQuestions(student.getMajor());
+        if (questions.isEmpty() && StringUtils.hasText(student.getMajor())) {
+            questions = queryQuestions(null);
+        }
+        return questions.stream()
+                .map(
+                        question ->
+                                RecommendedQuestionVO.builder()
+                                        .id(question.getId())
+                                        .subject(question.getSubject())
+                                        .stage(question.getStage())
+                                        .type(question.getType())
+                                        .content(question.getContent())
+                                        .reason(reason)
+                                        .build())
+                .toList();
+    }
+
+    private List<QuestionBank> queryQuestions(String subject) {
+        LambdaQueryWrapper<QuestionBank> wrapper = Wrappers.lambdaQuery();
+        if (StringUtils.hasText(subject)) {
+            wrapper.eq(QuestionBank::getSubject, subject);
+        }
+        wrapper.orderByAsc(QuestionBank::getId);
+        return questionBankMapper.selectPage(new Page<>(1, 5), wrapper).getRecords();
     }
 
     @Override
