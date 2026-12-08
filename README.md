@@ -228,6 +228,7 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 | **日志运维与合规**（横切） | ✅ 完成（V9 月度分区 + 180 天保留自动清理、`instance_id` 多机区分、PII 兜底脱敏、登录失败/ERROR 激增 webhook 告警、异步 MDC/优雅关闭/指标；见《日志与审计部署指南》） |
 | **日志可靠写入**（2026-12-08） | ✅ 完成（Redis Streams 消费组 + AOF always + `event_id` 幂等 + pending 重试/死信 + Redis 故障直写 DB 熔断；V10 迁移；见《日志与审计部署指南》） |
 | **本地 ASR 转写接口**（2026-12-08） | ✅ 完成（SenseVoice int8 sidecar，`POST /api/v1/asr/transcribe`；已接入试讲评测链路；见《本地ASR接入指南》） |
+| **H5 响应式适配**（迭代 5，2026-12-08） | ✅ 完成（统一 sm≤640 / md≤900 / lg≤1200；18/18 页面 + 关键组件适配，13 处表格滚动容器，弹窗/抽屉宽度兜底，窄屏 320/375/900 无横向溢出） |
 | **评测调用抽象 + 远程评测（微服务阶段 0/2）**（迭代 5，2026-12-08） | ✅ 完成（`EvaluationClient`：本地实现默认、`RemoteEvaluationClient` 远程调用 + 超时 + **失败自动回退本地规则评测**；`app.evaluate.remote.*` 开关；`HttpEvaluationTransport` 契约与解析单测） |
 | **音视频上传/回放 + ASR 评测**（2026-12-08） | ✅ 完成（`POST /trials/{id}/media` 上传音视频、`GET /trials/{id}/media/{kind}` 回放；WAV 音频同步转写，`AsrEvaluator` 按 CER 贡献教学表达维度并重算报告） |
 | **大模型语义评测（可选）**（2026-12-08） | ✅ 完成（`LlmEvaluator` + `evaluate.llm.*` 开关；OpenAI 兼容接口，内容/表达/互动三维低权重加权，失败自动回退规则分） |
