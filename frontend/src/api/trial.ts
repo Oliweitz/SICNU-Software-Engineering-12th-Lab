@@ -58,6 +58,19 @@ export interface TrialDetail {
   report: Report | null
 }
 
+/** 试讲直播 / 观摩信息（题目需求 3.3） */
+export interface LiveStream {
+  trialId: number
+  /** false 表示当前环境未部署 SRS/HLS 流媒体，前端走文字观摩兜底 */
+  available: boolean
+  /** 教师端 HLS 观看地址，未部署时为 null */
+  hlsUrl: string | null
+  /** 学生本人推流地址（仅本人可见），未部署或非本人时为 null */
+  rtmpPushUrl: string | null
+  /** 面向用户的说明（未部署时为兜底提示） */
+  note: string
+}
+
 export interface TrialSubmitRequest {
   taskId: number
   scriptText: string
@@ -88,6 +101,17 @@ export async function getTrial(id: number): Promise<TrialDetail> {
 
 export async function getReport(trialId: number): Promise<Report> {
   const response = await http.get<ApiResult<Report>>(`/reports/${trialId}`)
+  return response.data.data
+}
+
+/**
+ * 查询试讲的直播 / 观摩信息。
+ * 直播属于可选增强能力：接口 404/403 或网络失败时不弹全局错误提示，由页面静默降级。
+ */
+export async function getTrialLive(trialId: number): Promise<LiveStream> {
+  const response = await http.get<ApiResult<LiveStream>>(`/trials/${trialId}/live`, {
+    silent: true,
+  })
   return response.data.data
 }
 
