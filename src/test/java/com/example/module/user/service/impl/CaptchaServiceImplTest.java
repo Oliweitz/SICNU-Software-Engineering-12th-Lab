@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.example.common.BizException;
+import com.example.common.cache.InMemoryCacheStore;
 import com.example.config.AuthProperties;
 import com.example.module.user.dto.CaptchaVO;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,7 +25,7 @@ class CaptchaServiceImplTest {
     void setUp() {
         properties = new AuthProperties();
         properties.getCaptcha().setExposeInResponse(true);
-        captchaService = new CaptchaServiceImpl(properties);
+        captchaService = new CaptchaServiceImpl(properties, new InMemoryCacheStore());
     }
 
     @Test

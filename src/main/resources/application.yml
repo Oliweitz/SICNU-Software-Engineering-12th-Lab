@@ -145,6 +145,10 @@ storage:
 # 运维说明见 docs/日志与审计部署指南.md
 # ------------------------------------------------------------
 app:
+  # 认证临时状态（图形验证码 / 短信邮箱验证码 / 登录失败计数）的存储实现：
+  # memory = 进程内（默认，单机开发）；redis = 多实例共享，重启不丢
+  cache:
+    type: ${CACHE_TYPE:memory}
   log:
     # 多实例部署时由环境变量注入（容器里可用 POD_NAME / HOSTNAME）；留空回退 hostname:port
     instance-id: ${INSTANCE_ID:}
