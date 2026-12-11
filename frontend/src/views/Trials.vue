@@ -1,14 +1,25 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { ElMessage, type UploadFile } from 'element-plus'
 import AppHeader from '../components/AppHeader.vue'
 import EmptyState from '../components/EmptyState.vue'
 import PageHeader from '../components/PageHeader.vue'
 import { useAuthStore } from '../stores/auth'
-import { listTrials, type Trial } from '../api/trial'
+import {
+  fetchTrialMediaBlob,
+  getTrial,
+  listTrials,
+  reEvaluateTrial,
+  uploadTrialMedia,
+  type Trial,
+  type TrialMedia,
+  type TrialMediaKind,
+} from '../api/trial'
 
 const router = useRouter()
 const auth = useAuthStore()
+const isStudent = computed(() => (auth.user?.roles ?? []).includes('STUDENT'))
 
 const loading = ref(false)
 const rows = ref<Trial[]>([])
@@ -16,6 +27,30 @@ const total = ref(0)
 const pageNum = ref(1)
 const pageSize = ref(10)
 const status = ref('')
+
+const mediaDrawerVisible = ref(false)
+const mediaTrial = ref<Trial | null>(null)
+const mediaLoading = ref(false)
+const mediaError = ref('')
+const audioAvailable = ref(false)
+const videoAvailable = ref(false)
+const audioMedia = ref<TrialMedia | null>(null)
+const videoMedia = ref<TrialMedia | null>(null)
+const audioUrl = ref('')
+const videoUrl = ref('')
+const audioPlayerError = ref(false)
+const videoPlayerError = ref(false)
+const selectedAudio = ref<File | null>(null)
+const selectedVideo = ref<File | null>(null)
+const audioUploading = ref(false)
+const videoUploading = ref(false)
+const reEvaluating = ref(false)
+const reEvaluatedScore = ref<number | null>(null)
+
+const AUDIO_EXTENSIONS = ['wav', 'mp3', 'm4a', 'aac', 'ogg']
+const VIDEO_EXTENSIONS = ['mp4', 'webm', 'mov', 'mkv']
+const AUDIO_MAX_BYTES = 20 * 1024 * 1024
+const VIDEO_MAX_BYTES = 200 * 1024 * 1024
 
 async function loadRows() {
   loading.value = true
@@ -52,6 +87,217 @@ function scoreClass(score: number | null) {
   if (score >= 60) return 'pass'
   return 'weak'
 }
+
+/** 仅学生本人可维护音视频：列表沿用角色 + 权限 + 本人校验 */
+function isOwnTrial(row: Trial) {
+  return (
+    isStudent.value &&
+    auth.hasPermission('trial:submit') &&
+    row.studentId === auth.user?.userId
+  )
+}
+
+function formatSize(bytes: number) {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${bytes} B`
+}
+
+function fileExtension(name: string) {
+  const index = name.lastIndexOf('.')
+  return index >= 0 ? name.slice(index + 1).toLowerCase() : ''
+}
+
+function validateMediaFile(file: File, kind: TrialMediaKind): string | null {
+  const extensions = kind === 'audio' ? AUDIO_EXTENSIONS : VIDEO_EXTENSIONS
+  const maxBytes = kind === 'audio' ? AUDIO_MAX_BYTES : VIDEO_MAX_BYTES
+  const label = kind === 'audio' ? '音频' : '视频'
+  if (!extensions.includes(fileExtension(file.name))) {
+    return `${label}仅支持 ${extensions.join(' / ')} 格式`
+  }
+  if (file.size > maxBytes) {
+    return `${label}不能超过 ${formatSize(maxBytes)}`
+  }
+  return null
+}
+
+function errorText(error: unknown, fallback: string): string {
+  const data = (error as { response?: { data?: { message?: unknown } } })?.response?.data
+  const responseMessage = data?.message
+  if (typeof responseMessage === 'string' && responseMessage.trim()) return responseMessage
+  // 拦截器对 HTTP 200 + code≠0 的业务错误会以 Error(message) 抛出
+  const message = error instanceof Error ? error.message : ''
+  if (message && message !== '请求失败' && message !== 'Network Error') return message
+  return fallback
+}
+
+function onSelectAudio(file: UploadFile) {
+  const raw = file.raw
+  if (!raw) return
+  const error = validateMediaFile(raw, 'audio')
+  if (error) {
+    selectedAudio.value = null
+    ElMessage.warning(error)
+    return
+  }
+  selectedAudio.value = raw
+}
+
+function onSelectVideo(file: UploadFile) {
+  const raw = file.raw
+  if (!raw) return
+  const error = validateMediaFile(raw, 'video')
+  if (error) {
+    selectedVideo.value = null
+    ElMessage.warning(error)
+    return
+  }
+  selectedVideo.value = raw
+}
+
+function releaseMediaUrls() {
+  if (audioUrl.value) {
+    URL.revokeObjectURL(audioUrl.value)
+    audioUrl.value = ''
+  }
+  if (videoUrl.value) {
+    URL.revokeObjectURL(videoUrl.value)
+    videoUrl.value = ''
+  }
+}
+
+function resetMediaState() {
+  releaseMediaUrls()
+  audioAvailable.value = false
+  videoAvailable.value = false
+  audioMedia.value = null
+  videoMedia.value = null
+  audioPlayerError.value = false
+  videoPlayerError.value = false
+  selectedAudio.value = null
+  selectedVideo.value = null
+  mediaError.value = ''
+  reEvaluatedScore.value = null
+}
+
+function openMedia(row: Trial) {
+  resetMediaState()
+  mediaTrial.value = row
+  mediaDrawerVisible.value = true
+  void loadMediaDetail()
+}
+
+async function loadMediaDetail() {
+  const trial = mediaTrial.value
+  if (!trial) return
+  mediaLoading.value = true
+  mediaError.value = ''
+  try {
+    const detail = await getTrial(trial.id)
+    if (mediaTrial.value?.id !== trial.id) return
+    // 兼容后端将字段放在 data 顶层或 trial 内的两种返回形态
+    audioAvailable.value = detail.audioAvailable === true || detail.trial.audioAvailable === true
+    videoAvailable.value = detail.videoAvailable === true || detail.trial.videoAvailable === true
+    if (audioAvailable.value) void loadMediaBlob('audio')
+    if (videoAvailable.value) void loadMediaBlob('video')
+  } catch (error) {
+    mediaError.value = errorText(error, '试讲详情加载失败，可直接选择文件上传')
+  } finally {
+    mediaLoading.value = false
+  }
+}
+
+async function loadMediaBlob(kind: TrialMediaKind) {
+  const trial = mediaTrial.value
+  if (!trial) return
+  try {
+    const blob = await fetchTrialMediaBlob(trial.id, kind)
+    if (mediaTrial.value?.id !== trial.id) return
+    const url = URL.createObjectURL(blob)
+    if (kind === 'audio') {
+      if (audioUrl.value) URL.revokeObjectURL(audioUrl.value)
+      audioUrl.value = url
+      audioPlayerError.value = false
+    } else {
+      if (videoUrl.value) URL.revokeObjectURL(videoUrl.value)
+      videoUrl.value = url
+      videoPlayerError.value = false
+    }
+  } catch {
+    if (kind === 'audio') audioPlayerError.value = true
+    else videoPlayerError.value = true
+  }
+}
+
+async function uploadMedia(kind: TrialMediaKind) {
+  const trial = mediaTrial.value
+  const file = kind === 'audio' ? selectedAudio.value : selectedVideo.value
+  if (!trial || !file) return
+  if (kind === 'audio') audioUploading.value = true
+  else videoUploading.value = true
+  mediaError.value = ''
+  try {
+    const media = await uploadTrialMedia(trial.id, kind, file)
+    if (kind === 'audio') {
+      audioMedia.value = media
+      audioAvailable.value = true
+      audioPlayerError.value = false
+      selectedAudio.value = null
+    } else {
+      videoMedia.value = media
+      videoAvailable.value = true
+      videoPlayerError.value = false
+      selectedVideo.value = null
+    }
+    ElMessage.success(kind === 'audio' ? '音频上传成功' : '视频上传成功')
+    await loadMediaBlob(kind)
+  } catch (error) {
+    mediaError.value = errorText(
+      error,
+      kind === 'audio' ? '音频上传失败，请稍后重试' : '视频上传失败，请稍后重试',
+    )
+  } finally {
+    if (kind === 'audio') audioUploading.value = false
+    else videoUploading.value = false
+  }
+}
+
+async function reEvaluate() {
+  const trial = mediaTrial.value
+  if (!trial) return
+  reEvaluating.value = true
+  mediaError.value = ''
+  try {
+    const report = await reEvaluateTrial(trial.id)
+    reEvaluatedScore.value = report.totalScore
+    ElMessage.success(`已按音视频重新评测，总分 ${report.totalScore.toFixed(1)}`)
+    // 列表刷新失败时保留本次评测结果，拦截器已给出提示
+    await loadRows().catch(() => undefined)
+  } catch (error) {
+    mediaError.value = errorText(error, '重新评测失败，请确认语音识别服务已启动')
+  } finally {
+    reEvaluating.value = false
+  }
+}
+
+function viewMediaReport() {
+  if (!mediaTrial.value) return
+  const trialId = mediaTrial.value.id
+  mediaDrawerVisible.value = false
+  router.push(`/reports/${trialId}`)
+}
+
+function onMediaDrawerClosed() {
+  // 关闭动画结束前又打开了另一个试讲时，不要清掉新状态
+  if (mediaDrawerVisible.value) return
+  resetMediaState()
+  mediaTrial.value = null
+  mediaLoading.value = false
+}
+
+onBeforeUnmount(() => {
+  releaseMediaUrls()
+})
 
 onMounted(async () => {
   try {
@@ -141,10 +387,13 @@ onMounted(async () => {
               <span class="mono">{{ row.createdAt }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="170" align="center">
+          <el-table-column label="操作" width="240" align="center">
             <template #default="{ row }">
               <el-button link type="primary" @click="goReport(row)">查看报告</el-button>
               <el-button link type="success" @click="goClassroom(row)">虚拟课堂</el-button>
+              <el-button v-if="isOwnTrial(row)" link type="warning" @click="openMedia(row)">
+                音视频
+              </el-button>
             </template>
           </el-table-column>
           <template #empty>
@@ -171,6 +420,175 @@ onMounted(async () => {
         />
       </section>
     </main>
+
+    <el-drawer
+      v-model="mediaDrawerVisible"
+      title="音视频上传与重新评测"
+      size="640px"
+      :close-on-click-modal="false"
+      @closed="onMediaDrawerClosed"
+    >
+      <div v-loading="mediaLoading" class="media-drawer">
+        <template v-if="mediaTrial">
+          <div class="media-trial">
+            <strong>{{ mediaTrial.taskTitle || '试讲记录' }}</strong>
+            <span class="mono">{{ mediaTrial.createdAt }}</span>
+          </div>
+
+          <el-alert
+            v-if="mediaError"
+            type="error"
+            :closable="false"
+            show-icon
+            class="media-alert"
+            :title="mediaError"
+          />
+
+          <section class="media-section">
+            <div class="media-section-head">
+              <h3>音频</h3>
+              <el-tag :type="audioAvailable ? 'success' : 'info'" size="small" effect="plain">
+                {{ audioAvailable ? '已上传' : '未上传' }}
+              </el-tag>
+            </div>
+            <p class="media-hint">支持 wav / mp3 / m4a / aac / ogg，单个不超过 20 MB。</p>
+            <div class="media-picker">
+              <el-upload
+                :auto-upload="false"
+                :show-file-list="false"
+                :disabled="audioUploading"
+                accept=".wav,.mp3,.m4a,.aac,.ogg"
+                :on-change="onSelectAudio"
+              >
+                <el-button :disabled="audioUploading">选择音频</el-button>
+              </el-upload>
+              <span class="picked-file">
+                {{
+                  selectedAudio
+                    ? `${selectedAudio.name}（${formatSize(selectedAudio.size)}）`
+                    : '未选择文件'
+                }}
+              </span>
+              <el-button
+                type="primary"
+                :loading="audioUploading"
+                :disabled="!selectedAudio || audioUploading"
+                @click="uploadMedia('audio')"
+              >
+                上传
+              </el-button>
+            </div>
+            <div v-if="audioAvailable" class="media-player">
+              <audio
+                v-if="audioUrl"
+                :src="audioUrl"
+                aria-label="试讲音频"
+                controls
+                preload="metadata"
+              ></audio>
+              <p v-else class="media-hint">
+                {{
+                  audioPlayerError
+                    ? '音频播放器加载失败，请重新上传或稍后重试。'
+                    : '正在加载音频…'
+                }}
+              </p>
+              <p class="media-meta">
+                {{
+                  audioMedia
+                    ? `${audioMedia.fileName} · ${formatSize(audioMedia.sizeBytes)}`
+                    : '已有音频'
+                }}
+              </p>
+            </div>
+          </section>
+
+          <section class="media-section">
+            <div class="media-section-head">
+              <h3>视频</h3>
+              <el-tag :type="videoAvailable ? 'success' : 'info'" size="small" effect="plain">
+                {{ videoAvailable ? '已上传' : '未上传' }}
+              </el-tag>
+            </div>
+            <p class="media-hint">支持 mp4 / webm / mov / mkv，单个不超过 200 MB。</p>
+            <div class="media-picker">
+              <el-upload
+                :auto-upload="false"
+                :show-file-list="false"
+                :disabled="videoUploading"
+                accept=".mp4,.webm,.mov,.mkv"
+                :on-change="onSelectVideo"
+              >
+                <el-button :disabled="videoUploading">选择视频</el-button>
+              </el-upload>
+              <span class="picked-file">
+                {{
+                  selectedVideo
+                    ? `${selectedVideo.name}（${formatSize(selectedVideo.size)}）`
+                    : '未选择文件'
+                }}
+              </span>
+              <el-button
+                type="primary"
+                :loading="videoUploading"
+                :disabled="!selectedVideo || videoUploading"
+                @click="uploadMedia('video')"
+              >
+                上传
+              </el-button>
+            </div>
+            <div v-if="videoAvailable" class="media-player">
+              <video
+                v-if="videoUrl"
+                :src="videoUrl"
+                aria-label="试讲视频"
+                controls
+                preload="metadata"
+              ></video>
+              <p v-else class="media-hint">
+                {{
+                  videoPlayerError
+                    ? '视频播放器加载失败，请重新上传或稍后重试。'
+                    : '正在加载视频…'
+                }}
+              </p>
+              <p class="media-meta">
+                {{
+                  videoMedia
+                    ? `${videoMedia.fileName} · ${formatSize(videoMedia.sizeBytes)}`
+                    : '已有视频'
+                }}
+              </p>
+            </div>
+          </section>
+
+          <el-divider />
+
+          <section class="media-section">
+            <div class="media-section-head">
+              <h3>重新评测</h3>
+              <el-tag type="warning" size="small" effect="plain">ASR</el-tag>
+            </div>
+            <p class="media-hint">
+              将已上传的音视频纳入评测（含 ASR 普通话维度）后重新生成报告；如语音识别服务未启动，后端会返回具体原因。
+            </p>
+            <el-alert
+              v-if="reEvaluatedScore != null"
+              type="success"
+              :closable="false"
+              show-icon
+              class="media-alert"
+            >
+              <template #title>重新评测完成，总分 {{ reEvaluatedScore.toFixed(1) }}</template>
+              <el-button link type="primary" @click="viewMediaReport">查看最新报告</el-button>
+            </el-alert>
+            <el-button type="primary" :loading="reEvaluating" @click="reEvaluate">
+              重新评测
+            </el-button>
+          </section>
+        </template>
+      </div>
+    </el-drawer>
   </div>
 </template>
 
@@ -272,5 +690,97 @@ onMounted(async () => {
   .pagination {
     justify-content: center;
   }
+}
+
+.media-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 160px;
+}
+
+.media-trial {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.media-trial strong {
+  font-size: 14px;
+  color: #1f3a52;
+}
+
+.media-alert {
+  margin-bottom: 10px;
+}
+
+.media-section {
+  padding: 16px;
+  background: #fbfdff;
+  border: 1px solid #e6eef5;
+  border-radius: 12px;
+}
+
+.media-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.media-section-head h3 {
+  margin: 0;
+  font-size: 15px;
+  color: #1f3a52;
+}
+
+.media-hint {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #8aa0b3;
+}
+
+.media-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.picked-file {
+  flex: 1;
+  min-width: 160px;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  color: #4a647b;
+}
+
+.media-player {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.media-player audio,
+.media-player video {
+  width: 100%;
+  border-radius: 8px;
+}
+
+.media-player video {
+  max-height: 280px;
+  object-fit: contain;
+  background: #000;
+}
+
+.media-meta {
+  margin: 0;
+  font-size: 12px;
+  color: #4a647b;
+  overflow-wrap: anywhere;
 }
 </style>

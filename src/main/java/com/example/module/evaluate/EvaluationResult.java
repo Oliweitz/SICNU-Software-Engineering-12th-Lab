@@ -61,7 +61,7 @@ public class EvaluationResult {
     /**
      * 音视频评测的原始素材（落 {@code evaluation_report.media_analysis_json}）
      *
-     * <p>由音视频类评测器产出，例如 ASR 的识别文本与字错率、姿态的四项指标；纯文本评测时为空。
+     * <p>由音视频类评测器产出，例如 {@code AsrEvaluator} 写入识别文本、字错率与音频时长，姿态的四项指标；纯文本评测时为空。
      */
     private Map<String, Object> mediaAnalysis;
 

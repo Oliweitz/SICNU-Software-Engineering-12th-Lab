@@ -6,7 +6,7 @@ import AppHeader from '../components/AppHeader.vue'
 import PageHeader from '../components/PageHeader.vue'
 import { useAuthStore } from '../stores/auth'
 import { getTask, type Task } from '../api/task'
-import { submitTrial, uploadTrialMedia } from '../api/trial'
+import { reEvaluateTrial, submitTrial, uploadTrialMedia } from '../api/trial'
 import { listDictItems, toLabelMap, type DictItem } from '../api/dict'
 
 const route = useRoute()
@@ -96,9 +96,11 @@ async function submit() {
       selfAssessment: form.selfAssessment,
     })
     const failed: string[] = []
+    let uploaded = false
     if (audioFile.value) {
       try {
         await uploadTrialMedia(report.trialId, 'audio', audioFile.value)
+        uploaded = true
       } catch {
         failed.push('音频')
       }
@@ -106,13 +108,22 @@ async function submit() {
     if (videoFile.value) {
       try {
         await uploadTrialMedia(report.trialId, 'video', videoFile.value)
+        uploaded = true
       } catch {
         failed.push('视频')
       }
     }
+    if (uploaded) {
+      try {
+        // 上传本身只落文件；显式重评测把音视频（ASR/姿态）纳入报告
+        await reEvaluateTrial(report.trialId)
+      } catch {
+        failed.push('重新评测')
+      }
+    }
     if (failed.length > 0) {
-      ElMessage.warning(`试讲已提交，但${failed.join('、')}上传失败，报告仍可查看`)
-    } else if (audioFile.value || videoFile.value) {
+      ElMessage.warning(`试讲已提交，但${failed.join('、')}失败，报告仍可查看`)
+    } else if (uploaded) {
       ElMessage.success('试讲已提交，音视频已上传并完成评测')
     } else {
       ElMessage.success('试讲已提交，AI 评测完成')

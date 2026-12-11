@@ -1,0 +1,120 @@
+package com.example.common.storage;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.example.common.BizException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.mock.web.MockMultipartFile;
+
+/** 本地磁盘存储：白名单、体积上限与路径穿越防护 */
+class LocalDiskStorageServiceTest {
+
+    @TempDir Path tempDir;
+
+    private StorageProperties properties;
+
+    private LocalDiskStorageService storageService;
+
+    @BeforeEach
+    void setUp() {
+        properties = new StorageProperties();
+        properties.getLocal().setBaseDir(tempDir.toString());
+        storageService = new LocalDiskStorageService(properties);
+    }
+
+    @Test
+    @DisplayName("保存音频：生成 UUID 文件名、落在分类目录下、内容可原样读回")
+    void storeAndReadAudio() {
+        byte[] content = "fake-wav-bytes".getBytes(StandardCharsets.UTF_8);
+        MockMultipartFile file = new MockMultipartFile("file", "试讲.wav", "audio/wav", content);
+
+        StoredFile stored = storageService.store(MediaKind.AUDIO, "trial-media", file);
+
+        assertTrue(stored.relativePath().startsWith("trial-media/"), stored.relativePath());
+        assertTrue(stored.relativePath().endsWith(".wav"), stored.relativePath());
+        assertFalse(stored.relativePath().contains("试讲"), "落盘路径不得使用用户提供的文件名");
+        assertTrue(Files.isRegularFile(tempDir.resolve(stored.relativePath())));
+        assertArrayEquals(content, storageService.read(stored.relativePath()));
+    }
+
+    @Test
+    @DisplayName("拒绝非白名单扩展名：伪装成音频的可执行文件")
+    void rejectsDisallowedExtension() {
+        MockMultipartFile file =
+                new MockMultipartFile("file", "payload.exe", "audio/wav", new byte[] {1, 2, 3});
+
+        BizException error =
+                assertThrows(
+                        BizException.class,
+                        () -> storageService.store(MediaKind.AUDIO, "trial-media", file));
+
+        assertTrue(error.getMessage().contains("音频仅支持"), error.getMessage());
+    }
+
+    @Test
+    @DisplayName("拒绝超过体积上限的文件")
+    void rejectsOversizedFile() {
+        properties.getLimits().setMaxAudioBytes(4);
+        storageService = new LocalDiskStorageService(properties);
+        MockMultipartFile file =
+                new MockMultipartFile("file", "big.wav", "audio/wav", new byte[] {1, 2, 3, 4, 5});
+
+        BizException error =
+                assertThrows(
+                        BizException.class,
+                        () -> storageService.store(MediaKind.AUDIO, "trial-media", file));
+
+        assertTrue(error.getMessage().contains("超过大小上限"), error.getMessage());
+    }
+
+    @Test
+    @DisplayName("路径穿越防护：../../ 与绝对路径都被拒绝")
+    void rejectsPathTraversal() {
+        assertThrows(BizException.class, () -> storageService.locate("../../windows/win.ini"));
+        assertThrows(
+                BizException.class, () -> storageService.locate("trial-media/../../../etc/passwd"));
+        assertThrows(BizException.class, () -> storageService.locate("/etc/passwd"));
+    }
+
+    @Test
+    @DisplayName("读取不存在的文件：返回 1004 业务异常而非系统异常")
+    void locateMissingFile() {
+        BizException error =
+                assertThrows(
+                        BizException.class,
+                        () -> storageService.locate("trial-media/2026-12/none.wav"));
+
+        assertTrue(error.getMessage().contains("文件不存在"), error.getMessage());
+    }
+
+    @Test
+    @DisplayName("删除文件：存在时删除成功，重复删除返回 false 不抛异常")
+    void deleteIsIdempotent() {
+        MockMultipartFile file =
+                new MockMultipartFile("file", "a.wav", "audio/wav", new byte[] {9, 9});
+
+        StoredFile stored = storageService.store(MediaKind.AUDIO, "trial-media", file);
+
+        assertTrue(storageService.delete(stored.relativePath()));
+        assertFalse(storageService.delete(stored.relativePath()));
+    }
+
+    @Test
+    @DisplayName("分类目录非法（含路径分隔符）时拒绝写入")
+    void rejectsIllegalCategory() {
+        MockMultipartFile file =
+                new MockMultipartFile("file", "a.wav", "audio/wav", new byte[] {1});
+
+        assertThrows(
+                BizException.class, () -> storageService.store(MediaKind.AUDIO, "../escape", file));
+    }
+}

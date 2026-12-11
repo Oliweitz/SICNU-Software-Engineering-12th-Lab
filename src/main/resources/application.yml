@@ -27,10 +27,9 @@ spring:
       connect-timeout: ${REDIS_CONNECT_TIMEOUT:2s}
   servlet:
     multipart:
-      # 音视频上传：音频约 5 分钟（16kHz WAV）约 10MB，视频放宽到 100MB；
-      # ASR 转写接口自身仍限制 10MB（app.asr.max-bytes）
-      max-file-size: ${UPLOAD_MAX_FILE_SIZE:100MB}
-      max-request-size: ${UPLOAD_MAX_REQUEST_SIZE:110MB}
+      # 试讲音视频上传（视频上限 200MB，见 storage.limits）；ASR 转写接口自身再校验 10MB
+      max-file-size: ${UPLOAD_MAX_FILE_SIZE:200MB}
+      max-request-size: ${UPLOAD_MAX_REQUEST_SIZE:210MB}
 
 server:
   port: 8080
@@ -117,9 +116,8 @@ auth:
     enabled: false
 
 # ------------------------------------------------------------
-# 评测引擎配置（对应 evaluate 模块）
-# 规则引擎始终启用；大模型评测为可选增强，默认关闭（避免无 Key 环境拖慢提交）
-# 启用后教学表达/内容/互动三维按「规则分 + 语义分」加权，接口失败自动回退规则分
+# 评测引擎配置（对应 evaluate 模块，迭代 2 使用）
+# 实现可插拔：rule = 规则引擎（默认，零依赖可解释）；llm = 大模型增强（需 API Key）
 # ------------------------------------------------------------
 evaluate:
   impl: rule
@@ -132,21 +130,22 @@ evaluate:
     timeout: ${EVALUATE_REMOTE_TIMEOUT:10s}
     fallback: ${EVALUATE_REMOTE_FALLBACK:true}
   llm:
-    enabled: ${LLM_ENABLED:false}
-    # OpenAI 兼容接口地址，如 https://api.deepseek.com/v1
-    base-url: ${LLM_BASE_URL:}
-    api-key: ${LLM_API_KEY:}
-    model: ${LLM_MODEL:deepseek-chat}
-    timeout: ${LLM_TIMEOUT:20s}
-    max-script-chars: ${LLM_MAX_SCRIPT_CHARS:6000}
+    base-url: ""
+    api-key: ""
 
 # ------------------------------------------------------------
-# 文件存储（试讲音视频上传，迭代 4 使用；本地磁盘模拟对象存储）
+# 文件存储（试讲音视频上传，迭代 4/5 使用；本地磁盘模拟对象存储）
+# 接口层为 common/storage/StorageService，换 MinIO/OSS 只需新增实现类
 # ------------------------------------------------------------
 storage:
   type: local
   local:
-    base-dir: ./uploads
+    base-dir: ${STORAGE_BASE_DIR:./uploads}
+  limits:
+    # 音频上限：16kHz 单声道 WAV 约 10 分钟
+    max-audio-bytes: ${STORAGE_MAX_AUDIO_BYTES:20971520}
+    # 视频上限：200MB
+    max-video-bytes: ${STORAGE_MAX_VIDEO_BYTES:209715200}
 
 # ------------------------------------------------------------
 # 系统日志运维（分区 / 保留 / 告警；多实例用 INSTANCE_ID 区分来源）
@@ -203,8 +202,10 @@ app:
     token: ${ASR_TOKEN:ai-trial-dev-asr-token}
     timeout: ${ASR_TIMEOUT:30s}
     max-bytes: ${ASR_MAX_BYTES:10485760}
+    # 识别语言：SenseVoice 支持 zh/en/yue/ja/ko，普通话评测用 zh
+    language: ${ASR_LANGUAGE:zh}
   # 教姿教态评测（人体关键点 → 直立度/走动/手势/朝向）
-  # 默认关闭：先部署关键点识别服务，再配置 endpoint 并置 enabled=true；未启用时姿态维度不参与评测
+  # 默认关闭：先部署关键点识别服务，再配置 endpoint 并置 enabled=true；未启用时回退自评量表
   posture:
     enabled: ${POSTURE_ENABLED:false}
     endpoint: ${POSTURE_ENDPOINT:}

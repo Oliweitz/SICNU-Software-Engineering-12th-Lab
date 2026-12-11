@@ -18,6 +18,9 @@ export interface Trial {
   latestReviewScore: number | null
   reviewAvgScore: number | null
   createdAt: string
+  /** 是否已上传音频/视频；详情接口新增，列表接口可能暂未返回 */
+  audioAvailable?: boolean
+  videoAvailable?: boolean
 }
 
 export interface DimensionScore {
@@ -56,6 +59,20 @@ export interface Report {
 export interface TrialDetail {
   trial: Trial
   report: Report | null
+  /** 后端可能尚未返回该字段，读取时按 false 兜底 */
+  audioAvailable?: boolean
+  videoAvailable?: boolean
+}
+
+export type TrialMediaKind = 'audio' | 'video'
+
+/** 试讲音视频元信息（POST /trials/{id}/media 返回） */
+export interface TrialMedia {
+  trialId: number
+  kind: TrialMediaKind
+  fileName: string
+  sizeBytes: number
+  url: string
 }
 
 /** 试讲直播 / 观摩信息（题目需求 3.3） */
@@ -115,30 +132,43 @@ export async function getTrialLive(trialId: number): Promise<LiveStream> {
   return response.data.data
 }
 
-/** 上传试讲音视频（音频为 WAV 时会同步 ASR 并重新评测） */
+/** 音视频上传/下载与重评测可能远超普通接口耗时，单独放宽超时 */
+const MEDIA_TIMEOUT = 5 * 60 * 1000
+
+/** 上传试讲音频或视频（multipart，字段名 file；kind 走 query 参数） */
 export async function uploadTrialMedia(
   trialId: number,
-  kind: 'audio' | 'video',
+  kind: TrialMediaKind,
   file: File,
-): Promise<Report> {
-  const form = new FormData()
-  form.append('kind', kind)
-  form.append('file', file)
-  const response = await http.post<ApiResult<Report>>(`/trials/${trialId}/media`, form, {
-    // ASR 转写可能较慢，单独放宽超时
-    timeout: 120000,
+): Promise<TrialMedia> {
+  const formData = new FormData()
+  formData.append('file', file)
+  const response = await http.post<ApiResult<TrialMedia>>(`/trials/${trialId}/media`, formData, {
+    params: { kind },
+    timeout: MEDIA_TIMEOUT,
   })
   return response.data.data
 }
 
-/** 以 blob 方式拉取音视频（携带 JWT），供 <audio>/<video> 回放 */
-export async function fetchTrialMedia(
+/**
+ * 以二进制方式拉取试讲音视频。
+ * 该接口需要 Authorization 头，因此不能把 URL 直接交给媒体元素，必须转成 blob URL 再播放。
+ */
+export async function fetchTrialMediaBlob(
   trialId: number,
-  kind: 'audio' | 'video',
+  kind: TrialMediaKind,
 ): Promise<Blob> {
-  const response = await http.get(`/trials/${trialId}/media/${kind}`, {
+  const response = await http.get<Blob>(`/trials/${trialId}/media/${kind}`, {
     responseType: 'blob',
-    timeout: 120000,
+    timeout: MEDIA_TIMEOUT,
   })
-  return response.data as Blob
+  return response.data
+}
+
+/** 将已上传的音视频纳入评测并重新生成报告（仅试讲本人或管理员） */
+export async function reEvaluateTrial(trialId: number): Promise<Report> {
+  const response = await http.post<ApiResult<Report>>(`/trials/${trialId}/re-evaluate`, null, {
+    timeout: MEDIA_TIMEOUT,
+  })
+  return response.data.data
 }
