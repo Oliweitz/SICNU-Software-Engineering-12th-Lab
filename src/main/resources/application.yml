@@ -117,14 +117,20 @@ auth:
     enabled: false
 
 # ------------------------------------------------------------
-# 评测引擎配置（对应 evaluate 模块，迭代 2 使用）
-# 实现可插拔：rule = 规则引擎（默认，零依赖可解释）；llm = 大模型增强（需 API Key）
+# 评测引擎配置（对应 evaluate 模块）
+# 规则引擎始终启用；大模型评测为可选增强，默认关闭（避免无 Key 环境拖慢提交）
+# 启用后教学表达/内容/互动三维按「规则分 + 语义分」加权，接口失败自动回退规则分
 # ------------------------------------------------------------
 evaluate:
   impl: rule
   llm:
-    base-url: ""
-    api-key: ""
+    enabled: ${LLM_ENABLED:false}
+    # OpenAI 兼容接口地址，如 https://api.deepseek.com/v1
+    base-url: ${LLM_BASE_URL:}
+    api-key: ${LLM_API_KEY:}
+    model: ${LLM_MODEL:deepseek-chat}
+    timeout: ${LLM_TIMEOUT:20s}
+    max-script-chars: ${LLM_MAX_SCRIPT_CHARS:6000}
 
 # ------------------------------------------------------------
 # 文件存储（试讲音视频上传，迭代 4 使用；本地磁盘模拟对象存储）
