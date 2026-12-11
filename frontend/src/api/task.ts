@@ -21,6 +21,9 @@ export interface Task {
   title: string
   clazzId: number
   clazzName: string | null
+  /** 指定小组 id；为空表示发给全班 */
+  groupId: number | null
+  groupName: string | null
   subject: string
   stage: string
   textbookVersion: string | null
@@ -45,6 +48,8 @@ export interface TaskSaveRequest {
   mode: string
   durationMinutes: number
   deadline?: string | null
+  /** 仅发给指定小组；null / 不传表示发给全班 */
+  groupId?: number | null
   rubric: Rubric
 }
 
