@@ -1,6 +1,8 @@
 # 本地 ASR 接入指南（SenseVoice）
 
-> 适用版本：2026-12-08 起。提供独立「WAV → 文本」接口，并已接入试讲音视频上传/评测链路（`POST /api/v1/trials/{id}/media` 上传 WAV 后同步转写，`AsrEvaluator` 按 CER 计入教学表达维度并重算报告）。
+> 适用版本：2026-12-08 起。提供两处入口：① 独立的「WAV → 文本」接口 `POST /api/v1/asr/transcribe`；
+> ② **已接入试讲评测链路**——学生上传试讲音视频后调用 `POST /api/v1/trials/{id}/re-evaluate`，
+> 由 `AsrEvaluator` 转写 → 计算字错率 CER → 计入「教学表达」维度（权重 40）。见技术方案 §6.4。
 > 模型权重不提交仓库（`asr-service/models/` 已 gitignore），首次使用需下载。
 
 ## 1. 架构
@@ -142,10 +144,12 @@ $s.Dispose()
 
 ## 6. 已知限制与后续
 
-- 只接受 16kHz WAV；浏览器录音默认 44.1/48kHz，前端接入时需转码或使用 AudioWorklet 重采样。
+- 只接受 16kHz WAV；浏览器录音默认 44.1/48kHz，前端接入时需转码或使用 AudioWorklet 重采样（非 WAV 上传时只保存文件、评测回退纯文本分）。
 - 仅 CPU 推理；int8 模型约 239MB，运行内存通常 1GB+。
-- 当前是独立转写接口，未写入 `trial.script_text`，也未触发 `AsrEvaluator`；后续接入时建议：
-  1. 新增音频上传/存储（本地磁盘模拟对象存储）；
-  2. 提交试讲时调用转写，原文与 ASR 文本分别保存；
-  3. 用 CER（字错率）与置信度实现 `AsrEvaluator`，按技术方案 6.4 与规则分加权。
+- **评测链路已接入**（2026-12-08）：
+  1. 音频上传/存储已实现（`common/storage`，`POST /api/v1/trials/{id}/media?kind=audio`）；
+  2. 评测时由 `AsrEvaluator` 读取 `trial.audio_path` → 转写 → `CerCalculator` 计算字错率 → 教学表达维度权重 40；
+  3. 转写文本、CER、音频时长落入 `evaluation_report.media_analysis_json`，`evaluator_type` 记 `ASR`/`HYBRID`；
+     sidecar 不可用时自动退化为纯文本分（不报错）。
+  4. 后续可补：置信度/通顺度加权、逐句对齐（当前按整篇 CER）、多段音频拼接。
 - 模型权重不提交仓库；换机器需重新执行 `npm run download-models`。

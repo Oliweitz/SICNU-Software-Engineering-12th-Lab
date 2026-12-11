@@ -1,5 +1,6 @@
 package com.example.module.evaluate.impl;
 
+import com.example.common.BizException;
 import com.example.module.evaluate.Dimension;
 import com.example.module.evaluate.DimensionScore;
 import com.example.module.evaluate.EvaluationResult;
@@ -7,24 +8,41 @@ import com.example.module.evaluate.Evaluator;
 import com.example.module.evaluate.IssueItem;
 import com.example.module.evaluate.IssueLevel;
 import com.example.module.evaluate.TrialContext;
+import com.example.module.evaluate.config.PostureProperties;
+import com.example.module.evaluate.support.MediaFileLocator;
+import com.example.module.evaluate.support.PoseEstimationClient;
+import com.example.module.evaluate.support.PoseFrame;
+import com.example.module.evaluate.support.PostureMetrics;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 
 /**
- * 教姿教态评测器（降级实现）：视频关键点分析尚未接入，暂按自评量表折算
+ * 教姿教态评测器（迭代 5）：优先使用人体关键点客观分析，缺失时回退自评量表
  *
- * <p>设计目标是对试讲视频 FFmpeg 抽帧 → 人体关键点 → 躯干直立度、走动幅度、手势活跃度、面向朝向， 换算为姿态分。当前工程没有本地关键点模型，按技术方案 6.4
- * 的保底策略，先使用学生提交时录入的 自评量表 {@code selfAssessment.posture}（1~5）折算为姿态分：
+ * <p>数据链路（技术方案 §6.4）：
  *
- * <ul>
- *   <li>1 分 → 50，2 分 → 62.5，3 分 → 75，4 分 → 87.5，5 分 → 100
- *   <li>未填写自评或取值越界时返回空结果，引擎将该维度排除在总分与报告之外，不记 0 分
- * </ul>
+ * <pre>
+ * trial.video_path → MediaFileLocator → PoseEstimationClient（本地 MediaPipe / 云端人体分析）
+ *                  → PostureMetrics（纯算法）→ DimensionScore(posture) + 改进建议
+ * </pre>
  *
- * <p>自评只是**降级数据源**，报告中会附带 INFO 提示；接入视频姿态分析后，应以客观指标覆盖本实现。
+ * <p><b>降级策略</b>：未启用关键点分析（{@code app.posture.enabled=false}）、未上传视频、未配置关键点服务、
+ * 识别超时或返回空结果时，回退到学生提交时录入的自评量表 {@code selfAssessment.posture}（1~5 折算为 50~100）；
+ * 自评也未填写时返回空结果，姿态维度不参与加权——引擎按剩余权重自动归一化，**不会把「没测」记成 0 分**。
+ *
+ * <p>本评测器独占 posture 维度（权重 100）。
  */
+@Slf4j
 @Component
+@RequiredArgsConstructor
 public class PostureEvaluator implements Evaluator {
 
     /** 教姿教态维度独占权重 */
@@ -37,6 +55,12 @@ public class PostureEvaluator implements Evaluator {
 
     private static final int MAX_RATING = 5;
 
+    private final PostureProperties properties;
+
+    private final MediaFileLocator mediaFileLocator;
+
+    private final ObjectProvider<PoseEstimationClient> poseEstimationClient;
+
     @Override
     public Map<Dimension, Integer> contributions() {
         return Map.of(Dimension.POSTURE, POSTURE_WEIGHT);
@@ -44,6 +68,99 @@ public class PostureEvaluator implements Evaluator {
 
     @Override
     public EvaluationResult evaluate(TrialContext ctx) {
+        EvaluationResult objective = evaluateByPose(ctx);
+        if (objective != null) {
+            return objective;
+        }
+        // 视频姿态数据不可用：回退到自评量表（技术方案 §6.4 保底方案）
+        return evaluateBySelfAssessment(ctx);
+    }
+
+    /** 视频关键点客观分析；无法产出时返回 {@code null}，由自评量表回退 */
+    private EvaluationResult evaluateByPose(TrialContext ctx) {
+        if (!properties.isEnabled()) {
+            return null;
+        }
+        if (ctx == null || !StringUtils.hasText(ctx.getVideoPath())) {
+            // 未上传视频：教姿教态无客观数据来源
+            return null;
+        }
+        PoseEstimationClient client = poseEstimationClient.getIfAvailable();
+        if (client == null || !client.available()) {
+            log.debug("未配置人体关键点识别服务，改按自评量表折算：taskId={}", ctx.getTaskId());
+            return null;
+        }
+        Path video;
+        try {
+            video = mediaFileLocator.locate(ctx.getVideoPath());
+        } catch (BizException e) {
+            log.warn(
+                    "定位试讲视频失败，改按自评量表折算：videoPath={}, reason={}",
+                    ctx.getVideoPath(),
+                    e.getMessage());
+            return null;
+        }
+        List<PoseFrame> frames;
+        try {
+            frames = client.analyze(video);
+        } catch (Exception e) {
+            log.warn("人体关键点识别失败，改按自评量表折算：taskId={}, reason={}", ctx.getTaskId(), e.getMessage());
+            return null;
+        }
+        Optional<PostureMetrics.Result> metrics = PostureMetrics.evaluate(frames);
+        if (metrics.isEmpty()) {
+            log.info(
+                    "关键点数据不足（{} 帧），改按自评量表折算：taskId={}",
+                    frames == null ? 0 : frames.size(),
+                    ctx.getTaskId());
+            return null;
+        }
+
+        PostureMetrics.Result result = metrics.get();
+        List<IssueItem> issues = new ArrayList<>();
+        for (String finding : result.findings()) {
+            issues.add(
+                    IssueItem.builder()
+                            .dimension(Dimension.POSTURE.getKey())
+                            .level(IssueLevel.WARN)
+                            .title("教姿教态可改进")
+                            .detail(finding)
+                            .suggestion("对照示范视频练习：站姿居中、手势配合讲解节奏、讲解时面向学生。")
+                            .build());
+        }
+        log.info(
+                "教姿教态评测完成：taskId={}, upright={}, walking={}, gesture={}, facing={}, score={}",
+                ctx.getTaskId(),
+                result.upright(),
+                result.walking(),
+                result.gesture(),
+                result.facing(),
+                result.score());
+
+        return EvaluationResult.builder()
+                .dimensions(
+                        List.of(
+                                DimensionScore.builder()
+                                        .key(Dimension.POSTURE.getKey())
+                                        .name(Dimension.POSTURE.getName())
+                                        .score(result.score())
+                                        .build()))
+                .issues(issues)
+                .evaluators(List.of(code()))
+                .mediaAnalysis(
+                        Map.of(
+                                "posture",
+                                Map.of(
+                                        "upright", result.upright(),
+                                        "walking", result.walking(),
+                                        "gesture", result.gesture(),
+                                        "facing", result.facing(),
+                                        "frames", frames.size())))
+                .build();
+    }
+
+    /** 自评量表回退：posture 1~5 折算为 50~100；未填写或越界时返回空结果 */
+    private EvaluationResult evaluateBySelfAssessment(TrialContext ctx) {
         Map<String, Integer> selfAssessment = ctx == null ? null : ctx.getSelfAssessment();
         if (selfAssessment == null) {
             return EvaluationResult.empty();
@@ -53,6 +170,7 @@ public class PostureEvaluator implements Evaluator {
             // 无自评或取值越界：不产出该维度分，由引擎按未评测处理
             return EvaluationResult.empty();
         }
+        log.info("视频姿态数据不可用，教姿教态按自评量表折算：taskId={}, rating={}", ctx.getTaskId(), rating);
         return EvaluationResult.builder()
                 .totalScore(0)
                 .dimensions(
@@ -61,7 +179,6 @@ public class PostureEvaluator implements Evaluator {
                                         .key(Dimension.POSTURE.getKey())
                                         .name(Dimension.POSTURE.getName())
                                         .score(scoreOf(rating))
-                                        .weight(0)
                                         .build()))
                 .issues(
                         List.of(
@@ -69,8 +186,8 @@ public class PostureEvaluator implements Evaluator {
                                         .dimension(Dimension.POSTURE.getKey())
                                         .level(IssueLevel.INFO)
                                         .title("教姿教态暂按自评折算")
-                                        .detail("视频姿态分析尚未接入，当前使用自评量表 " + rating + "/5 折算")
-                                        .suggestion("上传包含全身的试讲视频后，可获得站姿、走动与手势的客观分析。")
+                                        .detail("视频姿态分析不可用，当前使用自评量表 " + rating + "/5 折算")
+                                        .suggestion("上传包含全身的试讲视频并启用姿态分析后，可获得站姿、走动与手势的客观分析。")
                                         .build()))
                 .build();
     }

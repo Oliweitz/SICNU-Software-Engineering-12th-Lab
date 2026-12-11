@@ -1,10 +1,11 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import * as echarts from 'echarts'
 import { ElMessage } from 'element-plus'
 import AppHeader from '../components/AppHeader.vue'
 import PageHeader from '../components/PageHeader.vue'
+import EmptyState from '../components/EmptyState.vue'
 import { useAuthStore } from '../stores/auth'
 import { listClazzes, type Clazz } from '../api/clazz'
 import {
@@ -303,7 +304,8 @@ onBeforeUnmount(() => {
               <h2>班级排行榜</h2>
               <span>共 {{ classStats.leaderboard.length }} 人参与</span>
             </div>
-            <el-table :data="classStats.leaderboard" size="small" max-height="330">
+            <div class="table-scroll table-scroll--compact">
+              <el-table :data="classStats.leaderboard" size="small" max-height="330">
               <el-table-column label="排名" width="60" align="center">
                 <template #default="{ row }">
                   <span class="rank" :class="{ top: row.rank <= 3 }">{{ row.rank }}</span>
@@ -332,7 +334,8 @@ onBeforeUnmount(() => {
               <template #empty>
                 <el-empty description="暂无评测数据" :image-size="60" />
               </template>
-            </el-table>
+              </el-table>
+            </div>
           </section>
         </div>
       </template>
@@ -370,12 +373,46 @@ onBeforeUnmount(() => {
           </section>
         </div>
 
+        <section class="panel weakness-panel">
+          <div class="panel-head">
+            <h2>薄弱项与推荐练习</h2>
+            <span>{{ (studentStats.weakDimensions?.length ?? 0) }} 项待提高</span>
+          </div>
+          <EmptyState
+            v-if="!(studentStats.weakDimensions?.length)"
+            title="暂无明显薄弱项"
+            description="至少完成一次试讲评测后，系统会按维度均分挑出低于 80 分的薄弱项，并推荐对应题库练习。"
+          />
+          <template v-else>
+            <ul class="weakness-list">
+              <li v-for="item in studentStats.weakDimensions" :key="item.key">
+                <strong>{{ item.name }}</strong>
+                <span class="weakness-score">{{ item.avgScore.toFixed(1) }} 分</span>
+                <p>{{ item.reason }}</p>
+              </li>
+            </ul>
+            <el-divider content-position="left">推荐题库</el-divider>
+            <el-table
+              v-if="studentStats.recommendedQuestions?.length"
+              :data="studentStats.recommendedQuestions"
+              size="small"
+            >
+              <el-table-column prop="content" label="题目" min-width="320" />
+              <el-table-column prop="type" label="类型" width="120" />
+              <el-table-column prop="stage" label="学段" width="100" />
+              <el-table-column prop="reason" label="推荐理由" min-width="220" />
+            </el-table>
+            <p v-else class="weakness-empty">题库暂无匹配题目，可联系管理员补充题库。</p>
+          </template>
+        </section>
+
         <section class="panel progress-table">
           <div class="panel-head">
             <h2>历史试讲</h2>
             <span>{{ studentStats.progress.length }} 次</span>
           </div>
-          <el-table :data="[...studentStats.progress].reverse()" size="small">
+          <div class="table-scroll table-scroll--compact">
+            <el-table :data="[...studentStats.progress].reverse()" size="small">
             <el-table-column label="任务" min-width="240">
               <template #default="{ row }">
                 <el-button link type="primary" @click="router.push(`/reports/${row.trialId}`)">
@@ -399,7 +436,8 @@ onBeforeUnmount(() => {
                 :image-size="60"
               />
             </template>
-          </el-table>
+            </el-table>
+          </div>
         </section>
       </template>
 
@@ -418,7 +456,7 @@ onBeforeUnmount(() => {
 }
 
 .page-main {
-  width: min(var(--page-wide), calc(100% - 64px));
+  width: min(var(--page-wide), calc(100% - var(--page-inline)));
   padding: 30px 0 56px;
   margin: 0 auto;
 }
@@ -500,6 +538,11 @@ onBeforeUnmount(() => {
   margin-bottom: 16px;
 }
 
+/* 排行榜表格在窄屏滚动，不能反过来把栅格列撑宽 */
+.chart-grid > * {
+  min-width: 0;
+}
+
 .panel {
   padding: 18px 20px;
   background: #fff;
@@ -522,6 +565,44 @@ onBeforeUnmount(() => {
 
 .panel-head span {
   font-size: 12px;
+  color: #8aa0b3;
+}
+
+.weakness-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 10px;
+}
+
+.weakness-list li {
+  padding: 10px 12px;
+  border: 1px solid #e6eef5;
+  border-radius: 8px;
+  background: #fafcfe;
+}
+
+.weakness-list strong {
+  color: #1f3a52;
+}
+
+.weakness-score {
+  margin-left: 8px;
+  font-weight: 600;
+  color: #c0392b;
+}
+
+.weakness-list p {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: #5c7386;
+  line-height: 1.6;
+}
+
+.weakness-empty {
+  margin: 0;
+  font-size: 13px;
   color: #8aa0b3;
 }
 
@@ -574,6 +655,7 @@ onBeforeUnmount(() => {
   color: #4a647b;
 }
 
+/* lg：统计卡片与全局指标减少列数，图表改单列 */
 @media (max-width: 1200px) {
   .summary-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -585,6 +667,57 @@ onBeforeUnmount(() => {
 
   .chart-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* md：弹窗式标题栏与图表区留白收紧 */
+@media (max-width: 900px) {
+  .panel-head {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+  }
+
+  .chart {
+    height: 280px;
+  }
+}
+
+/* sm：汇总卡与全局指标两列，图表降低到 200px 避免挤压 */
+@media (max-width: 640px) {
+  .page-main {
+    padding: 20px 0 40px;
+  }
+
+  .class-select {
+    width: 100%;
+  }
+
+  .global-strip,
+  .summary-grid,
+  .student-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    padding: 12px 14px;
+  }
+
+  .summary-grid {
+    padding: 0;
+  }
+
+  .summary-card {
+    padding: 14px;
+  }
+
+  .summary-card strong {
+    font-size: 20px;
+  }
+
+  .panel {
+    padding: 16px;
+  }
+
+  .chart {
+    height: 200px;
   }
 }
 </style>

@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import AppHeader from '../components/AppHeader.vue'
@@ -154,7 +154,7 @@ onMounted(async () => {
 }
 
 .page-main {
-  width: min(var(--page-narrow), calc(100% - 64px));
+  width: min(var(--page-narrow), calc(100% - var(--page-inline)));
   padding: 30px 0 56px;
   margin: 0 auto;
 }
@@ -212,9 +212,31 @@ onMounted(async () => {
   margin-top: 18px;
 }
 
+/* md：资料双栏改单栏 */
 @media (max-width: 900px) {
   .profile-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* sm：卡片留白收紧，长文本可换行 */
+@media (max-width: 640px) {
+  .page-main {
+    padding: 20px 0 40px;
+  }
+
+  .panel {
+    padding: 16px;
+  }
+
+  .info-list div {
+    gap: 12px;
+    align-items: flex-start;
+  }
+
+  .info-list dd {
+    text-align: right;
+    word-break: break-word;
   }
 }
 </style>

@@ -32,5 +32,11 @@ public class TrialVO {
     /** 教师评分平均值 */
     private BigDecimal reviewAvgScore;
 
+    /** 是否已上传试讲音频（有音频才会启用 ASR 普通话评测） */
+    private Boolean audioAvailable;
+
+    /** 是否已上传试讲视频 */
+    private Boolean videoAvailable;
+
     private LocalDateTime createdAt;
 }

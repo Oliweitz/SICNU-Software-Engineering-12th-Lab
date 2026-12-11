@@ -1,85 +1,97 @@
 package com.example.module.evaluate.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
-import com.example.module.evaluate.DimensionScore;
-import com.example.module.evaluate.EvaluationResult;
+import com.example.common.storage.StorageService;
+import com.example.module.asr.config.AsrProperties;
 import com.example.module.evaluate.TrialContext;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 语音评测器单元测试：CER 计算、归一化与「无转写即不参与评测」约定 */
+/**
+ * 普通话评测器：降级行为与打分档位
+ *
+ * <p>不触网：只验证「无音频 / 未启用时返回 null（引擎按剩余权重归一化）」与字错率档位映射。 转写链路本身由 {@code AsrController} 的接口测试与 sidecar
+ * 联调覆盖。
+ */
 class AsrEvaluatorTest {
 
-    private final AsrEvaluator evaluator = new AsrEvaluator();
+    private final AsrProperties properties = new AsrProperties();
+
+    private final StorageService storageService =
+            new StorageService() {
+                @Override
+                public com.example.common.storage.StoredFile store(
+                        com.example.common.storage.MediaKind kind,
+                        String category,
+                        org.springframework.web.multipart.MultipartFile file) {
+                    throw new UnsupportedOperationException("本用例不应触发上传");
+                }
+
+                @Override
+                public java.nio.file.Path locate(String relativePath) {
+                    throw new UnsupportedOperationException("本用例不应触发文件读取");
+                }
+
+                @Override
+                public byte[] read(String relativePath) {
+                    throw new UnsupportedOperationException("本用例不应触发文件读取");
+                }
+
+                @Override
+                public boolean delete(String relativePath) {
+                    return false;
+                }
+            };
 
     @Test
-    @DisplayName("未提供转写文本：返回空结果，由引擎按剩余权重归一化")
-    void noTranscriptProducesEmptyResult() {
-        EvaluationResult result =
-                evaluator.evaluate(TrialContext.builder().scriptText("同学们好，今天我们学习分数").build());
+    @DisplayName("未上传音频：不产出普通话分（返回 null，由引擎按剩余权重归一化）")
+    void returnsNullWhenNoAudio() {
+        AsrEvaluator evaluator = new AsrEvaluator(null, storageService, properties);
 
-        assertFalse(result.evaluated());
-        assertTrue(result.getDimensions().isEmpty());
+        TrialContext context =
+                TrialContext.builder().taskId(1L).scriptText("同学们好，今天我们来学习分数的初步认识。").build();
+
+        assertNull(evaluator.evaluate(context));
     }
 
     @Test
-    @DisplayName("转写与试讲稿一致：字错率为 0，教学表达得满分")
-    void identicalTranscriptScoresFull() {
-        EvaluationResult result =
-                evaluator.evaluate(
-                        TrialContext.builder()
-                                .scriptText("同学们好今天我们学习分数")
-                                .asrTranscript("同学们好，今天我们学习分数。")
-                                .build());
+    @DisplayName("ASR 全局关闭：即使有音频也不产出普通话分")
+    void returnsNullWhenAsrDisabled() {
+        properties.setEnabled(false);
+        AsrEvaluator evaluator = new AsrEvaluator(null, storageService, properties);
 
-        assertTrue(result.evaluated());
-        DimensionScore dimension = result.getDimensions().get(0);
-        assertEquals("expression", dimension.getKey());
-        assertEquals(100.0, dimension.getScore());
-        assertTrue(result.getIssues().isEmpty());
+        TrialContext context =
+                TrialContext.builder()
+                        .taskId(1L)
+                        .scriptText("同学们好，今天我们来学习分数的初步认识。")
+                        .audioPath("trial-media/2026-12/demo.wav")
+                        .build();
+
+        assertNull(evaluator.evaluate(context));
     }
 
     @Test
-    @DisplayName("识别文本差异较大：得分下降并生成问题建议")
-    void divergentTranscriptLowersScoreAndAddsIssue() {
-        EvaluationResult result =
-                evaluator.evaluate(
-                        TrialContext.builder()
-                                .scriptText("同学们今天我们来学习分数的初步认识")
-                                .asrTranscript("今天天气很好")
-                                .build());
-
-        assertTrue(result.evaluated());
-        assertEquals(50.0, result.getDimensions().get(0).getScore());
-        assertFalse(result.getIssues().isEmpty());
-    }
-
-    @Test
-    @DisplayName("CER = 编辑距离 ÷ 试讲稿长度")
-    void characterErrorRate() {
-        assertEquals(0.0, AsrEvaluator.characterErrorRate("abcd", "abcd"), 1e-9);
-        assertEquals(0.25, AsrEvaluator.characterErrorRate("abcd", "abxd"), 1e-9);
-        assertEquals(1.0, AsrEvaluator.characterErrorRate("abcd", ""), 1e-9);
-    }
-
-    @Test
-    @DisplayName("归一化去除环节标记、标点与空白")
-    void normalizeRemovesMarkersAndPunctuation() {
-        assertEquals("导入同学们好", AsrEvaluator.normalize("[导入] 同学们好！"));
-        assertEquals("", AsrEvaluator.normalize(null));
-    }
-
-    @Test
-    @DisplayName("CER 分段映射到普通话分")
+    @DisplayName("字错率档位映射：≤3% 优秀 95 分，>25% 55 分")
     void scoreMapping() {
-        assertEquals(100.0, AsrEvaluator.scoreOfCer(0.1));
-        assertEquals(90.0, AsrEvaluator.scoreOfCer(0.25));
-        assertEquals(80.0, AsrEvaluator.scoreOfCer(0.4));
-        assertEquals(70.0, AsrEvaluator.scoreOfCer(0.55));
-        assertEquals(60.0, AsrEvaluator.scoreOfCer(0.7));
-        assertEquals(50.0, AsrEvaluator.scoreOfCer(0.9));
+        assertEquals(95, AsrEvaluator.scoreOfCer(0.0));
+        assertEquals(95, AsrEvaluator.scoreOfCer(0.03));
+        assertEquals(90, AsrEvaluator.scoreOfCer(0.05));
+        assertEquals(82, AsrEvaluator.scoreOfCer(0.10));
+        assertEquals(74, AsrEvaluator.scoreOfCer(0.15));
+        assertEquals(65, AsrEvaluator.scoreOfCer(0.25));
+        assertEquals(55, AsrEvaluator.scoreOfCer(0.60));
+    }
+
+    @Test
+    @DisplayName("贡献契约：教学表达维度内权重 40（与规则分 60 加权合并）")
+    void contributionWeight() {
+        AsrEvaluator evaluator = new AsrEvaluator(null, storageService, properties);
+
+        assertEquals(
+                40,
+                evaluator.contributions().get(com.example.module.evaluate.Dimension.EXPRESSION));
+        assertEquals("ASR", evaluator.code());
     }
 }

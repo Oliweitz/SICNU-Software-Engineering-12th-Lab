@@ -137,4 +137,23 @@ h1 {
   width: 100%;
   height: 42px;
 }
+
+/* sm：认证结果卡片贴近屏幕，避免 320px 下溢出 */
+@media (max-width: 640px) {
+  .callback-page {
+    padding: 16px;
+  }
+
+  .callback-card {
+    padding: 32px 20px;
+  }
+
+  .message {
+    font-size: 13px;
+  }
+
+  .back-button {
+    height: 44px;
+  }
+}
 </style>

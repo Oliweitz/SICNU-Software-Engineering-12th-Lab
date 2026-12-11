@@ -121,6 +121,7 @@ function logout() {
 .brand-copy {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   line-height: 1.35;
 }
 
@@ -153,9 +154,7 @@ function logout() {
   .brand-copy span {
     display: none;
   }
-}
 
-@media (max-width: 760px) {
   .user-menu {
     gap: 4px;
   }
@@ -163,6 +162,30 @@ function logout() {
   .user-menu .el-tag,
   .user-name {
     display: none;
+  }
+}
+
+/* sm：操作项换行到第二行，避免文字按钮把页头撑出横向滚动 */
+@media (max-width: 640px) {
+  .app-header {
+    height: auto;
+    min-height: 68px;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    padding: 8px 16px;
+  }
+
+  .brand-copy strong {
+    overflow: hidden;
+    font-size: 14px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .user-menu {
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
   }
 }
 </style>

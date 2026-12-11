@@ -3,6 +3,7 @@ package com.example.module.evaluate;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -50,6 +51,21 @@ public class EvaluationResult {
     private List<IssueItem> issues;
 
     /**
+     * 实际产出分数的评测器代号（{@code RULE} / {@code ASR} / {@code POSTURE} / {@code LLM}）
+     *
+     * <p>由 {@link EvaluationEngine} 填充：单评测器记为自身代号，多评测器（规则 + 语音 + 姿态）记为 {@code HYBRID}， 落库到 {@code
+     * evaluation_report.evaluator_type}。
+     */
+    private List<String> evaluators;
+
+    /**
+     * 音视频评测的原始素材（落 {@code evaluation_report.media_analysis_json}）
+     *
+     * <p>由音视频类评测器产出，例如 {@code AsrEvaluator} 写入识别文本、字错率与音频时长，姿态的四项指标；纯文本评测时为空。
+     */
+    private Map<String, Object> mediaAnalysis;
+
+    /**
      * 本次评测是否真的产出了分数
      *
      * <p>派生自 {@link #dimensions} 是否为空，不额外序列化到 JSON——避免与 {@code dimensions} 形成冗余状态， 也避免前后端契约（技术方案
@@ -68,6 +84,8 @@ public class EvaluationResult {
                 .totalScore(0)
                 .dimensions(new ArrayList<>())
                 .issues(new ArrayList<>())
+                .evaluators(new ArrayList<>())
+                .mediaAnalysis(new java.util.LinkedHashMap<>())
                 .build();
     }
 }

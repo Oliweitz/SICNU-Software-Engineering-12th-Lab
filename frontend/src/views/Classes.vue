@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AppHeader from '../components/AppHeader.vue'
@@ -497,7 +497,8 @@ onMounted(async () => {
       </section>
 
       <section class="panel table-panel">
-        <el-table v-loading="loading" :data="rows" row-key="id" size="default">
+        <div class="table-scroll table-scroll--wide">
+          <el-table v-loading="loading" :data="rows" row-key="id" size="default">
           <el-table-column label="班级名称" min-width="180">
             <template #default="{ row }">
               <strong>{{ row.name }}</strong>
@@ -541,7 +542,8 @@ onMounted(async () => {
               @action="openCreate"
             />
           </template>
-        </el-table>
+          </el-table>
+        </div>
 
         <el-pagination
           v-model:current-page="pageNum"
@@ -597,36 +599,38 @@ onMounted(async () => {
         <el-button v-if="canManage" type="primary" @click="openAddStudents">添加学生</el-button>
       </div>
 
-      <el-table v-loading="memberLoading" :data="members" row-key="studentId" size="small">
-        <el-table-column label="学号" prop="username" width="120" />
-        <el-table-column label="姓名" prop="realName" width="100" />
-        <el-table-column label="专业" min-width="120">
-          <template #default="{ row }">
-            {{ majorLabels[row.major ?? ''] ?? row.major ?? '—' }}
+      <div class="table-scroll">
+        <el-table v-loading="memberLoading" :data="members" row-key="studentId" size="small">
+          <el-table-column label="学号" prop="username" width="120" />
+          <el-table-column label="姓名" prop="realName" width="100" />
+          <el-table-column label="专业" min-width="120">
+            <template #default="{ row }">
+              {{ majorLabels[row.major ?? ''] ?? row.major ?? '—' }}
+            </template>
+          </el-table-column>
+          <el-table-column label="年级" width="90">
+            <template #default="{ row }">
+              {{ gradeLabels[row.grade ?? ''] ?? row.grade ?? '—' }}
+            </template>
+          </el-table-column>
+          <el-table-column label="入班时间" width="160">
+            <template #default="{ row }">
+              <span class="mono">{{ row.joinedAt }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column v-if="canManage" label="操作" width="80" align="center">
+            <template #default="{ row }">
+              <el-button link type="danger" @click="removeMember(row)">移出</el-button>
+            </template>
+          </el-table-column>
+          <template #empty>
+            <EmptyState
+              description="班级暂无成员"
+              :hint="canManage ? '点击右上角「添加学生」按学号搜索并加入班级。' : ''"
+            />
           </template>
-        </el-table-column>
-        <el-table-column label="年级" width="90">
-          <template #default="{ row }">
-            {{ gradeLabels[row.grade ?? ''] ?? row.grade ?? '—' }}
-          </template>
-        </el-table-column>
-        <el-table-column label="入班时间" width="160">
-          <template #default="{ row }">
-            <span class="mono">{{ row.joinedAt }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column v-if="canManage" label="操作" width="80" align="center">
-          <template #default="{ row }">
-            <el-button link type="danger" @click="removeMember(row)">移出</el-button>
-          </template>
-        </el-table-column>
-        <template #empty>
-          <EmptyState
-            description="班级暂无成员"
-            :hint="canManage ? '点击右上角「添加学生」按学号搜索并加入班级。' : ''"
-          />
-        </template>
-      </el-table>
+        </el-table>
+      </div>
 
       <el-pagination
         v-model:current-page="memberPage"
@@ -821,7 +825,7 @@ onMounted(async () => {
 }
 
 .page-main {
-  width: min(var(--page-standard), calc(100% - 64px));
+  width: min(var(--page-standard), calc(100% - var(--page-inline)));
   padding: 30px 0 56px;
   margin: 0 auto;
 }
@@ -834,6 +838,7 @@ onMounted(async () => {
 
 .filter-panel {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   align-items: center;
   padding: 16px 18px;
@@ -885,6 +890,45 @@ onMounted(async () => {
   margin: 12px 0 0;
   font-size: 12px;
   color: #8aa0b3;
+}
+
+/* md：表格面板留白收紧，给滚动容器更多宽度 */
+@media (max-width: 900px) {
+  .table-panel {
+    padding: 8px 10px 14px;
+  }
+}
+
+/* sm：筛选与抽屉工具条改为整行换行，按钮不溢出 */
+@media (max-width: 640px) {
+  .page-main {
+    padding: 20px 0 40px;
+  }
+
+  .filter-panel {
+    padding: 14px;
+  }
+
+  .filter-keyword,
+  .filter-select {
+    width: 100%;
+  }
+
+  .table-panel {
+    padding: 6px 8px 12px;
+  }
+
+  .drawer-toolbar {
+    flex-wrap: wrap;
+  }
+
+  .member-search {
+    flex: 1 1 100%;
+  }
+
+  .pagination {
+    justify-content: center;
+  }
 }
 
 .group-create {

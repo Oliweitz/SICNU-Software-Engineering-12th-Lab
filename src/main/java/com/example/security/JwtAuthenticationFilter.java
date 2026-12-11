@@ -1,6 +1,7 @@
 package com.example.security;
 
 import com.example.common.BizException;
+import com.example.common.ResultCode;
 import com.example.module.user.dto.UserAuthorityVO;
 import com.example.module.user.entity.SysUser;
 import com.example.module.user.service.RbacService;
@@ -63,6 +64,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             query.setRealName(tokenUser.getRealName());
 
             UserAuthorityVO authority = rbacService.loadAuthority(query);
+            if (JwtUtil.isTokenVersionStale(
+                    tokenUser.getTokenVersion(), authority.getTokenVersion())) {
+                // 改密 / 重置密码后旧令牌立即失效（数据库 token_version 已 +1）
+                throw new BizException(ResultCode.UNAUTHORIZED, "登录状态已失效，请重新登录");
+            }
             LoginUser loginUser =
                     LoginUser.builder()
                             .id(authority.getUserId())
@@ -70,6 +76,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                             .realName(authority.getRealName())
                             .roles(authority.getRoles())
                             .permissions(authority.getPermissions())
+                            .tokenVersion(authority.getTokenVersion())
                             .build();
 
             List<SimpleGrantedAuthority> authorities = new ArrayList<>();

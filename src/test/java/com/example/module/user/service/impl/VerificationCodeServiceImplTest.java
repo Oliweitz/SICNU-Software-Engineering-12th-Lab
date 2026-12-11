@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.example.common.BizException;
+import com.example.common.cache.InMemoryCacheStore;
 import com.example.config.AuthProperties;
 import com.example.module.user.channel.EmailCodeSender;
 import com.example.module.user.channel.SmsSender;
@@ -34,7 +35,9 @@ class VerificationCodeServiceImplTest {
         properties.getCode().setMaxVerifyAttempts(5);
         smsSender = new RecordingSmsSender();
         emailSender = new RecordingEmailSender();
-        codeService = new VerificationCodeServiceImpl(properties, smsSender, emailSender);
+        codeService =
+                new VerificationCodeServiceImpl(
+                        properties, smsSender, emailSender, new InMemoryCacheStore());
     }
 
     @Test

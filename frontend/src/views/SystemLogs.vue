@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -311,8 +311,9 @@ onMounted(async () => {
       </section>
 
       <section class="panel table-panel">
-        <el-table
-          v-loading="loading"
+        <div class="table-scroll table-scroll--xwide">
+          <el-table
+            v-loading="loading"
           :data="rows"
           size="small"
           row-key="id"
@@ -396,7 +397,8 @@ onMounted(async () => {
               @action="reset"
             />
           </template>
-        </el-table>
+          </el-table>
+        </div>
 
         <el-pagination
           v-model:current-page="pageNum"
@@ -492,7 +494,7 @@ onMounted(async () => {
 }
 
 .admin-main {
-  width: min(var(--page-admin), calc(100% - 64px));
+  width: min(var(--page-admin), calc(100% - var(--page-inline)));
   padding: 30px 0 56px;
   margin: 0 auto;
 }
@@ -671,6 +673,7 @@ onMounted(async () => {
   color: #8aa0b3;
 }
 
+/* lg：汇总卡 5 → 3 列，时间范围占满筛选行 */
 @media (max-width: 1200px) {
   .summary-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -678,6 +681,66 @@ onMounted(async () => {
 
   .filter-range {
     width: 100%;
+  }
+}
+
+/* md：表格面板留白收紧，筛选关键字占满 */
+@media (max-width: 900px) {
+  .table-panel {
+    padding: 8px 10px 14px;
+  }
+
+  .filter-keyword {
+    flex: 1 1 220px;
+    width: auto;
+  }
+}
+
+/* sm：汇总卡两列、筛选项整行、抽屉描述可横向滚动 */
+@media (max-width: 640px) {
+  .admin-main {
+    padding: 20px 0 40px;
+  }
+
+  .summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .summary-card {
+    padding: 14px;
+  }
+
+  .summary-card strong {
+    font-size: 22px;
+  }
+
+  .filter-panel {
+    padding: 14px;
+  }
+
+  .filter-item,
+  .filter-short,
+  .filter-keyword,
+  .filter-range {
+    width: 100%;
+    flex: 1 1 100%;
+  }
+
+  .table-panel {
+    padding: 6px 8px 12px;
+  }
+
+  .pagination {
+    justify-content: center;
+  }
+
+  .drawer-body :deep(.el-descriptions__body) {
+    overflow-x: auto;
+  }
+
+  .drawer-body :deep(.el-descriptions__table) {
+    min-width: 520px;
   }
 }
 </style>

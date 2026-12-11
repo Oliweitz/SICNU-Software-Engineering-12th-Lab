@@ -41,6 +41,9 @@ public class SysUser {
     /** 邮箱（验证码登录/找回密码） */
     private String email;
 
+    /** 令牌版本：改密 / 重置密码时 +1，旧 JWT 立即失效（见 docs/认证与授权设计.md §10） */
+    private Integer tokenVersion;
+
     /** 创建时间（数据库默认值，插入时无需赋值） */
     private LocalDateTime createdAt;
 

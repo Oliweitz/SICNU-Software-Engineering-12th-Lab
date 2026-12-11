@@ -25,4 +25,10 @@ public class StudentStatsVO {
     private BigDecimal passRate;
     private List<DimensionAvgVO> dimensions;
     private List<ProgressPointVO> progress;
+
+    /** 薄弱维度（均分低于 80 的前 3 项，见技术方案 §2.5 9.2） */
+    private List<WeakDimensionVO> weakDimensions;
+
+    /** 按薄弱项推荐的题库练习（不做主动推送，由学生自行选择） */
+    private List<RecommendedQuestionVO> recommendedQuestions;
 }

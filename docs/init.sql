@@ -169,7 +169,7 @@ SET NAMES utf8mb4;
 --   evaluation_report(id, trial_id{FK,UK}, total_score, dimension_scores_json,
 --         issues_json, suggestions_json, evaluator_type, media_analysis_json,
 --         created_at, updated_at, deleted)
---   review(id, trial_id{FK}, teacher_id{FK}, score, comment,
+--   review(id, trial_id{FK}, teacher_id{FK}, score, comment, audio_path,
 --          created_at, updated_at, deleted)
 --   certificate(id, student_id{FK}, task_id{FK}, type, file_path, issued_at,
 --               created_at, deleted)
@@ -355,6 +355,7 @@ CREATE TABLE sys_user (
     grade      VARCHAR(20)  DEFAULT NULL COMMENT '年级（字典 grade，值为字典码，取值口径为入学年份；NULL 表示尚未绑定）',
     phone      VARCHAR(20)  DEFAULT NULL COMMENT '手机号（用于短信验证码登录/找回密码；接口与日志输出必须脱敏）',
     email      VARCHAR(100) DEFAULT NULL COMMENT '邮箱（用于邮箱验证码登录/找回密码；接口与日志输出必须脱敏）',
+    token_version INT       NOT NULL DEFAULT 0 COMMENT '令牌版本：改密/重置密码时 +1，旧 JWT 立即失效（认证设计 §10.2）',
     created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     updated_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     deleted    TINYINT      NOT NULL DEFAULT 0 COMMENT '逻辑删除：0 正常 / 1 已删除',
@@ -480,7 +481,7 @@ CREATE TABLE evaluation_report (
     dimension_scores_json JSON          NOT NULL COMMENT '六维分数 JSON（维度 key / 得分 / 权重）',
     issues_json           JSON          DEFAULT NULL COMMENT '问题定位 JSON（问题码 / 级别 / 定位详情）',
     suggestions_json      JSON          DEFAULT NULL COMMENT '改进建议 JSON（问题码 → 建议模板）',
-    evaluator_type        VARCHAR(20)   NOT NULL DEFAULT 'RULE' COMMENT '评测引擎类型（字典 evaluator_type，值为字典码；迭代 5 预留 ASR / POSTURE，与 media_analysis_json 同步启用）',
+    evaluator_type        VARCHAR(20)   NOT NULL DEFAULT 'RULE' COMMENT '评测引擎类型（字典 evaluator_type，值为字典码；RULE / ASR / POSTURE / LLM，多引擎共同参与时记 HYBRID，与 media_analysis_json 同步启用）',
     media_analysis_json   JSON          DEFAULT NULL COMMENT '语音识别 / 人体关键点原始数据 JSON（迭代 5；API 失败回退时为 NULL）',
     created_at            DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '评测时间',
     updated_at            DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
@@ -529,6 +530,7 @@ CREATE TABLE review (
     teacher_id BIGINT        NOT NULL COMMENT '批阅教师 id（sys_user.id）',
     score      DECIMAL(5, 1) NOT NULL COMMENT '教师评分（0.0~100.0）',
     comment    TEXT          DEFAULT NULL COMMENT '文字点评',
+    audio_path VARCHAR(255)  DEFAULT NULL COMMENT '语音点评音频相对路径（迭代 5，可空；NULL 表示仅文字点评）',
     created_at DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '批阅时间',
     updated_at DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     deleted    TINYINT       NOT NULL DEFAULT 0 COMMENT '逻辑删除：0 正常 / 1 已删除',
@@ -830,6 +832,7 @@ INSERT INTO sys_dict_item (dict_type, item_value, item_label, sort_no) VALUES
 ('evaluator_type',   'LLM',           '大模型',       2),
 ('evaluator_type',   'ASR',           '语音识别',     3),
 ('evaluator_type',   'POSTURE',       '姿态识别',     4),
+('evaluator_type',   'HYBRID',        '混合评测',     5),
 -- 题目类型
 ('question_type',    'TRIAL',         '试讲题',       1),
 ('question_type',    'STRUCTURED',    '结构化面试题', 2),

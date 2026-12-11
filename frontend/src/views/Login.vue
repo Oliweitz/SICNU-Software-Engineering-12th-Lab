@@ -331,4 +331,20 @@ onBeforeUnmount(() => {
   color: #a1adba;
   text-align: center;
 }
+
+/* sm：压缩页签内边距，统一认证按钮保持 44px 触控高度 */
+@media (max-width: 640px) {
+  .login-tabs :deep(.el-tabs__item) {
+    padding: 0 10px;
+    font-size: 13px;
+  }
+
+  .sso-button {
+    height: 44px;
+  }
+
+  .sso-hint {
+    text-align: left;
+  }
+}
 </style>

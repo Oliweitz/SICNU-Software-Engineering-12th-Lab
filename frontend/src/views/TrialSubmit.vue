@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -6,7 +6,7 @@ import AppHeader from '../components/AppHeader.vue'
 import PageHeader from '../components/PageHeader.vue'
 import { useAuthStore } from '../stores/auth'
 import { getTask, type Task } from '../api/task'
-import { submitTrial, uploadTrialMedia } from '../api/trial'
+import { reEvaluateTrial, submitTrial, uploadTrialMedia } from '../api/trial'
 import { listDictItems, toLabelMap, type DictItem } from '../api/dict'
 
 const route = useRoute()
@@ -96,9 +96,11 @@ async function submit() {
       selfAssessment: form.selfAssessment,
     })
     const failed: string[] = []
+    let uploaded = false
     if (audioFile.value) {
       try {
         await uploadTrialMedia(report.trialId, 'audio', audioFile.value)
+        uploaded = true
       } catch {
         failed.push('音频')
       }
@@ -106,13 +108,22 @@ async function submit() {
     if (videoFile.value) {
       try {
         await uploadTrialMedia(report.trialId, 'video', videoFile.value)
+        uploaded = true
       } catch {
         failed.push('视频')
       }
     }
+    if (uploaded) {
+      try {
+        // 上传本身只落文件；显式重评测把音视频（ASR/姿态）纳入报告
+        await reEvaluateTrial(report.trialId)
+      } catch {
+        failed.push('重新评测')
+      }
+    }
     if (failed.length > 0) {
-      ElMessage.warning(`试讲已提交，但${failed.join('、')}上传失败，报告仍可查看`)
-    } else if (audioFile.value || videoFile.value) {
+      ElMessage.warning(`试讲已提交，但${failed.join('、')}失败，报告仍可查看`)
+    } else if (uploaded) {
       ElMessage.success('试讲已提交，音视频已上传并完成评测')
     } else {
       ElMessage.success('试讲已提交，AI 评测完成')
@@ -295,7 +306,7 @@ onMounted(async () => {
 }
 
 .page-main {
-  width: min(var(--page-standard), calc(100% - 64px));
+  width: min(var(--page-standard), calc(100% - var(--page-inline)));
   padding: 30px 0 56px;
   margin: 0 auto;
 }
@@ -436,9 +447,25 @@ onMounted(async () => {
   white-space: nowrap;
 }
 
-@media (max-width: 1080px) {
+/* lg：编辑区与侧栏在 1200px 以下改为上下排，避免编辑区被压窄 */
+@media (max-width: 1200px) {
   .submit-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* sm：收紧页面与卡片留白，提交按钮保证触控高度 */
+@media (max-width: 640px) {
+  .page-main {
+    padding: 20px 0 40px;
+  }
+
+  .panel {
+    padding: 16px;
+  }
+
+  .submit-button {
+    min-height: 44px;
   }
 }
 </style>
