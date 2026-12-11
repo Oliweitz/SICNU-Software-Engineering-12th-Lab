@@ -12,7 +12,9 @@ import com.example.module.asr.config.AsrProperties;
 import com.example.module.asr.dto.AsrTranscriptVO;
 import com.example.module.cert.service.CertificateService;
 import com.example.module.clazz.entity.Clazz;
+import com.example.module.clazz.entity.ClazzGroupStudent;
 import com.example.module.clazz.entity.ClazzStudent;
+import com.example.module.clazz.mapper.ClazzGroupStudentMapper;
 import com.example.module.clazz.mapper.ClazzMapper;
 import com.example.module.clazz.mapper.ClazzStudentMapper;
 import com.example.module.evaluate.Dimension;
@@ -86,6 +88,8 @@ public class TrialServiceImpl implements TrialService {
 
     private final ClazzStudentMapper clazzStudentMapper;
 
+    private final ClazzGroupStudentMapper clazzGroupStudentMapper;
+
     private final UserMapper userMapper;
 
     private final ReviewMapper reviewMapper;
@@ -119,6 +123,17 @@ public class TrialServiceImpl implements TrialService {
                                 .eq(ClazzStudent::getStudentId, current.getId()));
         if (member == 0) {
             throw new BizException(ResultCode.FORBIDDEN, "只有本班学生可以提交该任务");
+        }
+        if (task.getGroupId() != null) {
+            // 小组任务：只有该组学生可以提交（与任务列表的可见性口径一致）
+            Long inGroup =
+                    clazzGroupStudentMapper.selectCount(
+                            Wrappers.<ClazzGroupStudent>lambdaQuery()
+                                    .eq(ClazzGroupStudent::getGroupId, task.getGroupId())
+                                    .eq(ClazzGroupStudent::getStudentId, current.getId()));
+            if (inGroup == 0) {
+                throw new BizException(ResultCode.FORBIDDEN, "该任务只面向指定小组，你不在该小组中");
+            }
         }
         Long exists =
                 trialMapper.selectCount(

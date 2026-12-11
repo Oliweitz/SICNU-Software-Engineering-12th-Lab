@@ -20,6 +20,13 @@ public class TaskSaveRequest {
     @NotNull(message = "请选择发布班级")
     private Long clazzId;
 
+    /**
+     * 指定小组（可空）：为空表示发给全班；有值表示只发给该小组（须属于所选班级）
+     *
+     * <p>对应题目需求 1.3「小组训练」。
+     */
+    private Long groupId;
+
     /** 学科（字典 subject），须与班级课程一致 */
     @NotBlank(message = "学科不能为空")
     @Size(max = 20, message = "学科编码不合法")
