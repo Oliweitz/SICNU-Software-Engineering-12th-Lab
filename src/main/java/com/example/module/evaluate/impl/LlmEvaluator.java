@@ -28,13 +28,11 @@ import org.springframework.util.StringUtils;
 /**
  * 大模型评测器（可选）：调用 OpenAI 兼容接口做文本语义评测（见 docs/技术方案.md 第 6.2 节）
  *
- * <p>配置见 application.yml 的 {@code evaluate.llm.*} 节，默认关闭；开启后与 {@code RuleEvaluator}
- * 在 content / expression / interaction 三个维度上**共同贡献**：规则引擎负责可解释的量化指标，
- * 大模型负责语义层面的判断（讲解是否透彻、互动反馈是否切题）。语义权重低于规则权重，
+ * <p>配置见 application.yml 的 {@code evaluate.llm.*} 节，默认关闭；开启后与 {@code RuleEvaluator} 在 content /
+ * expression / interaction 三个维度上**共同贡献**：规则引擎负责可解释的量化指标， 大模型负责语义层面的判断（讲解是否透彻、互动反馈是否切题）。语义权重低于规则权重，
  * 保证大模型不可用或输出不稳定时，评测结果仍以可解释的规则分为主。
  *
- * <p>保底策略：未配置接口地址、HTTP 失败、超时或模型未返回合法 JSON 时返回空结果，
- * 引擎按剩余权重自动归一化，核心闭环不受影响。
+ * <p>保底策略：未配置接口地址、HTTP 失败、超时或模型未返回合法 JSON 时返回空结果， 引擎按剩余权重自动归一化，核心闭环不受影响。
  */
 @Slf4j
 @Component
@@ -121,8 +119,7 @@ public class LlmEvaluator implements Evaluator {
             script = script.substring(0, properties.getMaxScriptChars()) + "…";
         }
         List<String> points = ctx.getKnowledgePoints();
-        String knowledge =
-                points == null || points.isEmpty() ? "未提供" : String.join("、", points);
+        String knowledge = points == null || points.isEmpty() ? "未提供" : String.join("、", points);
         return "评分标准知识点：" + knowledge + "\n\n试讲稿：\n" + script;
     }
 
@@ -147,7 +144,8 @@ public class LlmEvaluator implements Evaluator {
         }
         HttpResponse<String> response =
                 httpClient.send(
-                        builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                        builder.build(),
+                        HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         if (response.statusCode() != 200) {
             log.warn("大模型接口返回 HTTP {}：{}", response.statusCode(), response.body());
             return null;
