@@ -1,7 +1,7 @@
 # 本地 ASR 接入指南（SenseVoice）
 
 > 适用版本：2026-12-08 起。提供两处入口：① 独立的「WAV → 文本」接口 `POST /api/v1/asr/transcribe`；
-> ② **已接入试讲评测链路**——学生上传试讲音频后调用 `POST /api/v1/trials/{id}/re-evaluate`，
+> ② **已接入试讲评测链路**——学生上传试讲音视频后调用 `POST /api/v1/trials/{id}/re-evaluate`，
 > 由 `AsrEvaluator` 转写 → 计算字错率 CER → 计入「教学表达」维度（权重 40）。见技术方案 §6.4。
 > 模型权重不提交仓库（`asr-service/models/` 已 gitignore），首次使用需下载。
 

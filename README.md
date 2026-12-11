@@ -1,7 +1,7 @@
 # 师范专业 AI 试讲台系统
 
 > 软件工程课程设计 · 2024 级 · 选题：**师范专业 AI 试讲台系统**
-> 当前工作区：迭代 0~3 核心业务闭环、迭代 4 达标证书与虚拟课堂、系统日志中心已落地 · 单元测试 **106/106** 通过 · 试讲音视频上传/回放与本地 SenseVoice 普通话评测（CER）已接入 · 迭代 4 剩余项（LlmEvaluator）与迭代 5 其余项（姿态、直播、微服务）待实施
+> 当前工作区：迭代 0~3 核心业务闭环、迭代 4 达标证书/虚拟课堂/音视频上传回放、系统日志中心已落地 · 单元测试 **120/120** 通过 · 日志可靠写入（Redis Streams）、本地 SenseVoice ASR 转写、**音视频上传/回放 + ASR 接入试讲评测 + 显式重评测**与 **LlmEvaluator 可选语义评测**已落地 · 迭代 4 已全部完成 · 迭代 5 音视频评测链路已落地
 
 面向师范类专业学生的 AI 虚拟试讲训练与考核平台：用虚拟学生 + AI 多维度评测替代/辅助真实课堂试讲，
 覆盖课前磨课、技能训练、教学评价、达标认证全流程。适用场景：微格教学、教师资格证面试训练、
@@ -226,20 +226,22 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 | **班级/课程管理**（迭代 1） | ✅ 完成（clazz 模块 + `Classes.vue`；建班、成员维护、按角色裁剪可见范围） |
 | **个人资料与字典接口**（迭代 1） | ✅ 完成（`UserController` / `DictController`；注册页专业/年级改为字典驱动） |
 | **任务发布与领取**（迭代 2） | ✅ 完成（task 模块 + `Tasks.vue`；按班级发布、评分权重与知识点配置） |
-| **试讲提交与报告**（迭代 2） | ✅ 完成（trial/evaluate/report + `ReportDetail.vue` 维度雷达图；规则引擎当前产出五维，教姿教态待音视频评测） |
+| **试讲提交与报告**（迭代 2） | ✅ 完成（trial/evaluate/report + `ReportDetail.vue` 维度雷达图；规则引擎产出五维，教姿教态待姿态评测） |
 | **系统日志中心**（横切） | ✅ 完成（`sys_log` + AOP + TraceId + `SystemLogs.vue`；`log:read` 查询 / `log:export` 导出；访问审计与实例标识） |
 | **日志运维与合规**（横切） | ✅ 完成（V9 月度分区 + 180 天保留自动清理、`instance_id` 多机区分、PII 兜底脱敏、登录失败/ERROR 激增 webhook 告警、异步 MDC/优雅关闭/指标；见《日志与审计部署指南》） |
 | **日志可靠写入**（2026-12-08） | ✅ 完成（Redis Streams 消费组 + AOF always + `event_id` 幂等 + pending 重试/死信 + Redis 故障直写 DB 熔断；V10 迁移；见《日志与审计部署指南》） |
-| **本地 ASR 转写接口**（2026-12-08） | ✅ 独立接口完成（SenseVoice int8 sidecar，`POST /api/v1/asr/transcribe`） |
+| **本地 ASR 转写接口**（2026-12-08） | ✅ 完成（SenseVoice int8 sidecar，`POST /api/v1/asr/transcribe`；已接入试讲评测链路；见《本地ASR接入指南》） |
 | **试讲音视频上传与回放**（迭代 5，2026-12-08） | ✅ 完成（`POST /api/v1/trials/{id}/media` 上传、`GET .../media/{kind}` 鉴权播放；扩展名白名单 + 音频 20MB / 视频 200MB + 路径穿越防护；`Trials.vue` 音视频抽屉） |
 | **普通话 ASR 评测链路**（迭代 5，2026-12-08） | ✅ 完成（上传 → SenseVoice 转写 → 字错率 CER → 教学表达维度权重 40 加权；`media_analysis_json` 留痕，`evaluator_type` 记 `ASR`/`HYBRID`） |
 | **慢评测决策：显式重评测接口**（迭代 5，2026-12-08） | ✅ 完成（`POST /api/v1/trials/{id}/re-evaluate`；提交接口仍只跑规则评测，ASR 由用户显式触发；见技术方案 §6.4） |
+| **大模型语义评测（可选）**（2026-12-08） | ✅ 完成（`LlmEvaluator` + `evaluate.llm.*` 开关；OpenAI 兼容接口，内容/表达/互动三维低权重加权，失败自动回退规则分） |
+| **教姿教态评测（降级）**（2026-12-08） | 🔶 自评回退（`PostureEvaluator` 按 `selfAssessment.posture` 1~5 折算；未填自评时该维度不参与总分；视频关键点分析待接入） |
 | **教师批阅**（迭代 3） | ✅ 完成（review 模块 + `Reviews.vue`；教师评分 / 文字点评，报告页展示教师点评） |
 | **题库与教学资源**（迭代 3） | ✅ 完成（question_bank / resource CRUD + `Resources.vue`；RUBRIC JSON 校验） |
 | **统计分析与成绩导出**（迭代 3） | ✅ 完成（班级看板、维度均分、排行榜、学生进步曲线、全局统计、Excel 导出 + `Stats.vue`） |
 | **达标证书**（迭代 4） | ✅ 完成（评测维度 ≥85 自动颁发；HTML 证书生成与下载；`Certificates.vue`） |
 | **虚拟课堂**（迭代 4） | ✅ 完成（`classroom_session` / `student_behavior_event` + WebSocket 事件流 + `Classroom.vue` 座位网格） |
-| 迭代 4 剩余 + 迭代 5 | ⏳ 待实施（LlmEvaluator、姿态分析、直播、微服务最小拆分；音视频上传/回放与 ASR 评测已完成 2026-12-08） |
+| 迭代 5 | 🔶 音视频上传回放 + ASR 评测与显式重评测已完成；姿态评测已降级实现（自评回退）；直播、微服务待做 |
 
 > 日志切面覆盖 `com.example.module..controller..` 下的全部接口，新增模块无需单独埋点；
 > 日志查询与导出共用同一套筛选条件，导出自动包含新模块产生的日志。
@@ -315,7 +317,7 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 > 2026-12-08 的日志可靠写入（`V10__log_reliable.sql`）为 `sys_log` 增加 `event_id` 与
 > `uk_event(event_id, created_at)`；写入链路改为 Redis Streams 消费组（AOF always）、幂等落库、
 > pending 重试与死信流，Redis 故障时熔断并直写 MySQL。本地新增 SenseVoice ASR sidecar 与
-> `POST /api/v1/asr/transcribe`（独立转写接口，尚未接入试讲评测）。实库为 **22 表 / 192 列**
+> `POST /api/v1/asr/transcribe`（转写文本已接入试讲评测）。实库为 **22 表 / 192 列**
 > （V10 已落库）；`mvn test` 88/88；接入说明见 [本地ASR接入指南.md](docs/本地ASR接入指南.md)。
 > 当前开发库保留可演示数据：班级「2024级数学1班」、两套试讲任务、80.9 分报告、
 > 教师 89.0 分批阅、时间管理证书，以及虚拟课堂会话与行为事件；日志中心已有审计记录，
@@ -329,16 +331,17 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
   支持多个评测器共同贡献同一维度（如「教学表达」= 文本规则 60% + 普通话 ASR 40%）
 - `EvaluationEngine` 加权聚合——评测器缺失时**按剩余权重自动归一化**，
   这正是「ASR 不可用时回退纯文本分」的实现机制，引擎无需为此写特判
-- 评测相关 38 项单元测试：引擎 19 项（加权合并、权重归一化、契约校验、未评测判定）
+- 评测相关 52 项单元测试：引擎 19 项（加权合并、权重归一化、契约校验、未评测判定）
   + `RuleEvaluator` 3 项（五维产出、无时长不产出时间维度、空稿问题定位）
   + `CerCalculator` 7 项（归一化、替换/插入/删除、空参考、标点差异不计错）
   + `AsrEvaluator` 4 项（无音频/未启用降级、CER 档位、贡献权重契约）
-  + `RubricValidator` 5 项（合法 dimensions、空数组、未知维度、非正权重、重复维度）；
+  + `RubricValidator` 5 项（合法 dimensions、空数组、未知维度、非正权重、重复维度）
+  + `LlmEvaluator` 8 项、`PostureEvaluator` 6 项；
   另加证书规则 3 项、虚拟课堂脚本 3 项、日志 13 项（分区/脱敏/编解码/导出冒烟等）、
-  存储 7 项（白名单/体积上限/路径穿越）与 RBAC/密码强度/前端 XSS 守卫等
+  存储 7 项（白名单/体积上限/路径穿越）与 RBAC/密码强度/前端 XSS 守卫等；全项目当前 **120 项测试**通过
 
-> `RuleEvaluator`（迭代 2）与 `AsrEvaluator`（迭代 5，本地 SenseVoice + CER）均已落地；
-> `PostureEvaluator` / `LlmEvaluator` 仍是待填充骨架，分别在迭代 5 / 迭代 4 落地。
+> `RuleEvaluator`、`AsrEvaluator`、`LlmEvaluator` 已落地；`PostureEvaluator`
+> 已按自评量表降级实现，视频关键点客观分析仍待接入。
 
 ## 开发约定（摘要）
 
@@ -370,8 +373,8 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 | 迭代 1：身份与课程 | 登录注册（JWT）、班级/课程管理 | ✅ 已完成（认证 2026-11-09；班级/课程/个人资料/字典 2026-11-29） |
 | 迭代 2：核心闭环 | 任务发布、试讲提交、RuleEvaluator、评测报告 + 雷达图 | ✅ 已完成（2026-11-29；规则评测五维 + 报告雷达图） |
 | 迭代 3：支撑功能 | 题库资源、教师批阅、班级看板、Excel 导出、排行榜、进步曲线 | ✅ 已完成（2026-11-29；含日志导出） |
-| 迭代 4：增强（可选） | 虚拟课堂简版（WebSocket 事件流）、音视频上传、达标证书、LlmEvaluator 接入 | 🟡 达标证书 + 虚拟课堂（2026-11-29）、**音视频上传/回放（2026-12-08）** 已完成；LlmEvaluator 待做 |
-| 迭代 5：AI 音视频评测与延后项（尽力） | 普通话 ASR 评测、姿态分析、直播（SRS/HLS）、微服务最小拆分 | 🟡 **普通话 ASR 评测已完成（2026-12-08）**；姿态、直播、微服务未开始 |
+| 迭代 4：增强（可选） | 虚拟课堂简版（WebSocket 事件流）、音视频上传、达标证书、LlmEvaluator 接入 | ✅ 已完成（达标证书 + 虚拟课堂 2026-11-29；音视频上传/回放 + ASR 评测、LlmEvaluator 2026-12-08） |
+| 迭代 5：AI 音视频评测与延后项（尽力） | 普通话 ASR 评测、姿态分析、直播（SRS/HLS）、微服务最小拆分 | 🟡 **普通话 ASR 评测已完成（2026-12-08，含显式重评测）**；姿态评测已降级（自评回退）；直播、微服务待做 |
 
 每个迭代执行：设计 → 编码 → JUnit 单测 → 演示记录（截图） → 合并 `develop` + 打 tag。
 

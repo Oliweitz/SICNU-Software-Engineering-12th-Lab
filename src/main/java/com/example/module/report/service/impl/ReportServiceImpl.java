@@ -20,6 +20,7 @@ import com.example.module.user.entity.SysUser;
 import com.example.module.user.mapper.UserMapper;
 import com.example.security.LoginUser;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Objects;
@@ -78,7 +79,40 @@ public class ReportServiceImpl implements ReportService {
                 .issues(parseIssues(report.getIssuesJson()))
                 .evaluatorType(report.getEvaluatorType())
                 .createdAt(report.getCreatedAt())
+                .audioUrl(
+                        StringUtils.hasText(trial.getAudioPath())
+                                ? "/trials/" + trial.getId() + "/media/audio"
+                                : null)
+                .videoUrl(
+                        StringUtils.hasText(trial.getVideoPath())
+                                ? "/trials/" + trial.getId() + "/media/video"
+                                : null)
+                .asrTranscript(asrText(report))
+                .asrCer(asrCer(report))
                 .build();
+    }
+
+    private String asrText(EvaluationReport report) {
+        String text = readAnalysis(report).path("asr").path("text").asText(null);
+        return StringUtils.hasText(text) ? text : null;
+    }
+
+    private Double asrCer(EvaluationReport report) {
+        JsonNode cer = readAnalysis(report).path("asr").path("cer");
+        return cer.isNumber() ? cer.asDouble() : null;
+    }
+
+    private JsonNode readAnalysis(EvaluationReport report) {
+        String json = report.getMediaAnalysisJson();
+        if (!StringUtils.hasText(json)) {
+            return objectMapper.createObjectNode();
+        }
+        try {
+            JsonNode node = objectMapper.readTree(json);
+            return node != null && node.isObject() ? node : objectMapper.createObjectNode();
+        } catch (Exception e) {
+            return objectMapper.createObjectNode();
+        }
     }
 
     private void ensureVisible(Trial trial, Task task, LoginUser current) {

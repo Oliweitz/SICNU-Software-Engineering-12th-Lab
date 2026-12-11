@@ -50,6 +50,10 @@ export interface Report {
   issues: IssueItem[]
   evaluatorType: string
   createdAt: string
+  audioUrl?: string | null
+  videoUrl?: string | null
+  asrTranscript?: string | null
+  asrCer?: number | null
 }
 
 export interface TrialDetail {
@@ -104,10 +108,10 @@ export async function getReport(trialId: number): Promise<Report> {
   return response.data.data
 }
 
-/** 音视频上传/下载可能远超普通接口耗时，单独放宽超时 */
+/** 音视频上传/下载与重评测可能远超普通接口耗时，单独放宽超时 */
 const MEDIA_TIMEOUT = 5 * 60 * 1000
 
-/** 上传试讲音频或视频（multipart，字段名 file） */
+/** 上传试讲音频或视频（multipart，字段名 file；kind 走 query 参数） */
 export async function uploadTrialMedia(
   trialId: number,
   kind: TrialMediaKind,
@@ -137,7 +141,7 @@ export async function fetchTrialMediaBlob(
   return response.data
 }
 
-/** 将已上传的音视频纳入评测并重新生成报告（仅试讲本人） */
+/** 将已上传的音视频纳入评测并重新生成报告（仅试讲本人或管理员） */
 export async function reEvaluateTrial(trialId: number): Promise<Report> {
   const response = await http.post<ApiResult<Report>>(`/trials/${trialId}/re-evaluate`, null, {
     timeout: MEDIA_TIMEOUT,

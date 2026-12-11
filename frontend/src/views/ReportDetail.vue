@@ -5,7 +5,7 @@ import * as echarts from 'echarts'
 import AppHeader from '../components/AppHeader.vue'
 import PageHeader from '../components/PageHeader.vue'
 import { useAuthStore } from '../stores/auth'
-import { getReport, type IssueItem, type Report } from '../api/trial'
+import { getReport, fetchTrialMediaBlob, type IssueItem, type Report } from '../api/trial'
 import { listReviews, type Review } from '../api/review'
 
 const route = useRoute()
@@ -15,6 +15,9 @@ const auth = useAuthStore()
 const report = ref<Report | null>(null)
 const reviews = ref<Review[]>([])
 const loading = ref(false)
+const mediaLoading = ref(false)
+const audioSrc = ref('')
+const videoSrc = ref('')
 const chartRef = ref<HTMLDivElement | null>(null)
 let chart: echarts.ECharts | null = null
 
@@ -73,10 +76,50 @@ async function loadReport() {
     reviews.value = result.records
     await nextTick()
     renderChart()
+    await loadMedia()
   } finally {
     loading.value = false
   }
 }
+
+async function loadMedia() {
+  const current = report.value
+  if (!current) return
+  mediaLoading.value = true
+  try {
+    if (current.audioUrl) {
+      try {
+        audioSrc.value = URL.createObjectURL(
+          await fetchTrialMediaBlob(current.trialId, 'audio'),
+        )
+      } catch {
+        // 文件缺失或权限不足时静默降级，不阻塞报告展示
+      }
+    }
+    if (current.videoUrl) {
+      try {
+        videoSrc.value = URL.createObjectURL(
+          await fetchTrialMediaBlob(current.trialId, 'video'),
+        )
+      } catch {
+        // 同上
+      }
+    }
+  } finally {
+    mediaLoading.value = false
+  }
+}
+
+function revokeMedia() {
+  if (audioSrc.value) URL.revokeObjectURL(audioSrc.value)
+  if (videoSrc.value) URL.revokeObjectURL(videoSrc.value)
+  audioSrc.value = ''
+  videoSrc.value = ''
+}
+
+const cerLabel = computed(() =>
+  report.value?.asrCer != null ? `${(report.value.asrCer * 100).toFixed(1)}%` : '—',
+)
 
 function renderChart() {
   if (!chartRef.value || !report.value) return
@@ -150,6 +193,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', onResize)
+  revokeMedia()
   chart?.dispose()
   chart = null
 })
@@ -229,6 +273,30 @@ onBeforeUnmount(() => {
             </div>
           </section>
         </div>
+
+        <section v-loading="mediaLoading" class="panel media-panel">
+          <div class="panel-head">
+            <h2>试讲音视频回放</h2>
+            <span v-if="report.asrTranscript">语音识别字错率 {{ cerLabel }}</span>
+            <span v-else>未上传音频</span>
+          </div>
+
+          <el-empty
+            v-if="!report.audioUrl && !report.videoUrl"
+            description="本次提交未上传音视频，可在提交试讲时选择录音或录像文件"
+          />
+          <div v-else class="media-body">
+            <video v-if="videoSrc" :src="videoSrc" class="media-player" controls />
+            <audio v-if="audioSrc" :src="audioSrc" class="media-player audio-player" controls />
+            <div v-if="report.asrTranscript" class="transcript">
+              <header>
+                <strong>语音识别文本</strong>
+                <span>字错率 {{ cerLabel }}</span>
+              </header>
+              <p>{{ report.asrTranscript }}</p>
+            </div>
+          </div>
+        </section>
 
         <section class="panel review-panel">
           <div class="panel-head">
@@ -419,6 +487,59 @@ onBeforeUnmount(() => {
   font-weight: 600;
   color: #14506f;
   text-align: right;
+}
+
+.media-panel {
+  margin-bottom: 16px;
+}
+
+.media-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.media-player {
+  width: 100%;
+  max-height: 420px;
+  background: #0f1c26;
+  border-radius: 10px;
+}
+
+.audio-player {
+  max-height: none;
+}
+
+.transcript {
+  padding: 12px 14px;
+  background: #f7fafc;
+  border: 1px solid #e6eef5;
+  border-radius: 10px;
+}
+
+.transcript header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.transcript header strong {
+  font-size: 13px;
+  color: #35516b;
+}
+
+.transcript header span {
+  font-size: 11px;
+  color: #8aa0b3;
+}
+
+.transcript p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #6a8095;
+  white-space: pre-wrap;
 }
 
 .review-panel {

@@ -516,7 +516,42 @@ public class TrialServiceImpl implements TrialService {
                 .issues(parseIssues(report.getIssuesJson()))
                 .evaluatorType(report.getEvaluatorType())
                 .createdAt(report.getCreatedAt())
+                .audioUrl(
+                        StringUtils.hasText(trial.getAudioPath())
+                                ? "/api/v1/trials/" + trial.getId() + "/media/audio"
+                                : null)
+                .videoUrl(
+                        StringUtils.hasText(trial.getVideoPath())
+                                ? "/api/v1/trials/" + trial.getId() + "/media/video"
+                                : null)
+                .asrTranscript(existingAsrText(report.getMediaAnalysisJson()))
+                .asrCer(existingAsrCer(report.getMediaAnalysisJson()))
                 .build();
+    }
+
+    /** 从 media_analysis_json 读取 ASR 识别文本（{@code AsrEvaluator} 写入的扁平结构） */
+    private String existingAsrText(String mediaAnalysisJson) {
+        JsonNode node = readAnalysis(mediaAnalysisJson);
+        String text = node.path("asrText").asText(null);
+        return StringUtils.hasText(text) ? text : null;
+    }
+
+    /** 从 media_analysis_json 读取字错率（0~1） */
+    private Double existingAsrCer(String mediaAnalysisJson) {
+        JsonNode cer = readAnalysis(mediaAnalysisJson).path("cer");
+        return cer.isNumber() ? cer.asDouble() : null;
+    }
+
+    private JsonNode readAnalysis(String json) {
+        if (!StringUtils.hasText(json)) {
+            return objectMapper.createObjectNode();
+        }
+        try {
+            JsonNode node = objectMapper.readTree(json);
+            return node != null && node.isObject() ? node : objectMapper.createObjectNode();
+        } catch (Exception e) {
+            return objectMapper.createObjectNode();
+        }
     }
 
     private List<DimensionScore> parseDimensions(String json) {
