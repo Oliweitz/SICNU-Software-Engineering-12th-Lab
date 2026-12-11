@@ -1,7 +1,7 @@
 # 师范专业 AI 试讲台系统
 
 > 软件工程课程设计 · 2024 级 · 选题：**师范专业 AI 试讲台系统**
-> 当前工作区：迭代 0~3 核心业务闭环、迭代 4 达标证书/虚拟课堂/音视频上传回放、系统日志中心已落地 · 单元测试 **111/111** 通过 · 日志可靠写入（Redis Streams）、本地 SenseVoice ASR 转写与 **ASR 接入试讲评测**已落地 · 迭代 4 已全部完成 · 迭代 5 待实施
+> 当前工作区：迭代 0~3 核心业务闭环、迭代 4 达标证书/虚拟课堂/音视频上传回放、系统日志中心已落地 · 单元测试 **113/113** 通过 · 日志可靠写入（Redis Streams）、本地 SenseVoice ASR 转写、**ASR 接入试讲评测**与 **LlmEvaluator 可选语义评测**已落地 · 迭代 4 已全部完成，教姿教态以自评量表降级实现 · 迭代 5 小组训练与教师语音点评已落地
 
 面向师范类专业学生的 AI 虚拟试讲训练与考核平台：用虚拟学生 + AI 多维度评测替代/辅助真实课堂试讲，
 覆盖课前磨课、技能训练、教学评价、达标认证全流程。适用场景：微格教学、教师资格证面试训练、
@@ -31,7 +31,7 @@
 | [技术方案.md](docs/技术方案.md) | 需求分析／架构／数据库摘要／评测引擎／接口／系统日志／迭代计划 | 需求与架构的**唯一权威源** |
 | [数据库设计规范.md](docs/数据库设计规范.md) | 命名／类型／索引／约束／字符集／注释／逻辑删除 / 变更流程 / **数据字典** | 数据库设计的**唯一权威源** |
 | [init.sql](docs/init.sql) | 建库建表 + 种子数据（含**数据字典**两表及其取值） | **表结构与枚举取值的唯一权威源** |
-| [migration/](docs/migration/) | 已有数据环境的增量变更脚本（V2 已合并至 `init.sql`；V3 RBAC；V4 认证字段；V5 用户级权限覆盖；V6 模拟 IdP 与身份绑定；V7 系统日志与 `log:read`；V8 虚拟课堂；V9 日志分区/实例/导出权限；V10 日志事件幂等键 `event_id`；V13 语音点评 `review.audio_path`） | 增量变更记录 |
+| [migration/](docs/migration/) | 已有数据环境的增量变更脚本（V2 已合并至 `init.sql`；V3 RBAC；V4 认证字段；V5 用户级权限覆盖；V6 模拟 IdP 与身份绑定；V7 系统日志与 `log:read`；V8 虚拟课堂；V9 日志分区/实例/导出权限；V10 日志事件幂等键 `event_id`；V11 评测引擎类型 `HYBRID`；V12 小组训练 `clazz_group` / `task.group_id`；V13 语音点评 `review.audio_path`） | 增量变更记录 |
 | [认证与授权设计.md](docs/认证与授权设计.md) | 登录流程、四种登录方式、验证码、注册/找回密码、统一提示、独立模拟 IdP、CAS 与 RBAC | 认证与授权的**实现与验收说明** |
 | [代码规范.md](docs/代码规范.md) | Java 分层／命名／异常日志／SQL／前端／测试规范 | 编码规约 |
 | [Git工作流与提交规范.md](docs/Git工作流与提交规范.md) | 分支模型／提交信息／评审流程／常见问题 | 协作规约 |
@@ -129,7 +129,7 @@ npm run dev
 ## 常用命令
 
 ```bash
-mvn test                # 运行单元测试（当前 111/111 通过）
+mvn test                # 运行单元测试（当前 113/113 通过）
 cd frontend && npm run build   # 前端类型检查 + 生产构建
 mvn package             # 打包可执行 jar
 mvn spotless:apply      # 提交前格式化代码（必做）
@@ -152,7 +152,7 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 │   ├── 代码规范.md                 # Java/前端/SQL 编码规范
 │   ├── Git工作流与提交规范.md       # 分支模型/提交信息/评审流程
 │   ├── 认证与授权设计.md            # 四种登录方式/验证码/注册找回/独立模拟 IdP/RBAC
-│   ├── migration/                 # 增量变更（V3 RBAC；V4 手机/邮箱；V5 用户级权限；V6 模拟 IdP；V7 系统日志；V8 虚拟课堂；V9 日志分区；V10 日志幂等键；V13 语音点评）
+│   ├── migration/                 # 增量变更（V3 RBAC；V4 手机/邮箱；V5 用户级权限；V6 模拟 IdP；V7 系统日志；V8 虚拟课堂；V9 日志分区；V10 日志幂等键；V11 评测引擎类型；V12 小组训练；V13 语音点评）
 │   └── init.sql                   # 建库建表脚本 + 种子数据（表结构与枚举取值权威源）
 ├── asr-service/                   # 本地 SenseVoice ASR sidecar（Node + sherpa-onnx，127.0.0.1:8765）
 │   ├── server.js                  # /health 与 /transcribe（Bearer 鉴权）
@@ -232,12 +232,14 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 | **课堂氛围音**（迭代 5，2026-12-08） | ✅ 完成（`useAmbientSound` 用 Web Audio 合成教室底噪：白噪声循环 + 低通 + 低频层，可开关/调音量，无外部素材；`Classroom.vue` 工具栏接入） |
 | **大模型语义评测（可选）**（2026-12-08） | ✅ 完成（`LlmEvaluator` + `evaluate.llm.*` 开关；OpenAI 兼容接口，内容/表达/互动三维低权重加权，失败自动回退规则分） |
 | **教姿教态评测（降级）**（2026-12-08） | 🔶 自评回退（`PostureEvaluator` 按 `selfAssessment.posture` 1~5 折算；未填自评时该维度不参与总分；视频关键点分析待接入） |
+| **小组训练**（迭代 5，2026-12-08） | ✅ 完成（`clazz_group` / `clazz_group_student` 建组与成员维护；`task.group_id` 指定小组；学生端只看到「全班任务 + 本组任务」，提交试讲也校验小组归属；`Classes.vue` 小组抽屉 + `Tasks.vue` 指定小组） |
+| **CI 流水线**（横切，2026-12-08） | ✅ 完成（`.github/workflows/ci.yml`：spotless + `mvn test` + 前端构建 + Trivy 依赖扫描，HIGH 门禁、CRITICAL 报告；对应安全报告 §3.1 方案 C） |
 | **教师批阅**（迭代 3） | ✅ 完成（review 模块 + `Reviews.vue`；教师评分 / 文字点评，报告页展示教师点评） |
 | **题库与教学资源**（迭代 3） | ✅ 完成（question_bank / resource CRUD + `Resources.vue`；RUBRIC JSON 校验） |
 | **统计分析与成绩导出**（迭代 3） | ✅ 完成（班级看板、维度均分、排行榜、学生进步曲线、全局统计、Excel 导出 + `Stats.vue`） |
 | **达标证书**（迭代 4） | ✅ 完成（评测维度 ≥85 自动颁发；HTML 证书生成与下载；`Certificates.vue`） |
 | **虚拟课堂**（迭代 4） | ✅ 完成（`classroom_session` / `student_behavior_event` + WebSocket 事件流 + `Classroom.vue` 座位网格） |
-| 迭代 5 | 🔶 姿态评测已降级实现（自评回退）；直播、微服务待做 |
+| 迭代 5 | 🔶 小组训练与教师语音点评已完成；姿态评测已降级实现（自评回退）；直播、微服务待做 |
 
 > 日志切面覆盖 `com.example.module..controller..` 下的全部接口，新增模块无需单独埋点；
 > 日志查询与导出共用同一套筛选条件，导出自动包含新模块产生的日志。
@@ -266,6 +268,8 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 >   `sys_log` 增加 `instance_id`、主键改为 `(id, created_at)` 并月度分区，新增 `log:export` 权限。
 >   **日志可靠写入**请再执行 **`docs/migration/V10__log_reliable.sql`**：
 >   `sys_log` 增加 `event_id` 与唯一键 `uk_event(event_id, created_at)`，配合 Redis Streams 重试实现幂等落库。
+>   **小组训练**请再执行 **`docs/migration/V12__clazz_group.sql`**：
+>   新建 `clazz_group`、`clazz_group_student` 两表，`task` 增加 `group_id` 与 `idx_group`（NULL 表示全班）。
 >   **语音点评**请再执行 **`docs/migration/V13__review_audio.sql`**：
 >   `review` 增加 `audio_path`（NULL 表示仅文字点评）。
 >   增量脚本一律不含 `DROP DATABASE` / `DROP TABLE`、**可重复执行**，末尾带校验查询（**预期返回 0 行**；
@@ -331,7 +335,7 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
   + `RuleEvaluator` 3 项（五维产出、无时长不产出时间维度、空稿问题定位）
   + `RubricValidator` 5 项（合法 dimensions、空数组、未知维度、非正权重、重复维度）；
   另加证书规则 3 项、虚拟课堂脚本 3 项、ASR/CER 与媒体存储 8 项与 RBAC/种子一致性检查；
-  本次新增 `LlmEvaluator` 8 项、`PostureEvaluator` 6 项（新增用例待本地复跑）；原有 **96 项测试**通过
+  本次新增 `LlmEvaluator` 8 项、`PostureEvaluator` 6 项、小组任务可见性 2 项与语音点评媒体存储 1 项；全项目当前 **113 项测试**通过
 
 > `RuleEvaluator`、`AsrEvaluator`、`LlmEvaluator` 已落地；`PostureEvaluator`
 > 已按自评量表降级实现，视频关键点客观分析仍待接入。

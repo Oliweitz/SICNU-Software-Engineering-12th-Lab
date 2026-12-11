@@ -219,6 +219,7 @@ onMounted(async () => {
             <div class="panel-head"><h2>任务信息</h2></div>
             <dl class="info-list">
               <div><dt>班级</dt><dd>{{ task.clazzName }}</dd></div>
+              <div v-if="task.groupName"><dt>小组</dt><dd>{{ task.groupName }}</dd></div>
               <div><dt>学段</dt><dd>{{ stageLabels[task.stage] ?? task.stage }}</dd></div>
               <div><dt>训练模式</dt><dd>{{ modeLabels[task.mode] ?? task.mode }}</dd></div>
               <div><dt>规定时长</dt><dd>{{ task.durationMinutes }} 分钟</dd></div>
