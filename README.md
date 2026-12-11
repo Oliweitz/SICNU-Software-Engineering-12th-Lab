@@ -130,7 +130,7 @@ npm run dev
 ## 常用命令
 
 ```bash
-mvn test                # 运行单元测试（当前 114/114 通过）
+mvn test                # 运行单元测试（当前 123/123 通过）
 cd frontend && npm run build   # 前端类型检查 + 生产构建
 mvn package             # 打包可执行 jar
 mvn spotless:apply      # 提交前格式化代码（必做）
@@ -155,6 +155,8 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 │   ├── 认证与授权设计.md            # 四种登录方式/验证码/注册找回/独立模拟 IdP/RBAC
 │   ├── migration/                 # 增量变更（V3 RBAC；V4 手机/邮箱；V5 用户级权限；V6 模拟 IdP；V7 系统日志；V8 虚拟课堂；V9 日志分区；V10 日志幂等键；V11 评测引擎类型；V12 小组训练；V14 令牌版本）
 │   └── init.sql                   # 建库建表脚本 + 种子数据（表结构与枚举取值权威源）
+├── docs/screenshots/              # 迭代演示记录归档（命名规范与 25 项清单见目录内 README）
+├── reports/weekly/                # 实施周报（按 git 提交记录生成，见目录内 README）
 ├── asr-service/                   # 本地 SenseVoice ASR sidecar（Node + sherpa-onnx，127.0.0.1:8765）
 │   ├── server.js                  # /health 与 /transcribe（Bearer 鉴权）
 │   ├── download-models.ps1        # 下载/校验 SenseVoice int8 + Silero VAD
@@ -373,7 +375,7 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 | 迭代 2：核心闭环 | 任务发布、试讲提交、RuleEvaluator、评测报告 + 雷达图 | ✅ 已完成（2026-11-29；规则评测五维 + 报告雷达图） |
 | 迭代 3：支撑功能 | 题库资源、教师批阅、班级看板、Excel 导出、排行榜、进步曲线 | ✅ 已完成（2026-11-29；含日志导出） |
 | 迭代 4：增强（可选） | 虚拟课堂简版（WebSocket 事件流）、音视频上传、达标证书、LlmEvaluator 接入 | ✅ 已完成（达标证书 + 虚拟课堂 2026-11-29；音视频上传/回放 + ASR 评测、LlmEvaluator 2026-12-08） |
-| 迭代 5：AI 音视频评测与延后项（尽力） | 普通话 ASR 评测、姿态分析、直播（SRS/HLS）、微服务最小拆分 | 🟡 ASR 评测已完成；姿态评测已降级（自评回退）；直播、微服务待做 |
+| 迭代 5：AI 音视频评测与延后项（尽力） | 普通话 ASR 评测、姿态分析、直播（SRS/HLS）、微服务最小拆分 | 🟡 **普通话 ASR 评测已完成（2026-12-08，本地 SenseVoice + CER）**；姿态评测已降级（自评回退）；直播、微服务待做 |
 
 每个迭代执行：设计 → 编码 → JUnit 单测 → 演示记录（截图） → 合并 `develop` + 打 tag。
 

@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -302,7 +302,7 @@ onBeforeUnmount(() => {
       >
         <template #default>
           请先在任务列表提交一次试讲，再创建虚拟课堂。
-          <el-button link type="primary" @click="router.push('/tasks')">去任务列表</el-button>
+          <el-button link type="primary" @click="$router.push('/tasks')">去任务列表</el-button>
         </template>
       </el-alert>
 
