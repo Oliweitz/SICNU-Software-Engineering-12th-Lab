@@ -14,6 +14,7 @@ import {
   type ClassroomEvent,
   type ClassroomSession,
 } from '../api/classroom'
+import { useAmbientSound } from '../composables/useAmbientSound'
 
 interface Seat {
   no: number
@@ -32,6 +33,40 @@ interface FeedItem {
 const route = useRoute()
 const auth = useAuthStore()
 const canSendMessage = computed(() => auth.hasPermission('review:manage'))
+
+const {
+  enabled: ambientEnabled,
+  volume: ambientVolume,
+  supported: ambientSupported,
+  toggle: toggleAmbient,
+  dispose: disposeAmbient,
+} = useAmbientSound()
+const ambientBusy = ref(false)
+const ambientVolumePercent = computed(() => Math.round(ambientVolume.value * 100))
+const ambientStatusText = computed(() => {
+  if (!ambientSupported.value) return '氛围音 不可用'
+  return ambientEnabled.value ? '氛围音 已开启' : '氛围音 已关闭'
+})
+const ambientHint = computed(() => {
+  if (!ambientSupported.value) return '当前浏览器不支持 Web Audio API'
+  return ambientEnabled.value ? '低音量课堂环境声播放中' : '点击开启后播放课堂底噪'
+})
+
+async function handleAmbientToggle() {
+  if (!ambientSupported.value) {
+    ElMessage.warning('当前浏览器不支持 Web Audio API，无法播放氛围音')
+    return
+  }
+  if (ambientBusy.value) return
+  ambientBusy.value = true
+  try {
+    await toggleAmbient()
+  } catch {
+    ElMessage.error('氛围音开启失败，请检查浏览器音频权限')
+  } finally {
+    ambientBusy.value = false
+  }
+}
 
 const trials = ref<Trial[]>([])
 const selectedTrialId = ref<number | null>(null)
@@ -227,6 +262,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   socket?.close()
   socket = null
+  disposeAmbient()
 })
 </script>
 
@@ -291,6 +327,43 @@ onBeforeUnmount(() => {
         <el-tag v-if="session" type="info" effect="plain">
           {{ modeLabels[session.mode] ?? session.mode }} · {{ session.eventCount }} 条事件
         </el-tag>
+
+        <div
+          class="ambient-control"
+          :class="{ 'is-on': ambientEnabled, 'is-unsupported': !ambientSupported }"
+        >
+          <span class="ambient-icon" aria-hidden="true">
+            {{ ambientSupported ? (ambientEnabled ? '🔊' : '🔈') : '🔇' }}
+          </span>
+          <div class="ambient-copy">
+            <span class="ambient-label">{{ ambientStatusText }}</span>
+            <span class="ambient-hint" :class="{ 'is-warning': !ambientSupported }">
+              {{ ambientHint }}
+            </span>
+          </div>
+          <el-switch
+            :model-value="ambientEnabled"
+            :disabled="!ambientSupported || ambientBusy"
+            :loading="ambientBusy"
+            aria-label="开启或关闭氛围音"
+            @change="handleAmbientToggle"
+          />
+          <div class="ambient-volume">
+            <span class="ambient-volume-label">音量</span>
+            <el-slider
+              v-model="ambientVolume"
+              class="ambient-volume-slider"
+              :min="0"
+              :max="1"
+              :step="0.01"
+              :disabled="!ambientSupported"
+              :show-tooltip="false"
+              size="small"
+              aria-label="氛围音音量"
+            />
+            <span class="ambient-volume-value">{{ ambientVolumePercent }}%</span>
+          </div>
+        </div>
       </section>
 
       <el-alert
@@ -419,6 +492,116 @@ onBeforeUnmount(() => {
 .hint {
   font-size: 12px;
   color: #8aa0b3;
+}
+
+.ambient-control {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  min-height: 44px;
+  padding: 7px 12px;
+  margin-left: auto;
+  background: #f7fbfd;
+  border: 1px solid #e2edf5;
+  border-radius: 12px;
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.ambient-control.is-on {
+  background: #f2fbf6;
+  border-color: #cbe9da;
+}
+
+.ambient-control.is-unsupported {
+  background: #fafafa;
+  border-color: #edf0f3;
+}
+
+.ambient-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  font-size: 15px;
+  background: #fff;
+  border: 1px solid #e6eef5;
+  border-radius: 50%;
+}
+
+.ambient-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 112px;
+}
+
+.ambient-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1f3a52;
+}
+
+.ambient-hint {
+  font-size: 11px;
+  color: #8aa0b3;
+}
+
+.ambient-hint.is-warning {
+  color: #d28b2f;
+}
+
+.ambient-control .el-switch {
+  flex: none;
+}
+
+.ambient-volume {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  width: 178px;
+  padding-left: 10px;
+  border-left: 1px dashed #dce8f1;
+}
+
+.ambient-volume-label {
+  font-size: 12px;
+  color: #6a8095;
+  white-space: nowrap;
+}
+
+.ambient-volume-slider {
+  flex: 1;
+  min-width: 72px;
+}
+
+.ambient-volume-value {
+  width: 32px;
+  font-family: 'JetBrains Mono', Consolas, monospace;
+  font-size: 11px;
+  color: #8aa0b3;
+  text-align: right;
+}
+
+@media (max-width: 1080px) {
+  .ambient-control {
+    width: 100%;
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 720px) {
+  .ambient-volume {
+    flex: 1 1 100%;
+    width: auto;
+    padding-top: 8px;
+    padding-left: 0;
+    border-top: 1px dashed #dce8f1;
+    border-left: 0;
+  }
 }
 
 .classroom-grid {

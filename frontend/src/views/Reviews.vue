@@ -1,12 +1,18 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { ElMessage, type UploadFile } from 'element-plus'
 import AppHeader from '../components/AppHeader.vue'
 import EmptyState from '../components/EmptyState.vue'
 import PageHeader from '../components/PageHeader.vue'
 import { useAuthStore } from '../stores/auth'
 import { listTrials, type Trial } from '../api/trial'
-import { createReview, listReviews, type Review } from '../api/review'
+import {
+  createReview,
+  fetchReviewAudioBlob,
+  listReviews,
+  uploadReviewAudio,
+  type Review,
+} from '../api/review'
 
 const auth = useAuthStore()
 const canReview = computed(() => auth.hasPermission('review:manage'))
@@ -25,6 +31,156 @@ const currentTrial = ref<Trial | null>(null)
 const trialReviews = ref<Review[]>([])
 const form = reactive({ score: 80, comment: '' })
 
+const AUDIO_ACCEPT = '.wav,.mp3,.m4a,.aac,.ogg,audio/wav,audio/mpeg,audio/mp4,audio/aac,audio/ogg'
+const AUDIO_EXTENSIONS = ['wav', 'mp3', 'm4a', 'aac', 'ogg']
+const AUDIO_MAX_BYTES = 20 * 1024 * 1024
+
+interface AudioPlayback {
+  url: string
+  loading: boolean
+  error: string
+  /** 请求序号：刷新 / 关闭后用于丢弃过期的异步结果，避免泄漏 blob URL */
+  seq: number
+}
+
+/** 学生列表中的语音点评状态（按 review.id） */
+const listAudio = reactive<Record<number, AudioPlayback>>({})
+/** 批阅弹窗「已有批阅」中的语音点评状态（按 review.id） */
+const dialogAudio = reactive<Record<number, AudioPlayback>>({})
+/** 已选择但尚未上传的音频（按 review.id） */
+const audioPicks = reactive<Record<number, File>>({})
+const audioUploadingId = ref<number | null>(null)
+let audioRequestSeq = 0
+
+/** 释放并清空一组 blob 播放地址 */
+function clearAudio(map: Record<number, AudioPlayback>) {
+  for (const key of Object.keys(map)) {
+    const item = map[Number(key)]
+    if (item?.url) URL.revokeObjectURL(item.url)
+    delete map[Number(key)]
+  }
+}
+
+function clearAudioPicks() {
+  for (const key of Object.keys(audioPicks)) {
+    delete audioPicks[Number(key)]
+  }
+}
+
+/** 用 axios 取回音频 blob 后再生成播放地址；失败时保留可重试的行内提示 */
+function loadAudio(map: Record<number, AudioPlayback>, review: Review) {
+  if (!review.hasAudio) return
+  const existing = map[review.id]
+  if (existing && (existing.loading || existing.url)) return
+
+  const seq = ++audioRequestSeq
+  map[review.id] = { url: '', loading: true, error: '', seq }
+  fetchReviewAudioBlob(review.id)
+    .then((blob) => {
+      if (!blob || blob.size === 0) {
+        throw new Error('empty audio')
+      }
+      const url = URL.createObjectURL(blob)
+      const current = map[review.id]
+      // 列表已刷新或弹窗已关闭：结果已过期，立即释放刚创建的 URL
+      if (!current || current.seq !== seq) {
+        URL.revokeObjectURL(url)
+        return
+      }
+      current.url = url
+      current.loading = false
+      current.error = ''
+    })
+    .catch(() => {
+      const current = map[review.id]
+      if (!current || current.seq !== seq) return
+      current.loading = false
+      current.error = '语音点评加载失败，请稍后重试'
+    })
+}
+
+function loadAudioForReviews(map: Record<number, AudioPlayback>, records: Review[]) {
+  clearAudio(map)
+  for (const review of records) {
+    loadAudio(map, review)
+  }
+}
+
+function retryAudio(map: Record<number, AudioPlayback>, review: Review) {
+  const current = map[review.id]
+  if (current?.url) URL.revokeObjectURL(current.url)
+  delete map[review.id]
+  loadAudio(map, review)
+}
+
+function onPlaybackError(map: Record<number, AudioPlayback>, reviewId: number) {
+  const current = map[reviewId]
+  if (!current || !current.url) return
+  URL.revokeObjectURL(current.url)
+  current.url = ''
+  current.loading = false
+  current.error = '音频无法播放，文件可能已损坏或格式不受浏览器支持'
+}
+
+/** 仅「可批阅」且是本人批阅的记录允许上传语音（后端同样会校验） */
+function isOwnReview(review: Review) {
+  return canReview.value && auth.user?.userId === review.teacherId
+}
+
+function audioExtensionOf(name: string) {
+  const dot = name.lastIndexOf('.')
+  return dot >= 0 ? name.slice(dot + 1).toLowerCase() : ''
+}
+
+function validateAudio(file: File): string | null {
+  if (!AUDIO_EXTENSIONS.includes(audioExtensionOf(file.name))) {
+    return '仅支持 WAV / MP3 / M4A / AAC / OGG 格式的音频文件'
+  }
+  if (file.size === 0) return '音频文件为空，请重新选择'
+  if (file.size > AUDIO_MAX_BYTES) return '音频文件不能超过 20MB'
+  return null
+}
+
+function handleAudioPick(review: Review, uploadFile: UploadFile) {
+  const file = uploadFile.raw
+  if (!file) return
+  const invalid = validateAudio(file)
+  if (invalid) {
+    delete audioPicks[review.id]
+    ElMessage.warning(invalid)
+    return
+  }
+  audioPicks[review.id] = file
+}
+
+async function submitAudio(review: Review) {
+  const file = audioPicks[review.id]
+  if (!file) {
+    ElMessage.warning('请先选择音频文件')
+    return
+  }
+  const invalid = validateAudio(file)
+  if (invalid) {
+    ElMessage.warning(invalid)
+    return
+  }
+  if (audioUploadingId.value !== null) return
+
+  audioUploadingId.value = review.id
+  try {
+    await uploadReviewAudio(review.id, file)
+    ElMessage.success('语音点评已上传')
+    if (audioPicks[review.id] === file) {
+      delete audioPicks[review.id]
+    }
+    await fetchTrialReviews()
+  } catch {
+    // 失败提示已由 http 拦截器统一给出，这里保留已选文件方便重试
+  } finally {
+    audioUploadingId.value = null
+  }
+}
+
 async function loadData() {
   loading.value = true
   try {
@@ -42,6 +198,7 @@ async function loadData() {
       })
       reviews.value = result.records
       total.value = result.total
+      loadAudioForReviews(listAudio, result.records)
     }
   } finally {
     loading.value = false
@@ -53,22 +210,44 @@ function search() {
   void loadData()
 }
 
+async function fetchTrialReviews(): Promise<Review[]> {
+  if (!currentTrial.value) return []
+  const trialId = currentTrial.value.id
+  const result = await listReviews({
+    trialId,
+    pageNum: 1,
+    pageSize: 100,
+  })
+  // 请求期间弹窗已关闭或切换到其他试讲：只返回数据，不再写入播放状态
+  if (!dialogVisible.value || currentTrial.value?.id !== trialId) {
+    return result.records
+  }
+  trialReviews.value = result.records
+  loadAudioForReviews(dialogAudio, result.records)
+  return result.records
+}
+
 async function openReview(trial: Trial) {
   currentTrial.value = trial
   dialogVisible.value = true
   dialogLoading.value = true
+  trialReviews.value = []
+  clearAudio(dialogAudio)
+  clearAudioPicks()
   form.score = trial.latestReviewScore ?? 80
   form.comment = ''
   try {
-    const result = await listReviews({ trialId: trial.id, pageNum: 1, pageSize: 100 })
-    trialReviews.value = result.records
-    const mine = result.records.find((item) => item.teacherId === auth.user?.userId)
+    const records = await fetchTrialReviews()
+    if (currentTrial.value?.id !== trial.id) return
+    const mine = records.find((item) => item.teacherId === auth.user?.userId)
     if (mine) {
       form.score = mine.score
       form.comment = mine.comment ?? ''
     }
   } finally {
-    dialogLoading.value = false
+    if (currentTrial.value?.id === trial.id) {
+      dialogLoading.value = false
+    }
   }
 }
 
@@ -96,6 +275,20 @@ onMounted(async () => {
     return
   }
   await loadData()
+})
+
+// 关闭弹窗即释放语音 blob URL，避免内存泄漏
+watch(dialogVisible, (visible) => {
+  if (!visible) {
+    clearAudio(dialogAudio)
+    clearAudioPicks()
+  }
+})
+
+onBeforeUnmount(() => {
+  clearAudio(listAudio)
+  clearAudio(dialogAudio)
+  clearAudioPicks()
 })
 </script>
 
@@ -190,9 +383,30 @@ onMounted(async () => {
               <strong class="score">{{ row.score.toFixed(1) }}</strong>
             </template>
           </el-table-column>
-          <el-table-column label="点评" min-width="260">
+          <el-table-column label="点评" min-width="300">
             <template #default="{ row }">
-              <span class="comment">{{ row.comment || '教师未填写文字点评' }}</span>
+              <div class="comment-cell">
+                <span class="comment">{{ row.comment || '教师未填写文字点评' }}</span>
+                <div v-if="row.hasAudio" class="audio-box">
+                  <span class="audio-label">语音点评</span>
+                  <div v-if="listAudio[row.id]?.loading" class="audio-status">加载中…</div>
+                  <div v-else-if="listAudio[row.id]?.error" class="audio-status error">
+                    {{ listAudio[row.id]?.error }}
+                    <el-button link type="primary" size="small" @click="retryAudio(listAudio, row)">
+                      重试
+                    </el-button>
+                  </div>
+                  <audio
+                    v-else-if="listAudio[row.id]?.url"
+                    :src="listAudio[row.id]?.url"
+                    class="audio-player"
+                    controls
+                    preload="metadata"
+                    @error="onPlaybackError(listAudio, row.id)"
+                  />
+                  <div v-else class="audio-status">加载中…</div>
+                </div>
+              </div>
             </template>
           </el-table-column>
           <el-table-column label="批阅时间" width="170">
@@ -254,12 +468,62 @@ onMounted(async () => {
         <section v-if="trialReviews.length" class="existing-reviews">
           <h3>已有批阅</h3>
           <div v-for="item in trialReviews" :key="item.id" class="existing-item">
-            <div>
+            <div class="existing-head">
               <strong>{{ item.teacherName }}</strong>
               <span>{{ item.createdAt }}</span>
+              <el-tag size="small" type="success">{{ item.score.toFixed(1) }} 分</el-tag>
             </div>
-            <el-tag size="small" type="success">{{ item.score.toFixed(1) }} 分</el-tag>
             <p>{{ item.comment || '未填写文字点评' }}</p>
+
+            <div v-if="item.hasAudio" class="audio-box">
+              <span class="audio-label">语音点评</span>
+              <div v-if="dialogAudio[item.id]?.loading" class="audio-status">加载中…</div>
+              <div v-else-if="dialogAudio[item.id]?.error" class="audio-status error">
+                {{ dialogAudio[item.id]?.error }}
+                <el-button link type="primary" size="small" @click="retryAudio(dialogAudio, item)">
+                  重试
+                </el-button>
+              </div>
+              <audio
+                v-else-if="dialogAudio[item.id]?.url"
+                :src="dialogAudio[item.id]?.url"
+                class="audio-player"
+                controls
+                preload="metadata"
+                @error="onPlaybackError(dialogAudio, item.id)"
+              />
+              <div v-else class="audio-status">加载中…</div>
+            </div>
+
+            <div v-if="isOwnReview(item)" class="audio-upload">
+              <el-upload
+                :auto-upload="false"
+                :show-file-list="false"
+                :accept="AUDIO_ACCEPT"
+                :disabled="audioUploadingId === item.id"
+                :on-change="(file) => handleAudioPick(item, file)"
+              >
+                <el-button size="small">
+                  {{ audioPicks[item.id] ? '重新选择' : '选择音频' }}
+                </el-button>
+              </el-upload>
+              <span class="picked-name">{{ audioPicks[item.id]?.name || '未选择音频文件' }}</span>
+              <el-button
+                size="small"
+                type="primary"
+                :loading="audioUploadingId === item.id"
+                :disabled="
+                  !audioPicks[item.id] ||
+                  (audioUploadingId !== null && audioUploadingId !== item.id)
+                "
+                @click="submitAudio(item)"
+              >
+                上传语音点评
+              </el-button>
+            </div>
+            <p v-if="isOwnReview(item)" class="audio-hint">
+              支持 WAV / MP3 / M4A / AAC / OGG，单个文件不超过 20MB；重新上传会覆盖该条已有语音。
+            </p>
           </div>
         </section>
       </div>
@@ -315,6 +579,45 @@ onMounted(async () => {
 .comment {
   color: #4a647b;
   line-height: 1.6;
+}
+
+.comment-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.audio-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  background: #f7fafc;
+  border: 1px solid #eef3f8;
+  border-radius: 8px;
+}
+
+.audio-box .audio-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #2f7d7d;
+}
+
+.audio-player {
+  width: 100%;
+  height: 36px;
+}
+
+.audio-status {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+  color: #8aa0b3;
+}
+
+.audio-status.error {
+  color: #c45656;
 }
 
 .mono {
@@ -378,10 +681,10 @@ onMounted(async () => {
   border-top: 1px solid #f0f4f8;
 }
 
-.existing-item > div {
+.existing-head {
   display: flex;
   gap: 10px;
-  align-items: baseline;
+  align-items: center;
 }
 
 .existing-item strong {
@@ -429,5 +732,33 @@ onMounted(async () => {
   .existing-item > div {
     flex-wrap: wrap;
   }
+}
+
+.existing-item .audio-box {
+  margin-top: 8px;
+}
+
+.audio-upload {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.existing-item .picked-name {
+  max-width: 180px;
+  overflow: hidden;
+  font-size: 12px;
+  color: #7d93a8;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.existing-item .audio-hint {
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: 1.6;
+  color: #9aacbc;
 }
 </style>

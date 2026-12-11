@@ -26,6 +26,13 @@ public class Review {
     /** 文字点评 */
     private String comment;
 
+    /**
+     * 语音点评音频的相对路径（迭代 5，可空）
+     *
+     * <p>对应题目需求 8.3「文字 / 语音点评」：教师可录一段语音点评，与文字点评并存； NULL 表示只做了文字点评。
+     */
+    private String audioPath;
+
     private LocalDateTime createdAt;
 
     private LocalDateTime updatedAt;
