@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -295,7 +295,7 @@ onMounted(async () => {
 }
 
 .page-main {
-  width: min(var(--page-standard), calc(100% - 64px));
+  width: min(var(--page-standard), calc(100% - var(--page-inline)));
   padding: 30px 0 56px;
   margin: 0 auto;
 }
@@ -436,9 +436,25 @@ onMounted(async () => {
   white-space: nowrap;
 }
 
-@media (max-width: 1080px) {
+/* lg：编辑区与侧栏在 1200px 以下改为上下排，避免编辑区被压窄 */
+@media (max-width: 1200px) {
   .submit-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* sm：收紧页面与卡片留白，提交按钮保证触控高度 */
+@media (max-width: 640px) {
+  .page-main {
+    padding: 20px 0 40px;
+  }
+
+  .panel {
+    padding: 16px;
+  }
+
+  .submit-button {
+    min-height: 44px;
   }
 }
 </style>

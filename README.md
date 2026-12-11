@@ -1,7 +1,7 @@
 # 师范专业 AI 试讲台系统
 
 > 软件工程课程设计 · 2024 级 · 选题：**师范专业 AI 试讲台系统**
-> 当前工作区：迭代 0~3 核心业务闭环、迭代 4 达标证书/虚拟课堂/音视频上传回放、系统日志中心已落地 · 单元测试 **114/114** 通过 · 日志可靠写入（Redis Streams）、本地 SenseVoice ASR 转写、**ASR 接入试讲评测**与 **LlmEvaluator 可选语义评测**已落地 · 迭代 4 已全部完成，教姿教态以自评量表降级实现 · 迭代 5 小组训练已落地 · 改密后旧令牌即时失效（token_version）已落地
+> 当前工作区：迭代 0~3 核心业务闭环、迭代 4 达标证书/虚拟课堂/音视频上传回放、系统日志中心已落地 · 单元测试 **128/128** 通过 · 日志可靠写入（Redis Streams）、本地 SenseVoice ASR 转写、**ASR 接入试讲评测**与 **LlmEvaluator 可选语义评测**已落地 · 迭代 4 已全部完成，教姿教态以自评量表降级实现 · 迭代 5 小组训练、认证状态 Redis 缓存、直播观摩、令牌版本、远程评测客户端与 H5 响应式适配已落地
 
 面向师范类专业学生的 AI 虚拟试讲训练与考核平台：用虚拟学生 + AI 多维度评测替代/辅助真实课堂试讲，
 覆盖课前磨课、技能训练、教学评价、达标认证全流程。适用场景：微格教学、教师资格证面试训练、
@@ -37,6 +37,7 @@
 | [Git工作流与提交规范.md](docs/Git工作流与提交规范.md) | 分支模型／提交信息／评审流程／常见问题 | 协作规约 |
 | [环境配置.md](docs/环境配置.md) | 环境准备、组件安装、常见问题排查 | 环境说明 |
 | [直播接入方案.md](docs/直播接入方案.md) | SRS 部署、推流/观看地址、降级口径与已知限制 | 直播接入说明 |
+| [微服务拆分方案.md](docs/微服务拆分方案.md) | 模块化单体的拆分路线、evaluate-service 契约与阶段计划（含实施状态） | 微服务演进论证 |
 | [本地ASR接入指南.md](docs/本地ASR接入指南.md) | SenseVoice sidecar、模型下载、接口与权限、验证步骤 | ASR 接入说明 |
 | [日志与审计部署指南.md](docs/日志与审计部署指南.md) | Redis Streams 可靠写入、消费组重试、死信、分区与指标 | 日志运维说明 |
 
@@ -130,7 +131,7 @@ npm run dev
 ## 常用命令
 
 ```bash
-mvn test                # 运行单元测试（当前 123/123 通过）
+mvn test                # 运行单元测试（当前 128/128 通过）
 cd frontend && npm run build   # 前端类型检查 + 生产构建
 mvn package             # 打包可执行 jar
 mvn spotless:apply      # 提交前格式化代码（必做）
@@ -233,6 +234,8 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 | **认证状态可切 Redis**（迭代 5，2026-12-08） | ✅ 完成（`common/cache/CacheStore`：`memory` 默认 / `redis` 多实例共享，已接管图形验证码、短信邮箱验证码、登录失败计数；`CACHE_TYPE=redis` 切换；5 项缓存单测） |
 | **直播观摩接入点**（迭代 5，2026-12-08） | ✅ 完成（`GET /api/v1/trials/{id}/live`：SRS RTMP 推流地址仅本人、HLS 观看地址给教师；`app.live.enabled=false` 时返回 `available=false` 并降级为回放 + 文字点评；部署见《直播接入方案》） |
 | **改密后旧令牌失效**（安全加固，2026-12-08） | ✅ 完成（`sys_user.token_version` + JWT claim `tv`，过滤器每请求比对，改密/重置密码即 401；V14 迁移） |
+| **H5 响应式适配**（迭代 5，2026-12-08） | ✅ 完成（统一 sm≤640 / md≤900 / lg≤1200；18/18 页面 + 关键组件适配，13 处表格滚动容器，弹窗/抽屉宽度兜底，窄屏 320/375/900 无横向溢出） |
+| **评测调用抽象 + 远程评测（微服务阶段 0/2）**（迭代 5，2026-12-08） | ✅ 完成（`EvaluationClient`：本地实现默认、`RemoteEvaluationClient` 远程调用 + 超时 + **失败自动回退本地规则评测**；`app.evaluate.remote.*` 开关；`HttpEvaluationTransport` 契约与解析单测） |
 | **音视频上传/回放 + ASR 评测**（2026-12-08） | ✅ 完成（`POST /trials/{id}/media` 上传音视频、`GET /trials/{id}/media/{kind}` 回放；WAV 音频同步转写，`AsrEvaluator` 按 CER 贡献教学表达维度并重算报告） |
 | **大模型语义评测（可选）**（2026-12-08） | ✅ 完成（`LlmEvaluator` + `evaluate.llm.*` 开关；OpenAI 兼容接口，内容/表达/互动三维低权重加权，失败自动回退规则分） |
 | **教姿教态评测（降级）**（2026-12-08） | 🔶 自评回退（`PostureEvaluator` 按 `selfAssessment.posture` 1~5 折算；未填自评时该维度不参与总分；视频关键点分析待接入） |
@@ -339,7 +342,7 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
   + `RuleEvaluator` 3 项（五维产出、无时长不产出时间维度、空稿问题定位）
   + `RubricValidator` 5 项（合法 dimensions、空数组、未知维度、非正权重、重复维度）；
   另加证书规则 3 项、虚拟课堂脚本 3 项、ASR/CER 与媒体存储 8 项与 RBAC/种子一致性检查；
-  本次新增 `LlmEvaluator` 8 项、`PostureEvaluator` 6 项、小组任务可见性 2 项与令牌版本校验 2 项；全项目当前 **114 项测试**通过
+  本次新增 `LlmEvaluator` 8 项、`PostureEvaluator` 6 项、小组任务可见性 2 项、令牌版本校验 2 项、缓存 6 项、直播 3 项与远程评测客户端 5 项；全项目当前 **128 项测试**通过
 
 > `RuleEvaluator`、`AsrEvaluator`、`LlmEvaluator` 已落地；`PostureEvaluator`
 > 已按自评量表降级实现，视频关键点客观分析仍待接入。

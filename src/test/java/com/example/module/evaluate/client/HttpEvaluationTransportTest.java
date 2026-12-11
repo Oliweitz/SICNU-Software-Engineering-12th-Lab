@@ -1,0 +1,59 @@
+package com.example.module.evaluate.client;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.example.common.BizException;
+import com.example.module.evaluate.EvaluationResult;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+/** 远程评测响应的解析（契约见 docs/微服务拆分方案.md §3.2） */
+class HttpEvaluationTransportTest {
+
+    private final HttpEvaluationTransport transport =
+            new HttpEvaluationTransport(
+                    new EvaluateRemoteProperties(),
+                    // 与 Spring Boot 默认一致：忽略未知字段，便于评测服务先于单体升级
+                    new ObjectMapper()
+                            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false));
+
+    @Test
+    @DisplayName("解析评测服务响应：总分、维度、问题与引擎代号均能还原")
+    void parsesEvaluationResponse() {
+        String json =
+                """
+                {
+                  "totalScore": 82.5,
+                  "dimensions": [
+                    {"key": "content", "name": "教学内容", "score": 85, "weight": 25},
+                    {"key": "expression", "name": "教学表达", "score": 80, "weight": 25}
+                  ],
+                  "issues": [
+                    {"dimension": "expression", "level": "WARN", "title": "口头禅过多",
+                     "detail": "『那个』出现 23 次", "suggestion": "放慢语速"}
+                  ],
+                  "evaluators": ["RULE", "ASR"]
+                }
+                """;
+
+        EvaluationResult result = transport.parse(json);
+
+        assertEquals(82.5, result.getTotalScore(), 0.01);
+        assertEquals(2, result.getDimensions().size());
+        assertEquals("content", result.getDimensions().get(0).getKey());
+        assertEquals(1, result.getIssues().size());
+        assertEquals("WARN", result.getIssues().get(0).getLevel().name());
+
+        assertTrue(result.evaluated());
+    }
+
+    @Test
+    @DisplayName("非法 JSON：抛业务异常，交由上层决定是否回退")
+    void rejectsMalformedResponse() {
+        assertThrows(BizException.class, () -> transport.parse("<html>502 Bad Gateway</html>"));
+    }
+}

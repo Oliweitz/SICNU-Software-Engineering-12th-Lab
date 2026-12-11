@@ -388,7 +388,7 @@ onBeforeUnmount(() => {
 }
 
 .page-main {
-  width: min(var(--page-wide), calc(100% - 64px));
+  width: min(var(--page-wide), calc(100% - var(--page-inline)));
   padding: 30px 0 56px;
   margin: 0 auto;
 }
@@ -596,9 +596,72 @@ onBeforeUnmount(() => {
   border-top: 1px dashed #e6eef5;
 }
 
-@media (max-width: 1080px) {
+/* lg：座位区与事件流上下排 */
+@media (max-width: 1200px) {
   .classroom-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* md：座位格数由 8 以内降为 6，事件流高度收紧 */
+@media (max-width: 900px) {
+  .seat-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .feed {
+    max-height: 360px;
+  }
+}
+
+/* sm：配置项整行、座位 4 列、消息栏可换行，避免触控目标过小 */
+@media (max-width: 640px) {
+  .page-main {
+    padding: 20px 0 40px;
+  }
+
+  .setup-panel {
+    padding: 14px;
+  }
+
+  .trial-select,
+  .mode-select {
+    width: 100%;
+  }
+
+  .seats-panel,
+  .feed-panel {
+    padding: 16px;
+  }
+
+  .seat-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .seat {
+    padding: 8px 4px;
+  }
+
+  .feed {
+    max-height: 300px;
+  }
+
+  .message-bar {
+    flex-wrap: wrap;
+  }
+
+  .message-bar .el-input {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .message-bar .el-button {
+    width: 100%;
+  }
+
+  .legend {
+    gap: 10px;
   }
 }
 </style>

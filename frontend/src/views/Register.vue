@@ -378,10 +378,15 @@ onBeforeUnmount(() => {
   color: #9aa7b4;
 }
 
-@media (max-width: 620px) {
+/* sm：注册表单两列改单列，避免输入框被压到 150px 以下 */
+@media (max-width: 640px) {
   .grid-2 {
     grid-template-columns: 1fr;
     gap: 0;
+  }
+
+  .register-tip {
+    margin: -4px 0 12px;
   }
 }
 </style>

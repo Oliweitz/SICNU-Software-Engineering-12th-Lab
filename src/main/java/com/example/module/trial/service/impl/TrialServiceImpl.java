@@ -19,10 +19,10 @@ import com.example.module.clazz.mapper.ClazzMapper;
 import com.example.module.clazz.mapper.ClazzStudentMapper;
 import com.example.module.evaluate.Dimension;
 import com.example.module.evaluate.DimensionScore;
-import com.example.module.evaluate.EvaluationEngine;
 import com.example.module.evaluate.EvaluationResult;
 import com.example.module.evaluate.IssueItem;
 import com.example.module.evaluate.TrialContext;
+import com.example.module.evaluate.client.EvaluationClient;
 import com.example.module.evaluate.impl.AsrEvaluator;
 import com.example.module.review.entity.Review;
 import com.example.module.review.mapper.ReviewMapper;
@@ -96,7 +96,7 @@ public class TrialServiceImpl implements TrialService {
 
     private final CertificateService certificateService;
 
-    private final EvaluationEngine evaluationEngine;
+    private final EvaluationClient evaluationClient;
 
     private final AsrClient asrClient;
 
@@ -160,7 +160,7 @@ public class TrialServiceImpl implements TrialService {
 
         TrialContext context = buildContext(trial, task, rubric, stageTimes, selfAssessment);
 
-        EvaluationResult result = evaluationEngine.evaluate(context);
+        EvaluationResult result = evaluationClient.evaluate(context);
         if (!result.evaluated()) {
             // 未评测不能落报告，否则会被进步曲线 / 达标判定当作 0 分
             throw new BizException(ResultCode.BUSINESS_ERROR, "评测未完成：请补充试讲稿与环节时长");
@@ -291,7 +291,7 @@ public class TrialServiceImpl implements TrialService {
         TrialContext context = buildContext(trial, task, rubric, stageTimes, selfAssessment);
         context.setAsrTranscript(effectiveTranscript);
 
-        EvaluationResult result = evaluationEngine.evaluate(context);
+        EvaluationResult result = evaluationClient.evaluate(context);
         if (result.evaluated()) {
             report.setTotalScore(
                     BigDecimal.valueOf(result.getTotalScore()).setScale(1, RoundingMode.HALF_UP));

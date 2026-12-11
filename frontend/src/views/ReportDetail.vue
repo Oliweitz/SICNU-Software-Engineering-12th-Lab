@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, type InputInstance } from 'element-plus'
 import * as echarts from 'echarts'
@@ -502,7 +502,7 @@ onBeforeUnmount(() => {
 }
 
 .page-main {
-  width: min(var(--page-standard), calc(100% - 64px));
+  width: min(var(--page-standard), calc(100% - var(--page-inline)));
   padding: 30px 0 56px;
   margin: 0 auto;
 }
@@ -833,7 +833,8 @@ onBeforeUnmount(() => {
   color: #2f7d7d;
 }
 
-@media (max-width: 1080px) {
+/* lg：报告主体与问题分组在 1200px 以下单列，给图表足够宽度 */
+@media (max-width: 1200px) {
   .report-grid,
   .issue-groups {
     grid-template-columns: 1fr;
@@ -843,6 +844,68 @@ onBeforeUnmount(() => {
     flex-direction: column;
     gap: 16px;
     align-items: flex-start;
+  }
+
+  .chart {
+    height: 300px;
+  }
+}
+
+/* md：分数区与维度行收窄 */
+@media (max-width: 900px) {
+  .score-meta {
+    flex-wrap: wrap;
+    gap: 18px 26px;
+  }
+
+  .panel-head {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+  }
+}
+
+/* sm：图表降高、卡片留白收紧，避免窄屏被图表挤压 */
+@media (max-width: 640px) {
+  .page-main {
+    padding: 20px 0 40px;
+  }
+
+  .score-banner {
+    padding: 18px;
+    border-radius: 14px;
+  }
+
+  .score-main {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+
+  .score-main strong {
+    font-size: 38px;
+  }
+
+  .panel {
+    padding: 16px;
+  }
+
+  .chart {
+    height: 220px;
+  }
+
+  .dimension-row {
+    grid-template-columns: 98px minmax(0, 1fr) 44px;
+    gap: 8px;
+  }
+
+  .media-player {
+    max-height: 260px;
+  }
+
+  .review-item header,
+  .issue-title {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 6px 8px;
   }
 }
 

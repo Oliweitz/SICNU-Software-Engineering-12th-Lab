@@ -119,13 +119,31 @@ function goBack() {
   align-items: center;
 }
 
-@media (max-width: 720px) {
+/* md：标题与操作区改为上下排，操作按钮整行换行 */
+@media (max-width: 900px) {
   .page-head {
     flex-direction: column;
+    gap: 14px;
   }
 
   .head-actions {
     width: 100%;
+  }
+}
+
+/* sm：压缩标题字号，避免长标题在 320px 下撑破 */
+@media (max-width: 640px) {
+  .page-head h1 {
+    font-size: 24px;
+    line-height: 1.35;
+  }
+
+  .page-desc {
+    font-size: 12px;
+  }
+
+  .head-actions {
+    gap: 8px;
   }
 }
 </style>
