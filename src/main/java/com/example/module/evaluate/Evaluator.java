@@ -51,4 +51,25 @@ public interface Evaluator {
      * @return 本评测器负责维度的得分、问题与建议；无有效输入时可返回空结果
      */
     EvaluationResult evaluate(TrialContext ctx);
+
+    /**
+     * 评测器代号：写入 {@code evaluation_report.evaluator_type} 的字典码（{@code evaluator_type} 字典）
+     *
+     * <p>默认取类名去掉 {@code Evaluator} 后缀并转大写：{@code RuleEvaluator → RULE}、{@code AsrEvaluator →
+     * ASR}、{@code PostureEvaluator → POSTURE}。多个评测器同时产出时由调用方记为 {@code HYBRID}。
+     *
+     * @return 评测器代号
+     */
+    default String code() {
+        String simpleName = getClass().getSimpleName();
+        if (simpleName == null || simpleName.isBlank() || simpleName.contains("Lambda")) {
+            // 单测里的匿名实现没有稳定类名
+            return "CUSTOM";
+        }
+        String base =
+                simpleName.endsWith("Evaluator")
+                        ? simpleName.substring(0, simpleName.length() - "Evaluator".length())
+                        : simpleName;
+        return base.toUpperCase(java.util.Locale.ROOT);
+    }
 }

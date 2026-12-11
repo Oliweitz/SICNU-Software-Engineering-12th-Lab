@@ -173,7 +173,9 @@ public class TrialServiceImpl implements TrialService {
         report.setDimensionScoresJson(toJson(result.getDimensions()));
         report.setIssuesJson(toJson(result.getIssues()));
         report.setSuggestionsJson(toJson(suggestions(result.getIssues())));
-        report.setEvaluatorType("RULE");
+        report.setEvaluatorType(evaluatorTypeOf(result));
+        report.setMediaAnalysisJson(
+                mergeAnalysis(report.getMediaAnalysisJson(), result.getMediaAnalysis()));
         reportMapper.insert(report);
 
         trial.setStatus(TRIAL_EVALUATED);
@@ -298,9 +300,9 @@ public class TrialServiceImpl implements TrialService {
             report.setDimensionScoresJson(toJson(result.getDimensions()));
             report.setIssuesJson(toJson(result.getIssues()));
             report.setSuggestionsJson(toJson(suggestions(result.getIssues())));
-            if (StringUtils.hasText(effectiveTranscript)) {
-                report.setEvaluatorType("ASR");
-            }
+            report.setEvaluatorType(evaluatorTypeOf(result));
+            report.setMediaAnalysisJson(
+                    mergeAnalysis(report.getMediaAnalysisJson(), result.getMediaAnalysis()));
         }
         reportMapper.updateById(report);
 
@@ -691,6 +693,43 @@ public class TrialServiceImpl implements TrialService {
             return objectMapper.writeValueAsString(value);
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    /**
+     * 落库的评测引擎类型：单引擎记自身代号，多引擎（规则 + 语音 + 姿态）记 {@code HYBRID}
+     *
+     * <p>取值来自字典 {@code evaluator_type}（RULE / ASR / POSTURE / LLM / HYBRID，见 docs/init.sql）。
+     */
+    private String evaluatorTypeOf(EvaluationResult result) {
+        List<String> codes = result.getEvaluators();
+        if (codes == null || codes.isEmpty()) {
+            return "RULE";
+        }
+        return codes.size() == 1 ? codes.get(0) : "HYBRID";
+    }
+
+    /**
+     * 把评测器产出的音视频素材合并进 {@code media_analysis_json}
+     *
+     * <p>保留已有的 ASR 转写信息，仅覆盖同名键（如 {@code posture}），不破坏历史报告。
+     */
+    private String mergeAnalysis(String existingJson, Map<String, Object> extra) {
+        if (extra == null || extra.isEmpty()) {
+            return existingJson;
+        }
+        try {
+            Map<String, Object> merged = new LinkedHashMap<>();
+            if (StringUtils.hasText(existingJson)) {
+                merged.putAll(
+                        objectMapper.readValue(
+                                existingJson, new TypeReference<Map<String, Object>>() {}));
+            }
+            merged.putAll(extra);
+            return objectMapper.writeValueAsString(merged);
+        } catch (Exception e) {
+            log.warn("合并媒体分析 JSON 失败，保留原值：{}", e.getMessage());
+            return existingJson;
         }
     }
 

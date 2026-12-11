@@ -5,6 +5,7 @@ import * as echarts from 'echarts'
 import { ElMessage } from 'element-plus'
 import AppHeader from '../components/AppHeader.vue'
 import PageHeader from '../components/PageHeader.vue'
+import EmptyState from '../components/EmptyState.vue'
 import { useAuthStore } from '../stores/auth'
 import { listClazzes, type Clazz } from '../api/clazz'
 import {
@@ -372,6 +373,39 @@ onBeforeUnmount(() => {
           </section>
         </div>
 
+        <section class="panel weakness-panel">
+          <div class="panel-head">
+            <h2>薄弱项与推荐练习</h2>
+            <span>{{ (studentStats.weakDimensions?.length ?? 0) }} 项待提高</span>
+          </div>
+          <EmptyState
+            v-if="!(studentStats.weakDimensions?.length)"
+            title="暂无明显薄弱项"
+            description="至少完成一次试讲评测后，系统会按维度均分挑出低于 80 分的薄弱项，并推荐对应题库练习。"
+          />
+          <template v-else>
+            <ul class="weakness-list">
+              <li v-for="item in studentStats.weakDimensions" :key="item.key">
+                <strong>{{ item.name }}</strong>
+                <span class="weakness-score">{{ item.avgScore.toFixed(1) }} 分</span>
+                <p>{{ item.reason }}</p>
+              </li>
+            </ul>
+            <el-divider content-position="left">推荐题库</el-divider>
+            <el-table
+              v-if="studentStats.recommendedQuestions?.length"
+              :data="studentStats.recommendedQuestions"
+              size="small"
+            >
+              <el-table-column prop="content" label="题目" min-width="320" />
+              <el-table-column prop="type" label="类型" width="120" />
+              <el-table-column prop="stage" label="学段" width="100" />
+              <el-table-column prop="reason" label="推荐理由" min-width="220" />
+            </el-table>
+            <p v-else class="weakness-empty">题库暂无匹配题目，可联系管理员补充题库。</p>
+          </template>
+        </section>
+
         <section class="panel progress-table">
           <div class="panel-head">
             <h2>历史试讲</h2>
@@ -531,6 +565,44 @@ onBeforeUnmount(() => {
 
 .panel-head span {
   font-size: 12px;
+  color: #8aa0b3;
+}
+
+.weakness-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 10px;
+}
+
+.weakness-list li {
+  padding: 10px 12px;
+  border: 1px solid #e6eef5;
+  border-radius: 8px;
+  background: #fafcfe;
+}
+
+.weakness-list strong {
+  color: #1f3a52;
+}
+
+.weakness-score {
+  margin-left: 8px;
+  font-weight: 600;
+  color: #c0392b;
+}
+
+.weakness-list p {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: #5c7386;
+  line-height: 1.6;
+}
+
+.weakness-empty {
+  margin: 0;
+  font-size: 13px;
   color: #8aa0b3;
 }
 

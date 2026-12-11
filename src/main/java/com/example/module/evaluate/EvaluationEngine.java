@@ -2,6 +2,7 @@ package com.example.module.evaluate;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -60,6 +61,8 @@ public class EvaluationEngine {
         Map<Dimension, Double> weightedSum = new EnumMap<>(Dimension.class);
         Map<Dimension, Integer> weightSum = new EnumMap<>(Dimension.class);
         List<IssueItem> issues = new ArrayList<>();
+        List<String> contributingEvaluators = new ArrayList<>();
+        Map<String, Object> mediaAnalysis = new LinkedHashMap<>();
 
         for (Evaluator evaluator : evaluators) {
             EvaluationResult result = evaluator.evaluate(ctx);
@@ -70,6 +73,16 @@ public class EvaluationEngine {
                 issues.addAll(result.getIssues());
             }
             mergeContributions(evaluator, result, weightedSum, weightSum);
+            if (result.getMediaAnalysis() != null && !result.getMediaAnalysis().isEmpty()) {
+                // 音视频评测素材统一汇总，由调用方落 media_analysis_json
+                mediaAnalysis.putAll(result.getMediaAnalysis());
+            }
+            if (result.getDimensions() != null
+                    && !result.getDimensions().isEmpty()
+                    && !contributingEvaluators.contains(evaluator.code())) {
+                // 只有真的产出了维度分的评测器才计入「本次用了哪些引擎」
+                contributingEvaluators.add(evaluator.code());
+            }
         }
 
         Map<Dimension, Integer> rubricWeights = resolveRubricWeights(ctx);
@@ -94,6 +107,8 @@ public class EvaluationEngine {
                         .totalScore(totalScore(dimensions))
                         .dimensions(dimensions)
                         .issues(issues)
+                        .evaluators(contributingEvaluators)
+                        .mediaAnalysis(mediaAnalysis)
                         .build();
 
         if (!result.evaluated()) {
