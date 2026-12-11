@@ -39,6 +39,7 @@ public class JwtUtil {
                 .subject(String.valueOf(user.getId()))
                 .claim("username", user.getUsername())
                 .claim("realName", user.getRealName())
+                .claim("tv", user.getTokenVersion() == null ? 0 : user.getTokenVersion())
                 .issuedAt(new Date(now))
                 .expiration(new Date(now + expireHours * 3600_000L))
                 .signWith(key)
@@ -58,10 +59,26 @@ public class JwtUtil {
                     .id(Long.valueOf(claims.getSubject()))
                     .username(claims.get("username", String.class))
                     .realName(claims.get("realName", String.class))
+                    .tokenVersion(claims.get("tv", Integer.class))
                     .build();
         } catch (JwtException | IllegalArgumentException e) {
             throw new BizException(ResultCode.UNAUTHORIZED, "令牌无效或已过期");
         }
+    }
+
+    /**
+     * 令牌版本是否已失效（改密 / 重置密码后旧令牌应被拒绝）
+     *
+     * <p>历史令牌没有 {@code tv} 声明时按 0 处理，与数据库默认值一致；两者都为 null 视为有效。
+     *
+     * @param tokenVersion 令牌携带的版本（可为 null）
+     * @param currentVersion 数据库当前版本（可为 null）
+     * @return true 表示版本不一致，令牌应失效
+     */
+    public static boolean isTokenVersionStale(Integer tokenVersion, Integer currentVersion) {
+        int token = tokenVersion == null ? 0 : tokenVersion;
+        int current = currentVersion == null ? 0 : currentVersion;
+        return token != current;
     }
 
     private SecretKey signKey() {

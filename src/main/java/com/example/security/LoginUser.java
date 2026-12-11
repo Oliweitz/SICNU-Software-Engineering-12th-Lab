@@ -31,4 +31,11 @@ public class LoginUser {
 
     /** 权限码列表（来自 sys_role_permission → sys_permission） */
     private List<String> permissions;
+
+    /**
+     * 令牌版本（sys_user.token_version 的快照）
+     *
+     * <p>改密 / 重置密码时数据库版本 +1，旧令牌携带的版本与之不匹配即失效—— 解决「无状态 JWT 在改密后仍可用到过期」的问题（认证设计 §10.2）。
+     */
+    private Integer tokenVersion;
 }

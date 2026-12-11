@@ -125,6 +125,7 @@ public class RbacServiceImpl implements RbacService {
                 .realName(current.getRealName())
                 .roles(roles.stream().map(Enum::name).toList())
                 .permissions(listPermissionCodes(current.getId()))
+                .tokenVersion(current.getTokenVersion() == null ? 0 : current.getTokenVersion())
                 .build();
     }
 
