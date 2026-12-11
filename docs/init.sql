@@ -69,13 +69,14 @@ SET NAMES utf8mb4;
 --   | 教师   | 建班、管理学生、发布任务（含评分标准）、批阅试讲、查看班级统计 |
 --   | 管理员 | 用户与字典维护、题库/资源维护、评测与证书规则配置 |
 --
--- 1.3 数据对象（实体）清单（22 张表）
+-- 1.3 数据对象（实体）清单（24 张表）
 --   系统类（11）：sys_user 用户、sys_role 角色、sys_permission 权限点、
 --              sys_user_role 用户-角色、sys_role_permission 角色-权限、
 --              sys_user_permission 用户-权限覆盖、sys_user_identity 外部身份绑定、
 --              mock_sso_account 模拟学校账号（仅演示）、sys_log 系统日志、
 --              sys_dict_type 字典类型、sys_dict_item 字典项
---   业务类（11）：clazz 班级、clazz_student 班级-学生、task 试讲任务、trial 试讲记录、
+--   业务类（13）：clazz 班级、clazz_student 班级-学生、clazz_group 班级小组、
+--           clazz_group_student 小组-学生、task 试讲任务、trial 试讲记录、
 --           evaluation_report 评测报告、review 教师批阅、certificate 达标证书、
 --           question_bank 题库、resource 资源、classroom_session 虚拟课堂会话、
 --           student_behavior_event 虚拟学生行为事件
@@ -103,7 +104,8 @@ SET NAMES utf8mb4;
 -- 二、概念结构设计（E-R）
 -- ============================================================
 -- 2.1 实体与主标识
---   sys_user(id)、clazz(id)、clazz_student(id)、task(id)、trial(id)、
+--   sys_user(id)、clazz(id)、clazz_student(id)、clazz_group(id)、clazz_group_student(id)、
+--   task(id)、trial(id)、
 --   evaluation_report(id)、review(id)、certificate(id)、question_bank(id)、
 --   resource(id)、sys_dict_type(id)、sys_dict_item(id)、
 --   sys_role(id)、sys_permission(id)、sys_user_role(id)、sys_role_permission(id)、
@@ -155,9 +157,12 @@ SET NAMES utf8mb4;
 --            created_at, updated_at, deleted)          ← 角色移出本表，见 sys_user_role
 --   clazz(id, name, course, teacher_id{FK sys_user.id}, created_at, updated_at, deleted)
 --   clazz_student(id, clazz_id{FK}, student_id{FK}, created_at, [UK(clazz_id, student_id)])
---   task(id, title, clazz_id{FK}, subject, stage, textbook_version, mode,
---        duration_minutes, deadline, rubric_json, status, created_by{FK},
---        created_at, updated_at, deleted)
+--   clazz_group(id, clazz_id{FK}, name, created_at, updated_at, deleted)
+--   clazz_group_student(id, group_id{FK clazz_group.id}, student_id{FK sys_user.id}, created_at,
+--                       [UK(group_id, student_id)])
+--   task(id, title, clazz_id{FK}, group_id{FK clazz_group.id；NULL=全班}, subject, stage,
+--        textbook_version, mode, duration_minutes, deadline, rubric_json, status,
+--        created_by{FK}, created_at, updated_at, deleted)
 --   trial(id, task_id{FK}, student_id{FK}, script_text, audio_path, video_path,
 --         self_assessment_json, duration_actual, stage_times_json, status,
 --         created_at, updated_at, deleted)
@@ -388,11 +393,40 @@ CREATE TABLE clazz_student (
     KEY idx_student (student_id)
 ) ENGINE = InnoDB COMMENT ='班级-学生关系表';
 
+-- 5.1 班级小组表（迭代 5：题目需求 1.3「小组训练」）
+--     小组是班级内部的子集：任务可只发给某个小组（task.group_id），学生端只看到「全班任务 + 本组任务」
+CREATE TABLE clazz_group (
+    id         BIGINT      NOT NULL AUTO_INCREMENT COMMENT '主键',
+    clazz_id   BIGINT      NOT NULL COMMENT '所属班级（clazz.id）',
+    name       VARCHAR(50) NOT NULL COMMENT '小组名称（同班内不重名，由服务层校验）',
+    created_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    updated_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    deleted    TINYINT     NOT NULL DEFAULT 0 COMMENT '逻辑删除：0 正常 / 1 已删除',
+    PRIMARY KEY (id),
+    -- 服务查询：某班级的小组列表
+    KEY idx_clazz (clazz_id)
+) ENGINE = InnoDB COMMENT ='班级小组表';
+
+-- 5.2 小组-学生关系表（多对多）
+--     纯关系表：豁免 updated_at / deleted（见 docs/数据库设计规范.md 第 3 节白名单），移出即物理删除
+CREATE TABLE clazz_group_student (
+    id         BIGINT   NOT NULL AUTO_INCREMENT COMMENT '主键',
+    group_id   BIGINT   NOT NULL COMMENT '小组 id（clazz_group.id）',
+    student_id BIGINT   NOT NULL COMMENT '学生 id（sys_user.id）',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '加入小组时间',
+    PRIMARY KEY (id),
+    -- 服务查询：某小组的成员 / 防重复加入（最左前缀覆盖 group_id 单列查询）
+    UNIQUE KEY uk_group_student (group_id, student_id),
+    -- 服务查询：某学生加入了哪些小组（任务可见性与提交校验）
+    KEY idx_student (student_id)
+) ENGINE = InnoDB COMMENT ='小组-学生关系表';
+
 -- 6. 试讲任务表：教师发布（课时/学段/教材版本/评分标准/模式）
 CREATE TABLE task (
     id               BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
     title            VARCHAR(100) NOT NULL COMMENT '任务标题',
     clazz_id         BIGINT       NOT NULL COMMENT '发布到的班级（clazz.id）',
+    group_id         BIGINT       DEFAULT NULL COMMENT '限定小组（clazz_group.id；NULL 表示发给全班，迭代 5 小组训练）',
     subject          VARCHAR(20)  NOT NULL COMMENT '学科（字典 subject，值为字典码）',
     stage            VARCHAR(20)  NOT NULL COMMENT '学段（字典 stage，值为字典码）',
     textbook_version VARCHAR(20)  DEFAULT NULL COMMENT '教材版本（字典 textbook_version，值为字典码；NULL 表示不限版本）',
@@ -408,6 +442,8 @@ CREATE TABLE task (
     PRIMARY KEY (id),
     -- 服务查询：学生查看本班任务
     KEY idx_clazz (clazz_id),
+    -- 服务查询：按小组筛选任务（小组训练）
+    KEY idx_group (group_id),
     -- 服务查询：教师查看自己发布的任务
     KEY idx_created_by (created_by),
     -- 服务查询：按截止时间排序 / 即将截止提醒

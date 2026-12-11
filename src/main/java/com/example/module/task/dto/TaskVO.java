@@ -18,6 +18,13 @@ public class TaskVO {
     private String title;
     private Long clazzId;
     private String clazzName;
+
+    /** 限定小组 id（为空表示全班任务） */
+    private Long groupId;
+
+    /** 限定小组名称（为空表示全班任务） */
+    private String groupName;
+
     private String subject;
     private String stage;
     private String textbookVersion;

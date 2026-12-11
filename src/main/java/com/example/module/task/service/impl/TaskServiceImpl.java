@@ -9,7 +9,11 @@ import com.example.common.PageResult;
 import com.example.common.ResultCode;
 import com.example.common.enums.Role;
 import com.example.module.clazz.entity.Clazz;
+import com.example.module.clazz.entity.ClazzGroup;
+import com.example.module.clazz.entity.ClazzGroupStudent;
 import com.example.module.clazz.entity.ClazzStudent;
+import com.example.module.clazz.mapper.ClazzGroupMapper;
+import com.example.module.clazz.mapper.ClazzGroupStudentMapper;
 import com.example.module.clazz.mapper.ClazzMapper;
 import com.example.module.clazz.mapper.ClazzStudentMapper;
 import com.example.module.dict.dto.DictItemVO;
@@ -21,6 +25,7 @@ import com.example.module.task.dto.TaskVO;
 import com.example.module.task.entity.Task;
 import com.example.module.task.mapper.TaskMapper;
 import com.example.module.task.service.TaskService;
+import com.example.module.task.support.TaskAudience;
 import com.example.module.trial.entity.Trial;
 import com.example.module.trial.mapper.TrialMapper;
 import com.example.module.user.entity.SysUser;
@@ -57,6 +62,10 @@ public class TaskServiceImpl implements TaskService {
 
     private final ClazzStudentMapper clazzStudentMapper;
 
+    private final ClazzGroupMapper clazzGroupMapper;
+
+    private final ClazzGroupStudentMapper clazzGroupStudentMapper;
+
     private final UserMapper userMapper;
 
     private final DictService dictService;
@@ -89,6 +98,14 @@ public class TaskServiceImpl implements TaskService {
                 return new PageResult<>(0, List.of());
             }
             wrapper.in(Task::getClazzId, joinedIds);
+            // 小组任务只对本组可见；全班任务（group_id 为空）对本班所有学生可见
+            Set<Long> joinedGroupIds = joinedGroupIds(current.getId());
+            if (!joinedGroupIds.isEmpty()) {
+                wrapper.and(
+                        w -> w.isNull(Task::getGroupId).or().in(Task::getGroupId, joinedGroupIds));
+            } else {
+                wrapper.isNull(Task::getGroupId);
+            }
             // 学生默认只看已发布任务
             applyStatus(
                     wrapper,
@@ -162,6 +179,7 @@ public class TaskServiceImpl implements TaskService {
     private void applyRequest(Task task, TaskSaveRequest request) {
         task.setTitle(request.getTitle().trim());
         task.setClazzId(request.getClazzId());
+        task.setGroupId(request.getGroupId());
         task.setSubject(request.getSubject().trim());
         task.setStage(request.getStage().trim());
         task.setTextbookVersion(
@@ -184,6 +202,12 @@ public class TaskServiceImpl implements TaskService {
         if (!Objects.equals(clazz.getCourse(), request.getSubject().trim())) {
             throw new BizException(
                     ResultCode.BAD_REQUEST, "任务学科必须与班级课程一致（班级课程：" + clazz.getCourse() + "）");
+        }
+        if (request.getGroupId() != null) {
+            ClazzGroup group = clazzGroupMapper.selectById(request.getGroupId());
+            if (group == null || !Objects.equals(group.getClazzId(), clazz.getId())) {
+                throw new BizException(ResultCode.BAD_REQUEST, "指定的小组不属于该班级");
+            }
         }
         RubricValidator.validate(request.getRubric());
     }
@@ -243,6 +267,13 @@ public class TaskServiceImpl implements TaskService {
         }
 
         Map<Long, Long> finalMyTrials = myTrials;
+        List<Long> groupIds =
+                tasks.stream().map(Task::getGroupId).filter(Objects::nonNull).distinct().toList();
+        Map<Long, String> groupNames =
+                groupIds.isEmpty()
+                        ? Map.of()
+                        : clazzGroupMapper.selectBatchIds(groupIds).stream()
+                                .collect(Collectors.toMap(ClazzGroup::getId, ClazzGroup::getName));
         return tasks.stream()
                 .map(
                         task -> {
@@ -253,6 +284,11 @@ public class TaskServiceImpl implements TaskService {
                                     .title(task.getTitle())
                                     .clazzId(task.getClazzId())
                                     .clazzName(clazz == null ? null : clazz.getName())
+                                    .groupId(task.getGroupId())
+                                    .groupName(
+                                            task.getGroupId() == null
+                                                    ? null
+                                                    : groupNames.get(task.getGroupId()))
                                     .subject(task.getSubject())
                                     .stage(task.getStage())
                                     .textbookVersion(task.getTextbookVersion())
@@ -305,7 +341,10 @@ public class TaskServiceImpl implements TaskService {
             throw new BizException(ResultCode.FORBIDDEN, "无权查看该任务");
         }
         if (joinedClazzIds(current.getId()).contains(task.getClazzId())) {
-            return;
+            // 班级可见后还要过小组这一关：小组任务只对本组学生可见
+            if (TaskAudience.visibleToStudent(task.getGroupId(), joinedGroupIds(current.getId()))) {
+                return;
+            }
         }
         throw new BizException(ResultCode.FORBIDDEN, "无权查看该任务");
     }
@@ -361,6 +400,17 @@ public class TaskServiceImpl implements TaskService {
                 .map(ClazzStudent::getClazzId)
                 .distinct()
                 .toList();
+    }
+
+    /** 学生已加入的小组 id 集合（用于小组任务的可见性判断） */
+    private Set<Long> joinedGroupIds(Long studentId) {
+        return clazzGroupStudentMapper
+                .selectList(
+                        Wrappers.<ClazzGroupStudent>lambdaQuery()
+                                .eq(ClazzGroupStudent::getStudentId, studentId))
+                .stream()
+                .map(ClazzGroupStudent::getGroupId)
+                .collect(Collectors.toSet());
     }
 
     private boolean isAdmin(LoginUser current) {
