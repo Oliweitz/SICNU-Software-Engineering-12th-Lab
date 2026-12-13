@@ -92,6 +92,16 @@ function json(res, status, value) {
   res.end(body);
 }
 
+/** 恒定时间比较，避免通过响应时间逐字符猜解 Token（安全报告 3.12.2） */
+function safeEquals(actual, expected) {
+  const a = Buffer.from(String(actual), 'utf8');
+  const b = Buffer.from(String(expected), 'utf8');
+  if (a.length !== b.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(a, b);
+}
+
 function transcribeSamples(samples, language) {
   nativeConfig.modelConfig.senseVoice.language = language;
   recognizer.setConfig(nativeConfig);
@@ -184,7 +194,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   const authorization = req.headers.authorization || '';
-  if (authorization !== `Bearer ${TOKEN}`) {
+  if (!safeEquals(authorization, `Bearer ${TOKEN}`)) {
     req.resume();
     return json(res, 401, { error: 'unauthorized' });
   }

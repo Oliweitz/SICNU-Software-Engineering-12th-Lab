@@ -11,6 +11,7 @@ import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -44,6 +45,10 @@ public class AsrController {
             throws IOException {
         if (!properties.isEnabled()) {
             throw new BizException(ResultCode.NOT_FOUND, "语音识别未启用");
+        }
+        if (!StringUtils.hasText(properties.getToken())) {
+            // 不提供默认 Token：未注入 ASR_TOKEN 时直接拒绝，避免用开发默认值连上 sidecar（安全报告 3.12.2）
+            throw new BizException(ResultCode.NOT_FOUND, "语音识别未配置 ASR_TOKEN");
         }
         if (file == null || file.isEmpty()) {
             throw new BizException(ResultCode.BAD_REQUEST, "音频文件为空");
