@@ -35,6 +35,9 @@
     <log4j2.version>2.25.5</log4j2.version>
     <commons-compress.version>1.26.0</commons-compress.version>
     <commons-lang3.version>3.18.0</commons-lang3.version>
+    <!-- 安全补丁：Lettuce（spring-boot-starter-data-redis）传递引入 Netty 4.1.135.Final，
+         CVE-2026-75595（CRITICAL，SNI 路由绕过）、CVE-2026-75596、CVE-2026-59901 需 ≥ 4.1.137 -->
+    <netty.version>4.1.137.Final</netty.version>
     <!-- EasyExcel 4.0.3 传递引入 POI 5.2.5，CVE-2025-31672 需 ≥ 5.3.0；统一抬升至 5.4.0 -->
     <poi.version>5.4.0</poi.version>
     <!-- 显式锁定 Lombok：父工程默认版本在 JDK 23+ 下注解处理器可能失效，锁定兼容版本 -->
