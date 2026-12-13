@@ -185,21 +185,26 @@ public class LogServiceImpl implements LogService {
                 .level(label(levelLabels, entry.getLogLevel()))
                 .type(label(typeLabels, entry.getLogType()))
                 .module(label(moduleLabels, entry.getModule()))
-                .action(LogSanitizer.truncate(entry.getAction(), 100))
-                .username(LogSanitizer.truncate(entry.getUsername(), 50))
-                .ip(LogSanitizer.truncate(entry.getIp(), 64))
-                .method(entry.getMethod())
-                .uri(LogSanitizer.truncate(entry.getUri(), 255))
-                .params(LogSanitizer.truncate(entry.getParams(), 5000))
+                .action(cell(entry.getAction(), 100))
+                .username(cell(entry.getUsername(), 50))
+                .ip(cell(entry.getIp(), 64))
+                .method(cell(entry.getMethod(), 16))
+                .uri(cell(entry.getUri(), 255))
+                .params(cell(entry.getParams(), 5000))
                 .httpStatus(entry.getHttpStatus())
                 .resultCode(entry.getResultCode())
                 .success(entry.getSuccess() != null && entry.getSuccess() == 1 ? "成功" : "失败")
                 .durationMs(entry.getDurationMs())
-                .errorMessage(LogSanitizer.truncate(entry.getErrorMessage(), 1000))
-                .traceId(entry.getTraceId())
-                .instanceId(LogSanitizer.truncate(entry.getInstanceId(), 100))
-                .userAgent(LogSanitizer.truncate(entry.getUserAgent(), 500))
+                .errorMessage(cell(entry.getErrorMessage(), 1000))
+                .traceId(cell(entry.getTraceId(), 64))
+                .instanceId(cell(entry.getInstanceId(), 100))
+                .userAgent(cell(entry.getUserAgent(), 500))
                 .build();
+    }
+
+    /** 导出单元格统一处理：先截断，再做 Excel 公式注入转义（安全报告 3.12.5） */
+    private static String cell(String value, int maxLength) {
+        return LogSanitizer.escapeFormula(LogSanitizer.truncate(value, maxLength));
     }
 
     private String label(Map<String, String> labels, String code) {

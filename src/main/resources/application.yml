@@ -156,6 +156,9 @@ app:
   # memory = 进程内（默认，单机开发）；redis = 多实例共享，重启不丢
   cache:
     type: ${CACHE_TYPE:memory}
+  # WebSocket 握手来源白名单（逗号分隔，与 CORS 口径一致）；生产改为实际前端域名
+  websocket:
+    allowed-origin-patterns: ${WS_ALLOWED_ORIGIN_PATTERNS:http://localhost:*,http://127.0.0.1:*}
   log:
     # 多实例部署时由环境变量注入（容器里可用 POD_NAME / HOSTNAME）；留空回退 hostname:port
     instance-id: ${INSTANCE_ID:}
@@ -199,7 +202,7 @@ app:
   asr:
     enabled: ${ASR_ENABLED:true}
     base-url: ${ASR_BASE_URL:http://127.0.0.1:8765}
-    token: ${ASR_TOKEN:ai-trial-dev-asr-token}
+    token: ${ASR_TOKEN:}
     timeout: ${ASR_TIMEOUT:30s}
     max-bytes: ${ASR_MAX_BYTES:10485760}
     # 识别语言：SenseVoice 支持 zh/en/yue/ja/ko，普通话评测用 zh

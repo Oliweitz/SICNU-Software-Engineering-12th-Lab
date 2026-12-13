@@ -64,6 +64,28 @@ public final class LogSanitizer {
     }
 
     /**
+     * Excel 公式注入防护（见安全报告 3.12.5）
+     *
+     * <p>日志里的 URI、参数、User-Agent 等含用户可控内容，若单元格以 {@code =}、{@code +}、{@code -}、{@code @}
+     * 或制表/回车开头，Excel 会当作公式解析。导出前置单引号可让其按纯文本显示。
+     */
+    public static String escapeFormula(String value) {
+        if (value == null || value.isEmpty()) {
+            return value;
+        }
+        char first = value.charAt(0);
+        if (first == '='
+                || first == '+'
+                || first == '-'
+                || first == '@'
+                || first == '\t'
+                || first == '\r') {
+            return "'" + value;
+        }
+        return value;
+    }
+
+    /**
      * 自由文本 PII 兜底脱敏：手机号、邮箱、身份证号不管出现在哪个字段、哪段异常消息里都打码
      *
      * <p>字段名启发式只能覆盖命名规范的结构化参数；异常消息、拼接过的字符串等自由文本 需要按内容模式兜底，降低「日志本身泄露个人信息」的风险。

@@ -94,6 +94,19 @@ class LogSanitizerTest {
         assertEquals("short", LogSanitizer.truncate("short", 10));
     }
 
+    @Test
+    @DisplayName("Excel 公式注入字符被前置单引号转义")
+    void escapesExcelFormula() {
+        assertEquals("'=1+1", LogSanitizer.escapeFormula("=1+1"));
+        assertEquals("'+SUM(A1)", LogSanitizer.escapeFormula("+SUM(A1)"));
+        assertEquals("'-2+3", LogSanitizer.escapeFormula("-2+3"));
+        assertEquals("'@cmd", LogSanitizer.escapeFormula("@cmd"));
+        assertEquals("普通文本", LogSanitizer.escapeFormula("普通文本"));
+        assertEquals("/api/v1/trials", LogSanitizer.escapeFormula("/api/v1/trials"));
+        assertEquals("", LogSanitizer.escapeFormula(""));
+        assertEquals(null, LogSanitizer.escapeFormula(null));
+    }
+
     private JsonNode assertDoesNotThrowParse(String json) {
         try {
             return objectMapper.readTree(json);
