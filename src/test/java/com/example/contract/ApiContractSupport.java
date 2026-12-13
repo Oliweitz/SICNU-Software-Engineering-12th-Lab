@@ -40,7 +40,9 @@ final class ApiContractSupport {
         try {
             Response resp = given().baseUri(BASE_URI).get("/api/v1/auth/captcha");
             up = resp.statusCode() == 200 && resp.jsonPath().getInt("code") == 0;
-        } catch (RuntimeException e) {
+        } catch (Exception e) {
+            // 连接被拒时 REST Assured 抛出的是包装后的 IOException 子类，必须按 Exception 捕获；
+            // 否则 @BeforeAll 会直接报错而不是跳过（CI 无后端时会误红）
             up = false;
         }
         Assumptions.assumeTrue(

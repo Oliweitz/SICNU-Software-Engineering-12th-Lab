@@ -1,4 +1,4 @@
-name: CI
+﻿name: CI
 
 # 对应《安全漏洞检测报告》3.1 方案 C「把扫描纳入 CI」与代码规范 §9 评审清单：
 #   - 后端：格式检查（spotless）+ 单元测试
@@ -76,7 +76,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: 扫描后端依赖（HIGH 阻断，CRITICAL 报告）
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
           scan-ref: .
@@ -86,7 +86,7 @@ jobs:
           format: table
       - name: 扫描后端依赖（CRITICAL，仅报告）
         if: always()
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
           scan-ref: .
@@ -96,7 +96,7 @@ jobs:
           format: table
       - name: 扫描前端依赖
         if: always()
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
           scan-ref: frontend
