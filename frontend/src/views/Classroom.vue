@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import AppHeader from '../components/AppHeader.vue'
@@ -91,10 +91,6 @@ const connected = ref(false)
 const teacherMessage = ref('')
 let socket: WebSocket | null = null
 let feedKey = 0
-
-const selectedTrial = computed(() =>
-  trials.value.find((item) => item.id === selectedTrialId.value),
-)
 
 function pushFeed(item: Omit<FeedItem, 'key'>) {
   feed.value.unshift({ ...item, key: ++feedKey })

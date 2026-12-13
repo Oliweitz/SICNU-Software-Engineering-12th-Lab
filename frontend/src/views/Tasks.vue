@@ -50,7 +50,6 @@ const subjectLabels = computed(() => toLabelMap(subjectDict.value))
 const stageLabels = computed(() => toLabelMap(stageDict.value))
 const modeLabels = computed(() => toLabelMap(modeDict.value))
 const statusLabels = computed(() => toLabelMap(statusDict.value))
-const textbookLabels = computed(() => toLabelMap(textbookDict.value))
 
 const clazzOptions = ref<Clazz[]>([])
 const groupOptions = ref<GroupVO[]>([])
