@@ -31,14 +31,23 @@ jobs:
           cache: maven
       - name: Spotless 格式检查
         run: mvn -B -ntp spotless:check
-      - name: 单元测试
-        run: mvn -B -ntp test
+      - name: 单元测试 + 覆盖率门禁（JaCoCo）
+        # verify 阶段会跑完全部用例、生成 target/site/jacoco 报告，并按
+        # pom.xml 中 jacoco.line.minimum / jacoco.branch.minimum 卡门禁（见 docs/功能测试报告.md §8）
+        run: mvn -B -ntp verify
       - name: 上传测试报告
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: surefire-reports
           path: target/surefire-reports
+          if-no-files-found: ignore
+      - name: 上传覆盖率报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-report
+          path: target/site/jacoco
           if-no-files-found: ignore
 
   frontend:
@@ -56,6 +65,8 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: 安装依赖
         run: npm ci --no-audit --no-fund
+      - name: 静态扫描（ESLint，0 error 门禁）
+        run: npm run lint
       - name: 生产构建（tsc + vite build）
         run: npm run build
 
