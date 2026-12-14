@@ -72,7 +72,7 @@ public class AsrEvaluator implements Evaluator {
                     "试讲稿有效字数过少（{} 字），跳过普通话评测：taskId={}",
                     normalizedScript.length(),
                     ctx.getTaskId());
-            return null;
+            return skipped("试讲稿有效字数不足 " + MIN_REFERENCE_LENGTH + " 字，本次未做语音识别");
         }
         byte[] audio;
         try {
@@ -80,7 +80,11 @@ public class AsrEvaluator implements Evaluator {
         } catch (BizException e) {
             log.warn(
                     "读取试讲音频失败，跳过普通话评测：audioPath={}, reason={}", ctx.getAudioPath(), e.getMessage());
-            return null;
+            return skipped("读取试讲音频失败，本次未做语音识别");
+        }
+        if (!isWave(audio)) {
+            log.warn("试讲音频不是 WAV，跳过普通话评测：taskId={}", ctx.getTaskId());
+            return skipped("音频格式不是 WAV，本次未做语音识别（仅支持 16kHz/16bit/单声道 WAV）");
         }
         AsrTranscriptVO transcript;
         try {
@@ -88,12 +92,12 @@ public class AsrEvaluator implements Evaluator {
         } catch (Exception e) {
             // sidecar 未启动 / 超时 / 5xx：降级为不产出，评测继续
             log.warn("语音识别不可用，普通话维度本次不参与评测：taskId={}, reason={}", ctx.getTaskId(), e.getMessage());
-            return null;
+            return skipped("语音识别服务不可用，本次未做语音识别");
         }
         String recognized = transcript == null ? null : transcript.text();
         if (!StringUtils.hasText(recognized)) {
             log.warn("语音识别结果为空，跳过普通话评测：taskId={}", ctx.getTaskId());
-            return null;
+            return skipped("未识别到有效语音，本次未做语音识别");
         }
 
         double cer = CerCalculator.cer(ctx.getScriptText(), recognized);
@@ -180,5 +184,30 @@ public class AsrEvaluator implements Evaluator {
 
     private static String abbreviate(String text) {
         return text.length() <= 80 ? text : text.substring(0, 80) + "…";
+    }
+
+    /** 语音识别未参与评测时返回空维度 + 说明，写入 media_analysis_json.asrNote 供报告页提示 */
+    private static EvaluationResult skipped(String note) {
+        return EvaluationResult.builder()
+                .totalScore(0)
+                .dimensions(List.of())
+                .issues(List.of())
+                .evaluators(List.of())
+                .mediaAnalysis(Map.of("asrNote", note))
+                .build();
+    }
+
+    /** 与 AsrController 相同的 WAV 魔数校验（RIFF....WAVE） */
+    private static boolean isWave(byte[] bytes) {
+        return bytes != null
+                && bytes.length >= 12
+                && bytes[0] == 'R'
+                && bytes[1] == 'I'
+                && bytes[2] == 'F'
+                && bytes[3] == 'F'
+                && bytes[8] == 'W'
+                && bytes[9] == 'A'
+                && bytes[10] == 'V'
+                && bytes[11] == 'E';
     }
 }

@@ -38,5 +38,8 @@ public class StorageProperties {
 
         /** 视频上限：默认 200MB */
         private long maxVideoBytes = 200L * 1024 * 1024;
+
+        /** 教学资源附件上限：默认 50MB */
+        private long maxResourceBytes = 50L * 1024 * 1024;
     }
 }

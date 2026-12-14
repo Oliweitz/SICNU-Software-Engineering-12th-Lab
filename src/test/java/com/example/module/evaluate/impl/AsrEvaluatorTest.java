@@ -1,10 +1,13 @@
 package com.example.module.evaluate.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.example.common.storage.StorageService;
 import com.example.module.asr.config.AsrProperties;
+import com.example.module.evaluate.EvaluationResult;
 import com.example.module.evaluate.TrialContext;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -70,6 +73,52 @@ class AsrEvaluatorTest {
                         .build();
 
         assertNull(evaluator.evaluate(context));
+    }
+
+    @Test
+    @DisplayName("非 WAV 音频：不产出普通话分，但写入 asrNote 说明未做语音识别")
+    void nonWavAudioReturnsNote() {
+        byte[] mp3 = new byte[] {0x49, 0x44, 0x33, 0x03, 0x00, 0x00};
+        StorageService nonWavStorage =
+                new StorageService() {
+                    @Override
+                    public com.example.common.storage.StoredFile store(
+                            com.example.common.storage.MediaKind kind,
+                            String category,
+                            org.springframework.web.multipart.MultipartFile file) {
+                        throw new UnsupportedOperationException("本用例不应触发上传");
+                    }
+
+                    @Override
+                    public java.nio.file.Path locate(String relativePath) {
+                        throw new UnsupportedOperationException("本用例不应触发文件定位");
+                    }
+
+                    @Override
+                    public byte[] read(String relativePath) {
+                        return mp3;
+                    }
+
+                    @Override
+                    public boolean delete(String relativePath) {
+                        return false;
+                    }
+                };
+        AsrEvaluator evaluator = new AsrEvaluator(null, nonWavStorage, properties);
+
+        TrialContext context =
+                TrialContext.builder()
+                        .taskId(1L)
+                        .scriptText("同学们好，今天我们来学习分数的初步认识。请同学们观察黑板上的图形并说一说。")
+                        .audioPath("trial-media/2026-12/demo.mp3")
+                        .build();
+
+        EvaluationResult result = evaluator.evaluate(context);
+
+        assertNotNull(result);
+        assertTrue(result.getDimensions() == null || result.getDimensions().isEmpty());
+        String note = String.valueOf(result.getMediaAnalysis().get("asrNote"));
+        assertTrue(note.contains("WAV"), note);
     }
 
     @Test

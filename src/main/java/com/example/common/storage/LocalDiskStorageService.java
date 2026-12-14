@@ -54,19 +54,23 @@ public class LocalDiskStorageService implements StorageService {
                         file.getOriginalFilename() == null ? "" : file.getOriginalFilename());
         String extension = extensionOf(originalName);
         if (!kind.supportsExtension(extension)) {
-            throw new BizException(
-                    ResultCode.BAD_REQUEST,
-                    kind == MediaKind.AUDIO
-                            ? "音频仅支持 " + kind.getExtensions() + " 格式"
-                            : "视频仅支持 " + kind.getExtensions() + " 格式");
+            String message =
+                    switch (kind) {
+                        case AUDIO -> "音频仅支持 " + kind.getExtensions() + " 格式";
+                        case VIDEO -> "视频仅支持 " + kind.getExtensions() + " 格式";
+                        case RESOURCE -> "附件仅支持 " + kind.getExtensions() + " 格式";
+                    };
+            throw new BizException(ResultCode.BAD_REQUEST, message);
         }
         if (!kind.supportsContentType(file.getContentType())) {
             throw new BizException(ResultCode.BAD_REQUEST, "文件内容类型与所选媒体类型不匹配");
         }
         long limit =
-                kind == MediaKind.AUDIO
-                        ? properties.getLimits().getMaxAudioBytes()
-                        : properties.getLimits().getMaxVideoBytes();
+                switch (kind) {
+                    case AUDIO -> properties.getLimits().getMaxAudioBytes();
+                    case VIDEO -> properties.getLimits().getMaxVideoBytes();
+                    case RESOURCE -> properties.getLimits().getMaxResourceBytes();
+                };
         if (file.getSize() > limit) {
             throw new BizException(
                     ResultCode.BAD_REQUEST, "文件超过大小上限：" + Math.round(limit / 1024.0 / 1024) + "MB");

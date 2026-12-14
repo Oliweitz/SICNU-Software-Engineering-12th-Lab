@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import AppHeader from '../components/AppHeader.vue'
 import PageHeader from '../components/PageHeader.vue'
+import LiveLecturePanel from '../components/LiveLecturePanel.vue'
 import { useAuthStore } from '../stores/auth'
-import { listTrials, type Trial } from '../api/trial'
+import { getTask, type Task } from '../api/task'
+import { listResources, type Resource } from '../api/resource'
+import { listTrials, submitTrial, type Trial } from '../api/trial'
 import { listDictItems, toLabelMap, type DictItem } from '../api/dict'
 import {
   classroomWebSocketUrl,
@@ -72,8 +75,25 @@ const trials = ref<Trial[]>([])
 const selectedTrialId = ref<number | null>(null)
 const studentCount = ref(24)
 const mode = ref('FREE')
+
+// ---- 任务绑定的课堂上下文（从试讲任务「去试讲」进入）----
+const boundTaskId = computed(() => {
+  const value = Number(route.query.taskId)
+  return Number.isFinite(value) && value > 0 ? value : null
+})
+const taskContext = ref<Task | null>(null)
+const taskLoading = ref(false)
+const lessonTemplates = ref<Resource[]>([])
+const selectedTemplateId = ref<number | null>(null)
+const lessonScript = ref('')
+const actualDuration = ref(10)
+const selectedTemplate = computed(
+  () => lessonTemplates.value.find((item) => item.id === selectedTemplateId.value) ?? null,
+)
 const modeDict = ref<DictItem[]>([])
+const stageDict = ref<DictItem[]>([])
 const modeLabels = computed(() => toLabelMap(modeDict.value))
+const stageLabels = computed(() => toLabelMap(stageDict.value))
 const behaviorLabels: Record<string, string> = {
   FOCUS: '专注',
   DISTRACT: '走神',
@@ -113,6 +133,98 @@ async function loadTrials() {
     selectedTrialId.value = queryTrialId
   } else if (result.records.length) {
     selectedTrialId.value = result.records[0].id
+  }
+}
+
+/** 根据任务知识点/环节生成规范试讲稿骨架（含 [环节] 标记，便于规则评测识别五环节） */
+function buildSkeleton(task: Task): string {
+  const points = task.rubric?.knowledgePoints ?? []
+  const pointText = points.length ? points.join('、') : '本节课的核心知识点'
+  const titleText = task.title.trim().startsWith('《') ? task.title.trim() : `《${task.title.trim()}》`
+  return [
+    `[导入] 同学们好，今天我们来学习${titleText}。`,
+    `[新授] 结合${pointText}展开讲解，并通过提问引导学生思考。`,
+    '[练习] 请同学们完成课堂练习，教师巡视指导。',
+    `[小结] 今天我们学习了${pointText}，请同学们回顾本节课的重点。`,
+    '[作业] 课后完成对应练习。',
+  ].join('\n')
+}
+
+async function loadLessonTemplates(task: Task) {
+  try {
+    let records = (
+      await listResources({
+        type: 'LESSON_PLAN',
+        subject: task.subject,
+        pageNum: 1,
+        pageSize: 20,
+      })
+    ).records
+    if (records.length === 0) {
+      records = (
+        await listResources({
+          type: 'LESSON_PLAN',
+          subject: 'GENERAL',
+          pageNum: 1,
+          pageSize: 20,
+        })
+      ).records
+    }
+    if (records.length === 0) {
+      records = (await listResources({ type: 'LESSON_PLAN', pageNum: 1, pageSize: 20 })).records
+    }
+    lessonTemplates.value = records
+    if (records.length && selectedTemplateId.value === null) {
+      selectedTemplateId.value = records[0].id
+    }
+  } catch {
+    lessonTemplates.value = []
+  }
+}
+
+function applyLessonTemplate() {
+  const template = selectedTemplate.value
+  if (!template?.content) {
+    ElMessage.warning('所选教案模板没有文本内容')
+    return
+  }
+  if (!lessonScript.value.trim()) {
+    lessonScript.value = template.content
+  } else {
+    lessonScript.value = `${lessonScript.value.trim()}\n\n${template.content}`
+  }
+  ElMessage.success(`已导入教案模板：${template.title}`)
+}
+
+async function loadTaskContext() {
+  const taskId = boundTaskId.value
+  if (!taskId) {
+    taskContext.value = null
+    return
+  }
+  taskLoading.value = true
+  try {
+    const task = await getTask(taskId)
+    taskContext.value = task
+    selectedTrialId.value = task.myTrialId ?? null
+    if (task.durationMinutes) actualDuration.value = task.durationMinutes
+    if (task.mode) mode.value = task.mode
+    if (!lessonScript.value.trim()) {
+      lessonScript.value = buildSkeleton(task)
+    }
+    await loadLessonTemplates(task)
+  } catch {
+    taskContext.value = null
+  } finally {
+    taskLoading.value = false
+  }
+}
+
+async function refreshCurrent() {
+  if (boundTaskId.value) {
+    await loadTaskContext()
+  } else {
+    await loadTrials()
   }
 }
 
@@ -289,14 +401,39 @@ function connectWebSocket(sessionId: number) {
 }
 
 async function start() {
-  if (!selectedTrialId.value) {
+  if (starting.value) return
+  if (boundTaskId.value && taskLoading.value) {
+    ElMessage.warning('任务信息加载中，请稍候')
+    return
+  }
+  if (!boundTaskId.value && !selectedTrialId.value) {
     ElMessage.warning('请选择一次试讲')
     return
   }
   starting.value = true
   try {
+    let trialId = selectedTrialId.value
+    // 任务绑定模式：尚未提交试讲时，用当前试讲稿/教案自动提交并生成评测报告，再创建虚拟课堂
+    if (taskContext.value && !trialId) {
+      if (!lessonScript.value.trim()) {
+        ElMessage.warning('请先填写或导入试讲稿 / 教案')
+        return
+      }
+      const report = await submitTrial({
+        taskId: taskContext.value.id,
+        scriptText: lessonScript.value.trim(),
+        durationActual: actualDuration.value,
+        stageTimes: { 导入: 60, 新授: 240, 练习: 150, 小结: 60, 作业: 30 },
+        selfAssessment: { volume: 3, posture: 3, interaction: 3 },
+      })
+      trialId = report.trialId
+      selectedTrialId.value = trialId
+      taskContext.value = { ...taskContext.value, myTrialId: trialId }
+      ElMessage.success('试讲已提交并生成评测报告，正在创建虚拟课堂…')
+    }
+    if (!trialId) return
     const created = await createClassroom({
-      trialId: selectedTrialId.value,
+      trialId,
       studentCount: studentCount.value,
       mode: mode.value,
     })
@@ -310,6 +447,8 @@ async function start() {
     await nextTick()
     connectWebSocket(created.id)
     ElMessage.success('虚拟课堂已创建')
+  } catch {
+    // 提交试讲 / 创建课堂失败时错误已由 http 拦截器提示，停留在当前页供修改后重试
   } finally {
     starting.value = false
   }
@@ -349,6 +488,10 @@ function behaviorClass(behavior: string) {
   return `seat-${behavior.toLowerCase()}`
 }
 
+function scrollToLiveEval() {
+  document.getElementById('live-eval-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
 onMounted(async () => {
   try {
     await auth.refreshMe()
@@ -356,11 +499,35 @@ onMounted(async () => {
     return
   }
   try {
-    modeDict.value = await listDictItems('teach_mode')
+    const [modes, stages] = await Promise.all([
+      listDictItems('teach_mode'),
+      listDictItems('stage'),
+    ])
+    modeDict.value = modes
+    stageDict.value = stages
   } catch {
     // 字典异常时保留默认模式
   }
-  await loadTrials()
+  if (boundTaskId.value) {
+    await loadTaskContext()
+  } else {
+    await loadTrials()
+  }
+})
+
+watch(boundTaskId, async (taskId, previous) => {
+  if (taskId === previous) return
+  session.value = null
+  feed.value = []
+  seats.value = []
+  if (taskId) {
+    lessonScript.value = ''
+    selectedTemplateId.value = null
+    await loadTaskContext()
+  } else {
+    taskContext.value = null
+    await loadTrials()
+  }
 })
 
 onBeforeUnmount(() => {
@@ -382,12 +549,132 @@ onBeforeUnmount(() => {
         description="为一次试讲创建虚拟学生课堂：虚拟学生会按脚本产生「专注 / 走神 / 举手 / 提问 / 小声说话」等行为，课堂大屏实时展示这些状态，教师可以随时观察课堂反应并发送文字提醒。"
       >
         <template #actions>
-          <el-button @click="loadTrials">刷新试讲</el-button>
+          <el-button type="primary" plain @click="scrollToLiveEval">课堂讲解评测</el-button>
+          <el-button @click="$router.push('/demo/realtime')">实时学情演示</el-button>
+          <el-button @click="refreshCurrent">{{ taskContext ? '刷新任务' : '刷新试讲' }}</el-button>
         </template>
       </PageHeader>
 
+      <!-- 任务绑定模式：从试讲任务「去试讲」进入，自动导入任务信息、评分细则与教案模板 -->
+      <section v-if="taskContext" class="panel task-context-panel">
+        <div class="task-context-head">
+          <div>
+            <h2>任务：{{ taskContext.title }}</h2>
+            <p class="task-context-meta">
+              {{ taskContext.clazzName }}
+              <template v-if="taskContext.groupName"> · 小组：{{ taskContext.groupName }}</template>
+              · {{ stageLabels[taskContext.stage] ?? taskContext.stage }}
+              · {{ modeLabels[taskContext.mode] ?? taskContext.mode }}
+              · {{ taskContext.durationMinutes }} 分钟
+              <template v-if="taskContext.deadline"> · 截止 {{ taskContext.deadline }}</template>
+            </p>
+          </div>
+          <div class="task-context-actions">
+            <el-button
+              v-if="selectedTrialId"
+              type="success"
+              plain
+              size="small"
+              @click="$router.push(`/reports/${selectedTrialId}`)"
+            >
+              查看评测报告
+            </el-button>
+            <el-button
+              link
+              type="primary"
+              @click="$router.push(`/tasks/${taskContext.id}/submit`)"
+            >
+              直接提交试讲稿
+            </el-button>
+            <el-button link @click="$router.push('/tasks')">返回任务列表</el-button>
+          </div>
+        </div>
+        <div class="task-rubric">
+          <div class="rubric-line">
+            <span class="rubric-label">评分细则</span>
+            <el-tag
+              v-for="dimension in taskContext.rubric?.dimensions ?? []"
+              :key="dimension.key"
+              size="small"
+              effect="plain"
+            >
+              {{ dimension.name }} {{ dimension.weight }}%
+            </el-tag>
+            <span v-if="!taskContext.rubric?.dimensions?.length" class="hint">未设置权重</span>
+          </div>
+          <div
+            v-if="taskContext.rubric?.knowledgePoints?.length"
+            class="rubric-line"
+          >
+            <span class="rubric-label">知识点</span>
+            <el-tag
+              v-for="point in taskContext.rubric.knowledgePoints"
+              :key="point"
+              size="small"
+              type="success"
+              effect="plain"
+            >
+              {{ point }}
+            </el-tag>
+          </div>
+        </div>
+      </section>
+
+      <section v-if="taskContext" class="panel task-script-panel">
+        <div class="panel-head">
+          <h2>试讲稿 / 教案</h2>
+          <span>{{ lessonScript.length }} 字 · 已导入任务知识点与评分细则</span>
+        </div>
+        <el-input
+          v-model="lessonScript"
+          type="textarea"
+          :rows="8"
+          :disabled="!!taskContext.myTrialId"
+          placeholder="可在此编写或导入教案 / 试讲稿；建议保留 [导入] [新授] [练习] [小结] [作业] 环节标记"
+        />
+        <div class="lesson-tpl-row">
+          <el-select
+            v-model="selectedTemplateId"
+            placeholder="选择教案模板"
+            class="lesson-tpl-select"
+            :disabled="!!taskContext.myTrialId"
+          >
+            <el-option
+              v-for="tpl in lessonTemplates"
+              :key="tpl.id"
+              :label="`${tpl.title}（${tpl.subject}）`"
+              :value="tpl.id"
+            />
+          </el-select>
+          <el-button
+            size="small"
+            :disabled="!!taskContext.myTrialId || !selectedTemplate"
+            @click="applyLessonTemplate"
+          >
+            导入教案模板
+          </el-button>
+          <el-button
+            size="small"
+            :disabled="!!taskContext.myTrialId"
+            @click="lessonScript = buildSkeleton(taskContext)"
+          >
+            生成试讲稿框架
+          </el-button>
+          <span v-if="!lessonTemplates.length" class="hint">资源库暂无教案模板</span>
+        </div>
+        <pre v-if="selectedTemplate?.content" class="lesson-tpl-preview">{{ selectedTemplate.content }}</pre>
+        <p class="hint">
+          {{
+            taskContext.myTrialId
+              ? '该任务已提交过试讲，可直接开始虚拟课堂或查看评测报告。'
+              : '开始虚拟课堂时将自动提交试讲稿生成评测报告，再创建虚拟学生课堂并开启实时语音/姿态评测。'
+          }}
+        </p>
+      </section>
+
       <section class="panel setup-panel">
         <el-select
+          v-if="!taskContext"
           v-model="selectedTrialId"
           placeholder="选择试讲"
           class="trial-select"
@@ -400,6 +687,14 @@ onBeforeUnmount(() => {
             :value="item.id"
           />
         </el-select>
+        <el-tag v-else type="primary" effect="plain">
+          任务绑定：{{ taskContext.clazzName }} · {{ taskContext.title }}
+        </el-tag>
+        <template v-if="taskContext">
+          <span class="hint">实际时长</span>
+          <el-input-number v-model="actualDuration" :min="1" :max="300" size="small" />
+          <span class="hint">分钟</span>
+        </template>
         <el-input-number v-model="studentCount" :min="1" :max="100" />
         <span class="hint">名虚拟学生</span>
         <el-select v-model="mode" class="mode-select">
@@ -416,7 +711,15 @@ onBeforeUnmount(() => {
           :disabled="!!session && session.status === 'RUNNING'"
           @click="start"
         >
-          开始虚拟课堂
+          {{ taskContext && !selectedTrialId ? '提交试讲并开始虚拟课堂' : '开始虚拟课堂' }}
+        </el-button>
+        <el-button
+          v-if="selectedTrialId && !taskContext"
+          type="success"
+          plain
+          @click="$router.push(`/reports/${selectedTrialId}`)"
+        >
+          查看评测报告
         </el-button>
         <el-button
           v-if="session && session.status === 'RUNNING'"
@@ -471,8 +774,18 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
+      <section id="live-eval-section" class="live-eval-section">
+        <div class="live-eval-heading">
+          <h2>师范生讲解评测（实时语音识别 + 姿态识别）</h2>
+          <p>
+            在虚拟课堂中同步打开摄像头和麦克风：边讲解边查看实时转写、语速、口头禅，以及直立度、走动、手势与朝向等教姿教态评分；结束后实时语音与姿态结果会写回当前试讲的正式评测报告。
+          </p>
+        </div>
+        <LiveLecturePanel :prefill-script="lessonScript" :trial-id="selectedTrialId" />
+      </section>
+
       <el-alert
-        v-if="!trials.length"
+        v-if="!taskContext && !trials.length"
         type="warning"
         :closable="false"
         show-icon
@@ -583,6 +896,110 @@ onBeforeUnmount(() => {
   background: #fff;
   border: 1px solid #e6eef5;
   border-radius: 14px;
+}
+
+.live-eval-section {
+  margin: 16px 0;
+  scroll-margin-top: 16px;
+}
+
+.task-context-panel {
+  padding: 16px 18px;
+  margin-bottom: 16px;
+}
+
+.task-context-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.task-context-head h2 {
+  margin: 0 0 4px;
+  font-size: 16px;
+  color: #14506f;
+}
+
+.task-context-meta {
+  margin: 0;
+  font-size: 12px;
+  color: #6a8095;
+}
+
+.task-context-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.task-rubric {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.rubric-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.rubric-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #14506f;
+}
+
+.task-script-panel {
+  padding: 16px 18px;
+  margin-bottom: 16px;
+}
+
+.lesson-tpl-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 10px;
+}
+
+.lesson-tpl-select {
+  width: 260px;
+}
+
+.lesson-tpl-preview {
+  max-height: 160px;
+  padding: 10px 12px;
+  margin: 10px 0 0;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #4a647b;
+  white-space: pre-wrap;
+  background: #f7fbfd;
+  border: 1px solid #e2edf5;
+  border-radius: 10px;
+}
+
+.live-eval-heading {
+  margin-bottom: 10px;
+}
+
+.live-eval-heading h2 {
+  margin: 0 0 4px;
+  font-size: 16px;
+  color: #14506f;
+}
+
+.live-eval-heading p {
+  margin: 0;
+  font-size: 12px;
+  color: #8aa0b3;
 }
 
 .setup-panel {

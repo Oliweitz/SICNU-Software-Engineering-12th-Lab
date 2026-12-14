@@ -8,6 +8,7 @@ import PageHeader from '../components/PageHeader.vue'
 import { useAuthStore } from '../stores/auth'
 import { listDictItems, toLabelMap, type DictItem } from '../api/dict'
 import { listClazzGroups, listClazzes, type Clazz, type GroupVO } from '../api/clazz'
+import { listResources, type Resource } from '../api/resource'
 import {
   closeTask,
   createTask,
@@ -143,6 +144,61 @@ function resetWeights() {
   form.weights = Object.fromEntries(dimensionMeta.map((item) => [item.key, item.weight]))
 }
 
+// 评分细则模板（资源库 type=RUBRIC）导入
+const rubricPickerVisible = ref(false)
+const rubricLoading = ref(false)
+const rubricTemplates = ref<Resource[]>([])
+
+async function openRubricPicker() {
+  rubricPickerVisible.value = true
+  rubricLoading.value = true
+  try {
+    const result = await listResources({ type: 'RUBRIC', pageNum: 1, pageSize: 100 })
+    rubricTemplates.value = result.records
+  } catch {
+    rubricTemplates.value = []
+  } finally {
+    rubricLoading.value = false
+  }
+}
+
+function applyRubricTemplate(row: Resource) {
+  try {
+    const parsed = JSON.parse(row.content || '')
+    const dimensions: unknown = parsed?.dimensions
+    if (!Array.isArray(dimensions) || dimensions.length === 0) {
+      throw new Error('missing dimensions')
+    }
+    let applied = 0
+    for (const item of dimensions) {
+      const key = String((item as { key?: unknown })?.key ?? '')
+      const weight = Number((item as { weight?: unknown })?.weight)
+      if (
+        dimensionMeta.some((meta) => meta.key === key) &&
+        Number.isFinite(weight) &&
+        weight > 0
+      ) {
+        form.weights[key] = Math.max(1, Math.min(100, Math.round(weight)))
+        applied++
+      }
+    }
+    if (applied === 0) {
+      throw new Error('no valid dimension')
+    }
+    const points: unknown = parsed?.knowledgePoints
+    if (Array.isArray(points) && points.length > 0 && !form.knowledgePoints.trim()) {
+      form.knowledgePoints = points
+        .map((item) => String(item).trim())
+        .filter(Boolean)
+        .join('，')
+    }
+    rubricPickerVisible.value = false
+    ElMessage.success(`已导入「${row.title}」的 ${applied} 个维度权重`)
+  } catch {
+    ElMessage.error('评分细则模板内容不是合法 JSON 或缺少有效的维度权重')
+  }
+}
+
 function openCreate() {
   if (clazzOptions.value.length === 0) {
     ElMessage.warning('请先在「班级管理」中创建班级')
@@ -263,7 +319,8 @@ async function close(row: Task) {
 }
 
 function goSubmit(row: Task) {
-  router.push(`/tasks/${row.id}/submit`)
+  // 任务绑定虚拟课堂：进入课堂页后自动导入任务信息、评分细则与教案模板
+  router.push({ path: '/classroom', query: { taskId: row.id } })
 }
 
 function goReport(row: Task) {
@@ -553,6 +610,12 @@ onMounted(async () => {
         </el-form-item>
 
         <el-form-item label="评分权重">
+          <div class="weight-toolbar">
+            <el-button size="small" plain type="primary" @click="openRubricPicker">
+              从资源库导入评分细则模板
+            </el-button>
+            <el-button size="small" link @click="resetWeights">恢复默认权重</el-button>
+          </div>
           <div class="weight-grid">
             <div v-for="meta in dimensionMeta" :key="meta.key" class="weight-item">
               <span>{{ meta.name }}</span>
@@ -576,6 +639,26 @@ onMounted(async () => {
         <el-button @click="dialogVisible = false">取消</el-button>
         <el-button type="primary" :loading="saving" @click="saveTask">保存并发布</el-button>
       </template>
+    </el-dialog>
+
+    <el-dialog v-model="rubricPickerVisible" title="从资源库导入评分细则模板" width="680px">
+      <el-table
+        v-loading="rubricLoading"
+        :data="rubricTemplates"
+        row-key="id"
+        empty-text="资源库中暂无评分细则模板（RUBRIC），请先在「题库与教学资源」中维护"
+      >
+        <el-table-column prop="title" label="模板名称" min-width="220" />
+        <el-table-column label="学科" width="100">
+          <template #default="{ row }">{{ subjectLabels[row.subject] ?? row.subject }}</template>
+        </el-table-column>
+        <el-table-column prop="updatedAt" label="更新时间" width="170" />
+        <el-table-column label="操作" width="90" align="center">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="applyRubricTemplate(row)">导入</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
     </el-dialog>
   </div>
 </template>
@@ -679,6 +762,15 @@ onMounted(async () => {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px 18px;
   width: 100%;
+}
+
+.weight-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  margin-bottom: 8px;
 }
 
 .weight-item {

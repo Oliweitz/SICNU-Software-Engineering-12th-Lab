@@ -11,10 +11,12 @@ import {
   createResource,
   deleteQuestion,
   deleteResource,
+  fetchResourceFileBlob,
   listQuestions,
   listResources,
   updateQuestion,
   updateResource,
+  uploadResourceFile,
   type Question,
   type Resource,
 } from '../api/resource'
@@ -64,6 +66,7 @@ const questionForm = reactive({
 const resourceDialogVisible = ref(false)
 const resourceSaving = ref(false)
 const resourceEditingId = ref<number | null>(null)
+const resourceFile = ref<File | null>(null)
 const resourceForm = reactive({
   type: 'LESSON_PLAN',
   subject: 'GENERAL',
@@ -212,6 +215,7 @@ async function removeQuestion(row: Question) {
 
 function openResourceCreate() {
   resourceEditingId.value = null
+  resourceFile.value = null
   resourceForm.type = 'LESSON_PLAN'
   resourceForm.subject = 'GENERAL'
   resourceForm.title = ''
@@ -222,12 +226,18 @@ function openResourceCreate() {
 
 function openResourceEdit(row: Resource) {
   resourceEditingId.value = row.id
+  resourceFile.value = null
   resourceForm.type = row.type
   resourceForm.subject = row.subject
   resourceForm.title = row.title
   resourceForm.content = row.content ?? ''
   resourceForm.filePath = row.filePath ?? ''
   resourceDialogVisible.value = true
+}
+
+function onResourceFilePick(event: Event) {
+  const input = event.target as HTMLInputElement
+  resourceFile.value = input.files?.[0] ?? null
 }
 
 async function saveResource() {
@@ -244,17 +254,50 @@ async function saveResource() {
       content: resourceForm.content.trim() || null,
       filePath: resourceForm.filePath.trim() || null,
     }
-    if (resourceEditingId.value) {
-      await updateResource(resourceEditingId.value, payload)
-      ElMessage.success('资源已更新')
+    let savedId = resourceEditingId.value
+    const isUpdate = Boolean(savedId)
+    if (savedId) {
+      await updateResource(savedId, payload)
     } else {
-      await createResource(payload)
-      ElMessage.success('资源已创建')
+      savedId = await createResource(payload)
+      resourceEditingId.value = savedId
     }
+    if (resourceFile.value) {
+      try {
+        await uploadResourceFile(savedId, resourceFile.value)
+      } catch {
+        ElMessage.warning('资源已保存，但附件上传失败，请重试')
+        return
+      }
+    }
+    ElMessage.success(isUpdate ? '资源已更新' : '资源已创建')
     resourceDialogVisible.value = false
     await loadResources()
   } finally {
     resourceSaving.value = false
+  }
+}
+
+async function downloadResource(row: {
+  id: number
+  title: string
+  filePath: string | null
+}) {
+  if (!row.filePath) return
+  try {
+    const blob = await fetchResourceFileBlob(row.id)
+    const dot = row.filePath.lastIndexOf('.')
+    const ext = dot >= 0 ? row.filePath.slice(dot) : ''
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${row.title || 'resource'}${ext}`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  } catch {
+    // 错误提示由 HTTP 拦截器统一处理
   }
 }
 
@@ -467,9 +510,17 @@ onMounted(async () => {
                   <span class="mono">{{ row.updatedAt }}</span>
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="150" align="center">
+              <el-table-column label="操作" width="230" align="center">
                 <template #default="{ row }">
                   <el-button link type="primary" @click="viewResource(row)">查看</el-button>
+                  <el-button
+                    v-if="row.filePath"
+                    link
+                    type="primary"
+                    @click="downloadResource(row)"
+                  >
+                    下载附件
+                  </el-button>
                   <template v-if="canManage">
                     <el-button link type="primary" @click="openResourceEdit(row)">编辑</el-button>
                     <el-button link type="danger" @click="removeResource(row)">删除</el-button>
@@ -597,8 +648,42 @@ onMounted(async () => {
             posture / interaction / board / time，weight &gt; 0）。
           </p>
         </el-form-item>
-        <el-form-item label="附件路径">
-          <el-input v-model="resourceForm.filePath" maxlength="255" placeholder="可选" />
+        <el-form-item label="附件">
+          <div class="attachment-box">
+            <p v-if="resourceForm.filePath" class="attachment-current">
+              当前附件：<span class="mono">{{ resourceForm.filePath }}</span>
+              <el-button
+                v-if="resourceEditingId"
+                link
+                type="primary"
+                @click="
+                  downloadResource({
+                    id: resourceEditingId,
+                    title: resourceForm.title || 'resource',
+                    filePath: resourceForm.filePath,
+                  })
+                "
+              >
+                下载
+              </el-button>
+            </p>
+            <label class="file-picker-inline">
+              <input
+                type="file"
+                accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.md,.csv,.zip,.png,.jpg,.jpeg"
+                @change="onResourceFilePick"
+              />
+              <span>{{ resourceFile?.name || '选择附件文件' }}</span>
+            </label>
+            <p class="form-hint">
+              支持 pdf / word / ppt / excel / txt / md / csv / zip / 图片，≤50MB；保存资源时一并上传（编辑时上传会覆盖原附件）。
+            </p>
+            <el-input
+              v-model="resourceForm.filePath"
+              maxlength="255"
+              placeholder="或手工填写附件路径（可选）"
+            />
+          </div>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -678,6 +763,41 @@ onMounted(async () => {
   font-size: 12px;
   line-height: 1.6;
   color: #8aa0b3;
+}
+
+.attachment-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.attachment-current {
+  margin: 0;
+  font-size: 12px;
+  color: #4a647b;
+  word-break: break-all;
+}
+
+.file-picker-inline {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  align-self: flex-start;
+  padding: 6px 12px;
+  cursor: pointer;
+  background: #f7fafc;
+  border: 1px dashed #c8d8e6;
+  border-radius: 8px;
+}
+
+.file-picker-inline input {
+  display: none;
+}
+
+.file-picker-inline span {
+  font-size: 12px;
+  color: #35516b;
 }
 
 .view-meta {

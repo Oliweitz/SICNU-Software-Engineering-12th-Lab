@@ -62,6 +62,9 @@ public class ReportServiceImpl implements ReportService {
             throw new BizException(ResultCode.NOT_FOUND, "评测报告尚未生成");
         }
         SysUser student = userMapper.selectById(trial.getStudentId());
+        JsonNode analysis = readAnalysis(report);
+        JsonNode liveEvaluation = analysis.path("liveEvaluation");
+        JsonNode classroomBehavior = analysis.path("classroomBehavior");
         return ReportVO.builder()
                 .id(report.getId())
                 .trialId(trial.getId())
@@ -89,6 +92,9 @@ public class ReportServiceImpl implements ReportService {
                                 : null)
                 .asrTranscript(asrText(report))
                 .asrCer(asrCer(report))
+                .asrNote(asrNote(report))
+                .liveEvaluation(liveEvaluation.isObject() ? liveEvaluation : null)
+                .classroomBehavior(classroomBehavior.isObject() ? classroomBehavior : null)
                 .build();
     }
 
@@ -110,6 +116,12 @@ public class ReportServiceImpl implements ReportService {
             cer = root.path("asr").path("cer");
         }
         return cer.isNumber() ? cer.asDouble() : null;
+    }
+
+    /** 未做语音识别时的原因说明（AsrEvaluator 写入的 asrNote） */
+    private String asrNote(EvaluationReport report) {
+        String note = readAnalysis(report).path("asrNote").asText(null);
+        return StringUtils.hasText(note) ? note : null;
     }
 
     private JsonNode readAnalysis(EvaluationReport report) {

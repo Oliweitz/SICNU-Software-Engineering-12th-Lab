@@ -66,6 +66,25 @@ export async function deleteResource(id: number): Promise<void> {
   await http.delete<ApiResult<null>>(`/resources/${id}`)
 }
 
+/** 上传 / 覆盖资源附件（管理员） */
+export async function uploadResourceFile(id: number, file: File): Promise<Resource> {
+  const form = new FormData()
+  form.append('file', file)
+  const response = await http.post<ApiResult<Resource>>(`/resources/${id}/file`, form, {
+    timeout: 120000,
+  })
+  return response.data.data
+}
+
+/** 带令牌拉取资源附件 blob（下载用） */
+export async function fetchResourceFileBlob(id: number): Promise<Blob> {
+  const response = await http.get<Blob>(`/resources/${id}/file`, {
+    responseType: 'blob',
+    timeout: 120000,
+  })
+  return response.data
+}
+
 export async function listQuestions(params: {
   subject?: string
   stage?: string

@@ -113,6 +113,12 @@
       <artifactId>spring-boot-starter-aop</artifactId>
     </dependency>
 
+    <!-- 演示模块：demo-kafka profile 下的 Kafka 生产/消费（默认 profile 不启动任何 listener） -->
+    <dependency>
+      <groupId>org.springframework.kafka</groupId>
+      <artifactId>spring-kafka</artifactId>
+    </dependency>
+
     <!-- WebSocket：虚拟课堂文字事件流（迭代 4，依赖先行引入） -->
     <dependency>
       <groupId>org.springframework.boot</groupId>

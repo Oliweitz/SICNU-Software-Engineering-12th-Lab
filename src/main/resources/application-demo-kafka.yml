@@ -1,0 +1,33 @@
+# ============================================================
+# Kafka + Flink 演示 profile（与 dev 同时启用：--spring.profiles.active=dev,demo-kafka）
+# 仅在该 profile 下才会创建 Kafka 发布器、@KafkaListener 与 /api/v1/demo/** 接口。
+# ============================================================
+
+spring:
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:127.0.0.1:29092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        # Kafka 不可用时限制阻塞时间，且实际发送在独立线程中执行，不影响课堂脚本
+        max.block.ms: 1000
+        request.timeout.ms: 3000
+        delivery.timeout.ms: 5000
+    consumer:
+      group-id: ${DEMO_KAFKA_CONSUMER_GROUP:ai-trial-demo-web}
+      auto-offset-reset: latest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      auto-startup: true
+    admin:
+      auto-create: true
+      fail-fast: false
+
+demo:
+  kafka:
+    consumer-group: ${DEMO_KAFKA_CONSUMER_GROUP:ai-trial-demo-web}
+    behavior-topic: ${DEMO_KAFKA_BEHAVIOR_TOPIC:classroom-behavior}
+    stats-topic: ${DEMO_KAFKA_STATS_TOPIC:classroom-behavior-stats}
+    alert-topic: ${DEMO_KAFKA_ALERT_TOPIC:classroom-alerts}

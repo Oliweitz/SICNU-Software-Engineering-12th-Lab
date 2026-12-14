@@ -28,6 +28,7 @@ import com.example.module.stats.dto.StudentStatsVO;
 import com.example.module.stats.dto.WeakDimensionVO;
 import com.example.module.stats.service.StatsService;
 import com.example.module.stats.support.WeaknessAdvisor;
+import com.example.module.stats.support.WeaknessQuestionMatcher;
 import com.example.module.task.entity.Task;
 import com.example.module.task.mapper.TaskMapper;
 import com.example.module.trial.entity.EvaluationReport;
@@ -230,30 +231,34 @@ public class StatsServiceImpl implements StatsService {
     /**
      * 按薄弱维度推荐题库练习（技术方案 §2.5 9.2 的降级实现：只给列表，不做主动推送）
      *
-     * <p>优先按学生所学专业（{@code sys_user.major}，与 {@code question_bank.subject} 同为一本字典）筛选；
-     * 命中为空时退回全库，避免专业字典码与题库数据不一致时推荐为空白。
+     * <p>优先按学生所学专业（{@code sys_user.major}，与 {@code question_bank.subject} 同为一本字典）筛选候选题目，
+     * 命中为空时退回全库；再由 {@link WeaknessQuestionMatcher} 按薄弱维度映射优先题型（课堂互动 → 结构化面试题， 其余 →
+     * 试讲题）并优先命中维度关键词，避免专业过滤后只是「通用推荐」。
      */
     private List<RecommendedQuestionVO> recommendQuestions(
             SysUser student, List<WeaknessAdvisor.Weakness> weaknesses) {
         if (weaknesses.isEmpty()) {
             return List.of();
         }
-        String reason = "针对薄弱维度「" + weaknesses.get(0).name() + "」推荐";
-        List<QuestionBank> questions = queryQuestions(student.getMajor());
-        if (questions.isEmpty() && StringUtils.hasText(student.getMajor())) {
-            questions = queryQuestions(null);
+        List<QuestionBank> pool = queryQuestions(student.getMajor());
+        if (pool.isEmpty() && StringUtils.hasText(student.getMajor())) {
+            pool = queryQuestions(null);
         }
-        return questions.stream()
+        return WeaknessQuestionMatcher.match(
+                        weaknesses, pool, WeaknessQuestionMatcher.MAX_RECOMMENDATIONS)
+                .stream()
                 .map(
-                        question ->
-                                RecommendedQuestionVO.builder()
-                                        .id(question.getId())
-                                        .subject(question.getSubject())
-                                        .stage(question.getStage())
-                                        .type(question.getType())
-                                        .content(question.getContent())
-                                        .reason(reason)
-                                        .build())
+                        matched -> {
+                            QuestionBank question = matched.question();
+                            return RecommendedQuestionVO.builder()
+                                    .id(question.getId())
+                                    .subject(question.getSubject())
+                                    .stage(question.getStage())
+                                    .type(question.getType())
+                                    .content(question.getContent())
+                                    .reason(matched.reason())
+                                    .build();
+                        })
                 .toList();
     }
 
@@ -263,7 +268,7 @@ public class StatsServiceImpl implements StatsService {
             wrapper.eq(QuestionBank::getSubject, subject);
         }
         wrapper.orderByAsc(QuestionBank::getId);
-        return questionBankMapper.selectPage(new Page<>(1, 5), wrapper).getRecords();
+        return questionBankMapper.selectPage(new Page<>(1, 50), wrapper).getRecords();
     }
 
     @Override

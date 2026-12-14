@@ -1,0 +1,115 @@
+# ============================================================
+# Kafka + Flink 演示环境（独立于主项目，仅用于课堂演示）
+#   docker compose -f demo/kafka-flink/docker-compose.yml up -d
+# 启动前请先打包 Flink 作业：
+#   mvn -f demo/flink-job/pom.xml clean package
+# ============================================================
+name: ai-trial-kafka-flink-demo
+
+services:
+  kafka:
+    image: apache/kafka:3.9.0
+    container_name: demo-kafka
+    ports:
+      # 宿主机上的 Spring Boot（demo-kafka profile）与本机命令行使用 localhost:29092
+      - "29092:29092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:29092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1 || exit 1
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
+  # 一次性容器：创建三个演示 topic
+  kafka-init:
+    image: apache/kafka:3.9.0
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic classroom-behavior --partitions 3 --replication-factor 1
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic classroom-behavior-stats --partitions 3 --replication-factor 1
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic classroom-alerts --partitions 1 --replication-factor 1
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list
+    restart: "no"
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:v0.7.2
+    container_name: demo-kafka-ui
+    depends_on:
+      kafka:
+        condition: service_healthy
+    ports:
+      - "8088:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: demo
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+
+  # Flink 进程以 flink 用户运行；先把共享 checkpoint 卷的属主/权限放开
+  flink-init:
+    image: flink:1.20.1-scala_2.12-java17
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-c", "mkdir -p /opt/flink/checkpoints && chmod -R 777 /opt/flink/checkpoints"]
+    volumes:
+      - flink-checkpoints:/opt/flink/checkpoints
+
+  flink-jobmanager:
+    image: flink:1.20.1-scala_2.12-java17
+    container_name: demo-flink-jm
+    user: "0:0"
+    depends_on:
+      flink-init:
+        condition: service_completed_successfully
+    command: jobmanager
+    ports:
+      - "8081:8081"
+      - "6123:6123"
+    environment:
+      - |
+        FLINK_PROPERTIES=
+        jobmanager.rpc.address: flink-jobmanager
+        taskmanager.numberOfTaskSlots: 4
+        rest.port: 8081
+    volumes:
+      # 需先在宿主机执行 mvn -f demo/flink-job/pom.xml clean package
+      - ../flink-job/target/classroom-behavior-flink-job-1.0.0.jar:/opt/flink/jobs/classroom-behavior-job.jar:ro
+      - flink-checkpoints:/opt/flink/checkpoints
+
+  flink-taskmanager:
+    image: flink:1.20.1-scala_2.12-java17
+    container_name: demo-flink-tm
+    user: "0:0"
+    depends_on:
+      flink-init:
+        condition: service_completed_successfully
+      flink-jobmanager:
+        condition: service_started
+    command: taskmanager
+    environment:
+      - |
+        FLINK_PROPERTIES=
+        jobmanager.rpc.address: flink-jobmanager
+        taskmanager.numberOfTaskSlots: 4
+        taskmanager.memory.process.size: 1728m
+    volumes:
+      - flink-checkpoints:/opt/flink/checkpoints
+
+volumes:
+  flink-checkpoints:

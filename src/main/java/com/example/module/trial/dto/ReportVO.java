@@ -2,6 +2,7 @@ package com.example.module.trial.dto;
 
 import com.example.module.evaluate.DimensionScore;
 import com.example.module.evaluate.IssueItem;
+import com.fasterxml.jackson.databind.JsonNode;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -40,4 +41,13 @@ public class ReportVO {
 
     /** 语音识别字错率（0~1，未识别时为 null） */
     private Double asrCer;
+
+    /** 未进行语音识别时的原因说明（如音频非 WAV、ASR 服务不可用等） */
+    private String asrNote;
+
+    /** 课堂讲解实时评测摘要（实时语音 + 姿态，来自 media_analysis_json.liveEvaluation） */
+    private JsonNode liveEvaluation;
+
+    /** 虚拟课堂行为统计摘要（来自 media_analysis_json.classroomBehavior） */
+    private JsonNode classroomBehavior;
 }

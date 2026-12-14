@@ -106,6 +106,18 @@ const router = createRouter({
       meta: { requiresAuth: true, title: '虚拟课堂' },
     },
     {
+      path: '/demo/realtime',
+      name: 'demo-realtime',
+      component: () => import('../views/DemoRealtime.vue'),
+      meta: { requiresAuth: true, title: '实时学情演示' },
+    },
+    {
+      path: '/live-eval',
+      name: 'live-eval',
+      component: () => import('../views/LiveLectureEval.vue'),
+      meta: { requiresAuth: true, title: '课堂讲解评测' },
+    },
+    {
       path: '/reports/:trialId',
       name: 'report-detail',
       component: () => import('../views/ReportDetail.vue'),
