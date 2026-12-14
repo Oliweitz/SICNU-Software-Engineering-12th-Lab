@@ -77,7 +77,6 @@ const permissionTags = computed(() =>
 )
 
 const roleSet = computed(() => new Set(auth.user?.roles ?? []))
-const isStudent = computed(() => roleSet.value.has('STUDENT'))
 const isTeacher = computed(() => roleSet.value.has('TEACHER'))
 const isAdmin = computed(() => roleSet.value.has('ADMIN'))
 

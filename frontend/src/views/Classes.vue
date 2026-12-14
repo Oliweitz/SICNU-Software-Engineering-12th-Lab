@@ -298,7 +298,7 @@ async function createGroup() {
 }
 
 async function renameGroup(row: GroupVO) {
-  let input = ''
+  let input: string
   try {
     const result = await ElMessageBox.prompt('小组名称用于任务发布时指定分组', `重命名「${row.name}」`, {
       inputValue: row.name,

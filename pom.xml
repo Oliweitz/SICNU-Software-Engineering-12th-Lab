@@ -44,6 +44,12 @@
     <lombok.version>1.18.48</lombok.version>
     <spotless.version>2.44.5</spotless.version>
     <google-java-format.version>1.25.0</google-java-format.version>
+    <!-- 功能测试（迭代 5）：接口契约测试与覆盖率统计，见 docs/功能测试报告.md -->
+    <rest-assured.version>5.5.1</rest-assured.version>
+    <jacoco.version>0.8.13</jacoco.version>
+    <!-- 覆盖率门禁（当前实测行 24.99% / 分支 22.91%，阈值留出余量后按「只升不降」抬升） -->
+    <jacoco.line.minimum>0.22</jacoco.line.minimum>
+    <jacoco.branch.minimum>0.18</jacoco.branch.minimum>
   </properties>
 
   <dependencyManagement>
@@ -196,6 +202,13 @@
       <artifactId>spring-security-test</artifactId>
       <scope>test</scope>
     </dependency>
+    <!-- 接口契约测试（真实 HTTP）：REST Assured，配合已启动的后端服务做黑盒校验 -->
+    <dependency>
+      <groupId>io.rest-assured</groupId>
+      <artifactId>rest-assured</artifactId>
+      <version>${rest-assured.version}</version>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <build>
@@ -243,6 +256,63 @@
             <removeUnusedImports/>
           </java>
         </configuration>
+      </plugin>
+
+      <!-- 覆盖率统计与质量门禁（JaCoCo）：
+           mvn test 采集 exec，mvn verify 生成报告并按阈值卡门禁。
+           阈值见 docs/功能测试报告.md「质量门禁」章节，调整时同步文档。 -->
+      <plugin>
+        <groupId>org.jacoco</groupId>
+        <artifactId>jacoco-maven-plugin</artifactId>
+        <version>${jacoco.version}</version>
+        <configuration>
+          <excludes>
+            <exclude>com/example/Application.class</exclude>
+            <exclude>com/example/**/dto/**</exclude>
+            <exclude>com/example/**/entity/**</exclude>
+          </excludes>
+        </configuration>
+        <executions>
+          <execution>
+            <id>prepare-agent</id>
+            <goals>
+              <goal>prepare-agent</goal>
+            </goals>
+          </execution>
+          <execution>
+            <id>report</id>
+            <phase>test</phase>
+            <goals>
+              <goal>report</goal>
+            </goals>
+          </execution>
+          <execution>
+            <id>check</id>
+            <phase>verify</phase>
+            <goals>
+              <goal>check</goal>
+            </goals>
+            <configuration>
+              <rules>
+                <rule>
+                  <element>BUNDLE</element>
+                  <limits>
+                    <limit>
+                      <counter>LINE</counter>
+                      <value>COVEREDRATIO</value>
+                      <minimum>${jacoco.line.minimum}</minimum>
+                    </limit>
+                    <limit>
+                      <counter>BRANCH</counter>
+                      <value>COVEREDRATIO</value>
+                      <minimum>${jacoco.branch.minimum}</minimum>
+                    </limit>
+                  </limits>
+                </rule>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
       </plugin>
     </plugins>
   </build>
