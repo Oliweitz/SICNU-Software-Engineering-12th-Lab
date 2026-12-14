@@ -1,0 +1,193 @@
+{
+  "info": {
+    "name": "师范专业 AI 试讲台系统 API",
+    "description": "按顺序执行：1 获取图形验证码（dev 环境自动回填 debugCode）→ 2 登录（自动保存 token）→ 3 任务列表（自动保存 taskId）→ 4 提交试讲（自动保存 trialId）→ 5 试讲列表 → 6 查看报告；另含 7 日志慢接口统计（需 log:read）。默认账号 admin/admin123 为 dev 种子数据。",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "username", "value": "student" },
+    { "key": "password", "value": "student123" },
+    { "key": "token", "value": "" },
+    { "key": "captchaId", "value": "" },
+    { "key": "captchaCode", "value": "" },
+    { "key": "taskId", "value": "" },
+    { "key": "trialId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. 获取图形验证码",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('HTTP 200 且 code=0', () => { pm.response.to.have.status(200); pm.expect(body.code).to.eql(0); });",
+              "if (body.data) {",
+              "  pm.collectionVariables.set('captchaId', body.data.captchaId);",
+              "  pm.collectionVariables.set('captchaCode', body.data.debugCode || '');",
+              "}",
+              "// 生产环境 debugCode 为空，需要打开图片后手工填写 captchaCode 变量"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/auth/captcha",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "v1", "auth", "captcha"]
+        }
+      }
+    },
+    {
+      "name": "2. 账号密码登录",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('登录成功并返回 token', () => {",
+              "  pm.expect(body.code).to.eql(0);",
+              "  pm.expect(body.data.token).to.be.a('string');",
+              "});",
+              "pm.collectionVariables.set('token', body.data.token);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"username\": \"{{username}}\",\n  \"password\": \"{{password}}\",\n  \"captchaId\": \"{{captchaId}}\",\n  \"captchaCode\": \"{{captchaCode}}\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/auth/login",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "v1", "auth", "login"]
+        }
+      }
+    },
+    {
+      "name": "3. 任务列表",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('查询任务列表成功', () => { pm.expect(body.code).to.eql(0); });",
+              "const records = (body.data && body.data.records) || [];",
+              "const todo = records.find((r) => !r.myTrialId) || records[0];",
+              "if (todo) {",
+              "  pm.collectionVariables.set('taskId', todo.id);",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/tasks?pageNum=1&pageSize=10",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "v1", "tasks"],
+          "query": [
+            { "key": "pageNum", "value": "1" },
+            { "key": "pageSize", "value": "10" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "4. 提交试讲",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('提交试讲并生成报告', () => { pm.expect(body.code).to.eql(0); });",
+              "if (body.data && body.data.trialId) {",
+              "  pm.collectionVariables.set('trialId', body.data.trialId);",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{token}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"taskId\": {{taskId}},\n  \"scriptText\": \"[导入] 同学们好，今天我们来学习分数的初步认识。[新授] 把一个圆平均分成两份，每份是它的二分之一。[小结] 这节课我们认识了分数。\",\n  \"durationActual\": 10\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/trials",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "v1", "trials"]
+        }
+      }
+    },
+    {
+      "name": "5. 试讲列表",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/trials?pageNum=1&pageSize=10",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "v1", "trials"],
+          "query": [
+            { "key": "pageNum", "value": "1" },
+            { "key": "pageSize", "value": "10" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "6. 查看评测报告",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/reports/{{trialId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "v1", "reports", "{{trialId}}"]
+        }
+      }
+    },
+    {
+      "name": "7. 慢接口统计（管理员）",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/logs/slow-stats?hours=24&top=10",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "v1", "logs", "slow-stats"],
+          "query": [
+            { "key": "hours", "value": "24" },
+            { "key": "top", "value": "10" }
+          ]
+        }
+      }
+    }
+  ]
+}

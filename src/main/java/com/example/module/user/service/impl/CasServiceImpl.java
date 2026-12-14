@@ -23,6 +23,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -47,6 +48,16 @@ public class CasServiceImpl implements CasService {
 
     private static final Pattern CAS_USER_PATTERN =
             Pattern.compile("(?is)<(?:cas:)?user>(.*?)</(?:cas:)?user>");
+
+    /** 真实 CAS serviceValidate 客户端：设置连接/读取超时，避免 CAS 服务挂起时无限占用请求线程 */
+    private final RestClient casRestClient = buildCasRestClient();
+
+    private static RestClient buildCasRestClient() {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(5000);
+        factory.setReadTimeout(10000);
+        return RestClient.builder().requestFactory(factory).build();
+    }
 
     private final AuthProperties authProperties;
 
@@ -275,7 +286,7 @@ public class CasServiceImpl implements CasService {
                         + "&service="
                         + UriUtils.encodeQueryParam(serviceWithState, StandardCharsets.UTF_8);
         try {
-            String xml = RestClient.create().get().uri(validateUrl).retrieve().body(String.class);
+            String xml = casRestClient.get().uri(validateUrl).retrieve().body(String.class);
             Matcher matcher = CAS_USER_PATTERN.matcher(xml == null ? "" : xml);
             if (!matcher.find()) {
                 return null;

@@ -5,6 +5,7 @@ import com.example.module.log.dto.LogExportRow;
 import com.example.module.log.dto.LogQuery;
 import com.example.module.log.dto.LogSummaryVO;
 import com.example.module.log.dto.LogVO;
+import com.example.module.log.dto.SlowApiStatsVO;
 import com.example.module.log.entity.SysLog;
 import java.util.List;
 
@@ -27,6 +28,9 @@ public interface LogService {
 
     /** 日志统计卡片 */
     LogSummaryVO summary();
+
+    /** 慢接口统计：近 hours 小时 P50/P95/P99 + 最慢接口 TopN */
+    SlowApiStatsVO slowStats(int hours, int top);
 
     /**
      * 按当前筛选条件导出日志（最多 10000 条，按时间倒序）

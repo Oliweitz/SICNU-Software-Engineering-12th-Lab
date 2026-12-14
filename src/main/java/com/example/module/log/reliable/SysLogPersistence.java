@@ -6,6 +6,7 @@ import com.example.module.log.support.LogInstanceIdProvider;
 import com.example.module.log.support.LogSanitizer;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -50,6 +51,33 @@ public class SysLogPersistence {
         } catch (Exception e) {
             meterRegistry.counter("sys.log.write.failed").increment();
             log.error("系统日志落库失败: type={}, uri={}", entry.getLogType(), entry.getUri(), e);
+            throw e;
+        }
+    }
+
+    /**
+     * 批量落库
+     *
+     * <p>单条 SQL 写入整批；event_id 唯一键冲突由 {@code ON DUPLICATE KEY UPDATE} 吸收。 若整批因数据问题失败，退化为逐条写入以隔离坏记录。
+     */
+    public void persistBatch(List<SysLog> entries) {
+        if (entries == null || entries.isEmpty()) {
+            return;
+        }
+        for (SysLog entry : entries) {
+            prepare(entry);
+        }
+        try {
+            logMapper.insertBatch(entries);
+            meterRegistry.counter("sys.log.batch.written").increment(entries.size());
+        } catch (DataIntegrityViolationException e) {
+            log.warn("系统日志批量落库失败，降级为逐条写入: size={}", entries.size());
+            for (SysLog entry : entries) {
+                persist(entry);
+            }
+        } catch (Exception e) {
+            meterRegistry.counter("sys.log.write.failed").increment(entries.size());
+            log.error("系统日志批量落库失败: size={}", entries.size(), e);
             throw e;
         }
     }

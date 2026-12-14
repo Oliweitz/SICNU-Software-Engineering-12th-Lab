@@ -10,6 +10,7 @@ import com.example.module.classroom.dto.ClassroomScriptEvent;
 import com.example.module.classroom.dto.ClassroomSessionVO;
 import com.example.module.classroom.entity.ClassroomSession;
 import com.example.module.classroom.entity.StudentBehaviorEvent;
+import com.example.module.classroom.event.ClassroomEndedEvent;
 import com.example.module.classroom.mapper.ClassroomSessionMapper;
 import com.example.module.classroom.mapper.StudentBehaviorEventMapper;
 import com.example.module.classroom.service.ClassroomScriptGenerator;
@@ -32,6 +33,7 @@ import java.util.List;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -57,6 +59,8 @@ public class ClassroomServiceImpl implements ClassroomService {
     private final DictService dictService;
 
     private final ObjectMapper objectMapper;
+
+    private final ApplicationEventPublisher eventPublisher;
 
     @Override
     @Transactional
@@ -127,6 +131,7 @@ public class ClassroomServiceImpl implements ClassroomService {
             session.setEndedAt(LocalDateTime.now());
             sessionMapper.updateById(session);
         }
+        eventPublisher.publishEvent(new ClassroomEndedEvent(id));
         return toVO(session);
     }
 
@@ -139,17 +144,27 @@ public class ClassroomServiceImpl implements ClassroomService {
     }
 
     @Override
-    public void recordEvent(Long sessionId, int studentNo, String behavior, String payloadJson) {
+    public ClassroomEventVO recordEvent(
+            Long sessionId, int studentNo, String behavior, String payloadJson) {
         if (!isActive(sessionId)) {
-            return;
+            return null;
         }
         StudentBehaviorEvent event = new StudentBehaviorEvent();
         event.setSessionId(sessionId);
         event.setStudentNo(studentNo);
         event.setBehavior(behavior);
         event.setPayloadJson(payloadJson);
-        event.setOccurredAt(LocalDateTime.now());
+        LocalDateTime occurredAt = LocalDateTime.now();
+        event.setOccurredAt(occurredAt);
         eventMapper.insert(event);
+        return ClassroomEventVO.builder()
+                .id(event.getId())
+                .sessionId(sessionId)
+                .studentNo(studentNo)
+                .behavior(behavior)
+                .occurredAt(occurredAt)
+                .payload(parsePayload(payloadJson))
+                .build();
     }
 
     @Override
@@ -166,6 +181,7 @@ public class ClassroomServiceImpl implements ClassroomService {
                         .eq(ClassroomSession::getId, sessionId)
                         .isNull(ClassroomSession::getEndedAt)
                         .set(ClassroomSession::getEndedAt, LocalDateTime.now()));
+        eventPublisher.publishEvent(new ClassroomEndedEvent(sessionId));
     }
 
     private ClassroomSessionVO toVO(ClassroomSession session) {

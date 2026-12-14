@@ -1,5 +1,6 @@
 package com.example;
 
+import java.util.TimeZone;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -23,6 +24,9 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 public class Application {
 
     public static void main(String[] args) {
+        // 业务时间统一按 Asia/Shanghai 计算：spring.jackson.time-zone 只影响序列化，
+        // 不会改变 LocalDateTime.now() 使用的 JVM 默认时区
+        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Shanghai"));
         SpringApplication.run(Application.class, args);
     }
 }

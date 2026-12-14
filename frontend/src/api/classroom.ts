@@ -53,8 +53,9 @@ export async function endClassroom(id: number): Promise<ClassroomSession> {
 }
 
 export function classroomWebSocketUrl(sessionId: number, token: string): string {
+  // 默认同源（开发期 Vite 代理 /ws，生产经 Nginx 转发）；可用 VITE_WS_BASE 覆盖
   const base =
     (import.meta.env.VITE_WS_BASE as string | undefined) ||
-    `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.hostname}:8080`
+    `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}`
   return `${base}/ws/classroom?sessionId=${sessionId}&token=${encodeURIComponent(token)}`
 }

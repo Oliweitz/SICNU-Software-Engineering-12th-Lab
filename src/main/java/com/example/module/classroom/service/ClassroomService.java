@@ -26,8 +26,9 @@ public interface ClassroomService {
     /** WebSocket 握手时校验访问权并返回会话实体 */
     ClassroomSession sessionForWebSocket(Long id, LoginUser current);
 
-    /** WebSocket 回放时持久化一条行为事件 */
-    void recordEvent(Long sessionId, int studentNo, String behavior, String payloadJson);
+    /** WebSocket 回放时持久化一条行为事件，返回带 id 与统一时间戳的事件视图（非活跃会话返回 null） */
+    ClassroomEventVO recordEvent(
+            Long sessionId, int studentNo, String behavior, String payloadJson);
 
     /** 会话是否仍在进行中（ended_at 为空） */
     boolean isActive(Long sessionId);

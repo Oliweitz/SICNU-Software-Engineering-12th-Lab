@@ -59,8 +59,12 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -100,8 +104,9 @@ public class TrialServiceImpl implements TrialService {
 
     private final StorageService storageService;
 
+    private final TransactionTemplate transactionTemplate;
+
     @Override
-    @Transactional
     public ReportVO submit(TrialSubmitRequest request, LoginUser current) {
         Task task = findTask(request.getTaskId());
         if (!STATUS_PUBLISHED.equals(task.getStatus())) {
@@ -146,7 +151,11 @@ public class TrialServiceImpl implements TrialService {
         trial.setStageTimesJson(toJson(request.getStageTimes()));
         trial.setSelfAssessmentJson(toJson(request.getSelfAssessment()));
         trial.setStatus(TRIAL_SUBMITTED);
-        trialMapper.insert(trial);
+        try {
+            transactionTemplate.executeWithoutResult(status -> trialMapper.insert(trial));
+        } catch (DuplicateKeyException e) {
+            throw new BizException(ResultCode.CONFLICT, "该任务已提交过试讲，不能重复提交");
+        }
 
         RubricData rubric = parseRubric(task.getRubricJson());
         Map<String, Integer> stageTimes = toIntMap(request.getStageTimes());
@@ -164,19 +173,35 @@ public class TrialServiceImpl implements TrialService {
                         .selfAssessment(selfAssessment)
                         .build();
 
-        EvaluationResult result = evaluationClient.evaluate(context);
+        // 评测可能调用 LLM / ASR / 姿态识别（可达数十秒），必须在数据库事务外执行，
+        // 避免并发提交时占满连接池并长时间持有事务
+        EvaluationResult result;
+        try {
+            result = evaluationClient.evaluate(context);
+        } catch (RuntimeException e) {
+            cleanupFailedTrial(trial.getId());
+            throw e;
+        }
         if (!result.evaluated()) {
             // 未评测不能落报告，否则会被进步曲线 / 达标判定当作 0 分
+            cleanupFailedTrial(trial.getId());
             throw new BizException(ResultCode.BUSINESS_ERROR, "评测未完成：请补充试讲稿与环节时长");
         }
 
         EvaluationReport report = new EvaluationReport();
         report.setTrialId(trial.getId());
         fillReport(report, result);
-        reportMapper.insert(report);
-
-        trial.setStatus(TRIAL_EVALUATED);
-        trialMapper.updateById(trial);
+        try {
+            transactionTemplate.executeWithoutResult(
+                    status -> {
+                        reportMapper.insert(report);
+                        trial.setStatus(TRIAL_EVALUATED);
+                        trialMapper.updateById(trial);
+                    });
+        } catch (RuntimeException e) {
+            cleanupFailedTrial(trial.getId());
+            throw e;
+        }
 
         try {
             certificateService.issueIfQualified(
@@ -188,6 +213,15 @@ public class TrialServiceImpl implements TrialService {
 
         SysUser student = userMapper.selectById(current.getId());
         return toReportVO(report, trial, task, student);
+    }
+
+    /** 评测或落报告失败时物理删除刚插入的试讲记录，允许用户重试且不占用唯一键 */
+    private void cleanupFailedTrial(Long trialId) {
+        try {
+            trialMapper.hardDeleteById(trialId);
+        } catch (Exception e) {
+            log.warn("清理失败试讲记录失败: trialId={}", trialId, e);
+        }
     }
 
     @Override
@@ -247,16 +281,18 @@ public class TrialServiceImpl implements TrialService {
         StoredFile stored = storageService.store(mediaKind, "trial-media", file);
         String previous =
                 mediaKind == MediaKind.AUDIO ? trial.getAudioPath() : trial.getVideoPath();
-        if (StringUtils.hasText(previous) && !previous.equals(stored.relativePath())) {
-            // 重新上传时清掉旧文件，避免存储目录无限增长
-            storageService.delete(previous);
-        }
         if (mediaKind == MediaKind.AUDIO) {
             trial.setAudioPath(stored.relativePath());
         } else {
             trial.setVideoPath(stored.relativePath());
         }
-        trialMapper.updateById(trial);
+        try {
+            trialMapper.updateById(trial);
+        } catch (RuntimeException e) {
+            deleteQuietly(stored.relativePath());
+            throw e;
+        }
+        registerUploadCleanup(previous, stored.relativePath());
         log.info(
                 "试讲媒体上传成功：trialId={}, kind={}, size={}B",
                 trial.getId(),
@@ -291,37 +327,18 @@ public class TrialServiceImpl implements TrialService {
     }
 
     @Override
-    @Transactional
     public ReportVO reEvaluate(Long trialId, LoginUser current) {
         Trial trial = findTrial(trialId);
         Task task = findTask(trial.getTaskId());
         ensureCanEditMedia(trial, current);
 
+        // 外部评测在事务外执行
         EvaluationResult result = evaluationClient.evaluate(buildContext(trial, task));
         if (!result.evaluated()) {
             throw new BizException(ResultCode.BUSINESS_ERROR, "评测未完成：请补充试讲稿与环节时长");
         }
 
-        EvaluationReport report =
-                reportMapper.selectOne(
-                        Wrappers.<EvaluationReport>lambdaQuery()
-                                .eq(EvaluationReport::getTrialId, trial.getId()));
-        boolean insert = report == null;
-        if (insert) {
-            report = new EvaluationReport();
-            report.setTrialId(trial.getId());
-        }
-        fillReport(report, result);
-        if (insert) {
-            reportMapper.insert(report);
-        } else {
-            reportMapper.updateById(report);
-        }
-
-        if (!TRIAL_EVALUATED.equals(trial.getStatus())) {
-            trial.setStatus(TRIAL_EVALUATED);
-            trialMapper.updateById(trial);
-        }
+        EvaluationReport report = saveReport(trial, result);
 
         try {
             certificateService.issueIfQualified(
@@ -337,6 +354,85 @@ public class TrialServiceImpl implements TrialService {
                 result.getTotalScore());
         SysUser student = userMapper.selectById(trial.getStudentId());
         return toReportVO(report, trial, task, student);
+    }
+
+    /** 重评测落报告（短事务）：已有报告则更新，否则插入；并发插入冲突时回退为更新 */
+    private EvaluationReport saveReport(Trial trial, EvaluationResult result) {
+        try {
+            return transactionTemplate.execute(
+                    status -> {
+                        EvaluationReport existing =
+                                reportMapper.selectOne(
+                                        Wrappers.<EvaluationReport>lambdaQuery()
+                                                .eq(EvaluationReport::getTrialId, trial.getId()));
+                        boolean insert = existing == null;
+                        EvaluationReport report = insert ? new EvaluationReport() : existing;
+                        if (insert) {
+                            report.setTrialId(trial.getId());
+                        }
+                        fillReport(report, result);
+                        if (insert) {
+                            reportMapper.insert(report);
+                        } else {
+                            reportMapper.updateById(report);
+                        }
+                        if (!TRIAL_EVALUATED.equals(trial.getStatus())) {
+                            trial.setStatus(TRIAL_EVALUATED);
+                            trialMapper.updateById(trial);
+                        }
+                        return report;
+                    });
+        } catch (DuplicateKeyException e) {
+            EvaluationReport existing =
+                    reportMapper.selectOne(
+                            Wrappers.<EvaluationReport>lambdaQuery()
+                                    .eq(EvaluationReport::getTrialId, trial.getId()));
+            if (existing == null) {
+                throw e;
+            }
+            fillReport(existing, result);
+            transactionTemplate.executeWithoutResult(
+                    status -> {
+                        reportMapper.updateById(existing);
+                        if (!TRIAL_EVALUATED.equals(trial.getStatus())) {
+                            trial.setStatus(TRIAL_EVALUATED);
+                            trialMapper.updateById(trial);
+                        }
+                    });
+            return existing;
+        }
+    }
+
+    /** 上传文件与事务一致：提交后才删除旧文件；事务回滚则清理新文件 */
+    private void registerUploadCleanup(String previous, String storedPath) {
+        boolean deletePrevious = StringUtils.hasText(previous) && !previous.equals(storedPath);
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            if (deletePrevious) {
+                deleteQuietly(previous);
+            }
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+                    @Override
+                    public void afterCompletion(int status) {
+                        if (status == TransactionSynchronization.STATUS_COMMITTED) {
+                            if (deletePrevious) {
+                                deleteQuietly(previous);
+                            }
+                        } else {
+                            deleteQuietly(storedPath);
+                        }
+                    }
+                });
+    }
+
+    private void deleteQuietly(String relativePath) {
+        try {
+            storageService.delete(relativePath);
+        } catch (Exception e) {
+            log.warn("清理媒体文件失败: path={}", relativePath, e);
+        }
     }
 
     /** 统一填充报告字段，提交与重评测共用，避免两处规则漂移 */

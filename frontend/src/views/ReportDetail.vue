@@ -236,13 +236,14 @@ function onResize() {
 }
 
 onMounted(async () => {
+  // 在首个 await 之前注册，避免初始化期间离开页面时监听器泄漏
+  window.addEventListener('resize', onResize)
   try {
     await auth.refreshMe()
   } catch {
     return
   }
   await loadReport()
-  window.addEventListener('resize', onResize)
 })
 
 onBeforeUnmount(() => {

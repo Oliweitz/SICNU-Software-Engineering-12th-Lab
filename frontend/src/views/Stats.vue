@@ -44,28 +44,43 @@ async function loadClassOptions() {
   }
 }
 
+let classStatsSeq = 0
+let studentStatsSeq = 0
+
 async function loadClassStats() {
   if (!selectedClazzId.value) return
+  const seq = ++classStatsSeq
   loading.value = true
   try {
-    classStats.value = await getClassStats(selectedClazzId.value)
+    const data = await getClassStats(selectedClazzId.value)
+    if (seq !== classStatsSeq) return
+    classStats.value = data
     await nextTick()
+    if (seq !== classStatsSeq) return
     renderDimensionChart()
   } finally {
-    loading.value = false
+    if (seq === classStatsSeq) {
+      loading.value = false
+    }
   }
 }
 
 async function loadStudentStats() {
   if (!auth.user?.userId) return
+  const seq = ++studentStatsSeq
   loading.value = true
   try {
-    studentStats.value = await getStudentStats(auth.user.userId)
+    const data = await getStudentStats(auth.user.userId)
+    if (seq !== studentStatsSeq) return
+    studentStats.value = data
     await nextTick()
+    if (seq !== studentStatsSeq) return
     renderDimensionChart()
     renderProgressChart()
   } finally {
-    loading.value = false
+    if (seq === studentStatsSeq) {
+      loading.value = false
+    }
   }
 }
 
@@ -193,6 +208,8 @@ function onResize() {
 }
 
 onMounted(async () => {
+  // 在首个 await 之前注册，避免初始化期间离开页面时监听器泄漏
+  window.addEventListener('resize', onResize)
   try {
     await auth.refreshMe()
   } catch {
@@ -205,7 +222,6 @@ onMounted(async () => {
   } else {
     await loadStudentStats()
   }
-  window.addEventListener('resize', onResize)
 })
 
 onBeforeUnmount(() => {

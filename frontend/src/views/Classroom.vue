@@ -88,9 +88,15 @@ const session = ref<ClassroomSession | null>(null)
 const seats = ref<Seat[]>([])
 const feed = ref<FeedItem[]>([])
 const connected = ref(false)
+const reconnecting = ref(false)
 const teacherMessage = ref('')
 let socket: WebSocket | null = null
 let feedKey = 0
+let reconnectTimer: number | null = null
+let reconnectAttempts = 0
+let manualClose = false
+let connectedOnce = false
+const seenEventKeys = new Set<string>()
 
 function pushFeed(item: Omit<FeedItem, 'key'>) {
   feed.value.unshift({ ...item, key: ++feedKey })
@@ -128,16 +134,64 @@ function startSeatUpdate(event: ClassroomEvent) {
   }
 }
 
-function connectWebSocket(sessionId: number) {
-  socket?.close()
-  socket = new WebSocket(classroomWebSocketUrl(sessionId, auth.token))
-  socket.onopen = () => {
-    connected.value = true
+function clearReconnectTimer() {
+  if (reconnectTimer !== null) {
+    window.clearTimeout(reconnectTimer)
+    reconnectTimer = null
   }
-  socket.onmessage = (event) => {
+}
+
+function scheduleReconnect(sessionId: number) {
+  if (manualClose || !session.value || session.value.status !== 'RUNNING') {
+    reconnecting.value = false
+    return
+  }
+  clearReconnectTimer()
+  reconnectAttempts += 1
+  const delay = Math.min(30000, 1000 * 2 ** Math.min(reconnectAttempts - 1, 5))
+  reconnecting.value = true
+  pushFeed({
+    time: '',
+    type: 'SYSTEM',
+    text: `连接已断开，${Math.round(delay / 1000)} 秒后自动重连（第 ${reconnectAttempts} 次）`,
+  })
+  reconnectTimer = window.setTimeout(() => {
+    reconnectTimer = null
+    connectWebSocket(sessionId)
+  }, delay)
+}
+
+function closeSocketSilently() {
+  const current = socket
+  socket = null
+  if (!current) return
+  current.onopen = null
+  current.onmessage = null
+  current.onerror = null
+  current.onclose = null
+  try {
+    current.close()
+  } catch {
+    // 连接可能已经关闭
+  }
+}
+
+function connectWebSocket(sessionId: number) {
+  clearReconnectTimer()
+  closeSocketSilently()
+  const ws = new WebSocket(classroomWebSocketUrl(sessionId, auth.token))
+  socket = ws
+  ws.onopen = () => {
+    if (socket !== ws) return
+    connected.value = true
+    reconnecting.value = false
+  }
+  ws.onmessage = (event) => {
+    if (socket !== ws) return
     try {
       const message = JSON.parse(event.data as string) as {
         type: string
+        id?: number
         studentNo?: number
         behavior?: string
         payload?: { content?: string }
@@ -145,10 +199,24 @@ function connectWebSocket(sessionId: number) {
         occurredAt?: string
       }
       if (message.type === 'CONNECTED') {
-        pushFeed({ time: '', type: 'SYSTEM', text: '虚拟课堂已连接，行为事件即将开始' })
+        // 以服务端 CONNECTED 作为连接成功的确认（握手被拒时 onopen 仍会触发）
+        reconnectAttempts = 0
+        if (!connectedOnce) {
+          connectedOnce = true
+          pushFeed({ time: '', type: 'SYSTEM', text: '虚拟课堂已连接，行为事件即将开始' })
+        } else {
+          pushFeed({ time: '', type: 'SYSTEM', text: '连接已恢复，正在补齐断线期间的事件' })
+        }
       } else if (message.type === 'EVENT' && message.studentNo && message.behavior) {
+        const eventKey = message.id
+          ? `id:${message.id}`
+          : `${message.occurredAt ?? ''}|${message.studentNo}|${
+              message.behavior
+            }|${JSON.stringify(message.payload ?? null)}`
+        if (seenEventKeys.has(eventKey)) return
+        seenEventKeys.add(eventKey)
         const classroomEvent: ClassroomEvent = {
-          id: 0,
+          id: message.id ?? 0,
           sessionId,
           studentNo: message.studentNo,
           behavior: message.behavior,
@@ -181,13 +249,42 @@ function connectWebSocket(sessionId: number) {
           session.value = { ...session.value, status: 'ENDED' }
         }
         pushFeed({ time: message.occurredAt ?? '', type: 'SYSTEM', text: '课堂脚本播放结束' })
+        manualClose = true
+        clearReconnectTimer()
+        reconnecting.value = false
+        connected.value = false
+        closeSocketSilently()
       }
     } catch {
       // 忽略非 JSON 消息
     }
   }
-  socket.onclose = () => {
+  ws.onerror = () => {
+    // 交给 onclose 统一进入重连流程
+    if (socket === ws) {
+      ws.close()
+    }
+  }
+  ws.onclose = (event) => {
+    if (socket !== ws) return
+    socket = null
     connected.value = false
+    if (event.code === 1008) {
+      // 服务端策略拒绝（登录失效 / 无权限 / 非法连接）：不再重试，等待用户重新登录
+      manualClose = true
+      reconnecting.value = false
+      pushFeed({
+        time: '',
+        type: 'SYSTEM',
+        text: '连接被拒绝（登录状态可能已失效或无权限），请重新登录后再试',
+      })
+      return
+    }
+    if (manualClose || !session.value || session.value.status !== 'RUNNING') {
+      reconnecting.value = false
+      return
+    }
+    scheduleReconnect(sessionId)
   }
 }
 
@@ -206,6 +303,10 @@ async function start() {
     session.value = created
     buildSeats(created.studentCount)
     feed.value = []
+    manualClose = false
+    reconnectAttempts = 0
+    connectedOnce = false
+    seenEventKeys.clear()
     await nextTick()
     connectWebSocket(created.id)
     ElMessage.success('虚拟课堂已创建')
@@ -220,6 +321,9 @@ async function end() {
   try {
     session.value = await endClassroom(session.value.id)
     pushFeed({ time: '', type: 'SYSTEM', text: '教师已结束课堂' })
+    manualClose = true
+    clearReconnectTimer()
+    reconnecting.value = false
     socket?.close()
   } finally {
     ending.value = false
@@ -227,6 +331,10 @@ async function end() {
 }
 
 function sendMessage() {
+  if (!session.value || session.value.status !== 'RUNNING') {
+    ElMessage.warning('课堂已结束，无法发送提醒')
+    return
+  }
   if (!socket || socket.readyState !== WebSocket.OPEN) {
     ElMessage.warning('WebSocket 尚未连接')
     return
@@ -256,8 +364,9 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
-  socket?.close()
-  socket = null
+  manualClose = true
+  clearReconnectTimer()
+  closeSocketSilently()
   disposeAmbient()
 })
 </script>
@@ -379,7 +488,15 @@ onBeforeUnmount(() => {
         <section class="panel seats-panel">
           <div class="panel-head">
             <h2>{{ session.taskTitle }}</h2>
-            <span>{{ connected ? '实时连接中' : '连接已断开' }}</span>
+            <span>{{
+              session.status === 'ENDED'
+                ? '课堂已结束'
+                : connected
+                  ? '实时连接中'
+                  : reconnecting
+                    ? '连接中断，正在重连…'
+                    : '连接已断开'
+            }}</span>
           </div>
           <div class="seat-grid" :style="{ '--cols': Math.min(8, Math.max(4, Math.ceil(Math.sqrt(seats.length)))) }">
             <div
@@ -435,7 +552,7 @@ onBeforeUnmount(() => {
             </div>
             <el-empty v-if="feed.length === 0" description="等待课堂事件…" :image-size="60" />
           </div>
-          <div v-if="canSendMessage" class="message-bar">
+          <div v-if="canSendMessage && session.status === 'RUNNING'" class="message-bar">
             <el-input
               v-model="teacherMessage"
               placeholder="教师提醒，如：请同学们看黑板"

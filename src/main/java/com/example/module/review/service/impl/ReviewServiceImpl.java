@@ -32,12 +32,17 @@ import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
 /** 教师批阅实现 */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ReviewServiceImpl implements ReviewService {
@@ -70,19 +75,37 @@ public class ReviewServiceImpl implements ReviewService {
                                 .eq(Review::getTrialId, trial.getId())
                                 .eq(Review::getTeacherId, current.getId()));
         if (review == null) {
-            review = new Review();
-            review.setTrialId(trial.getId());
-            review.setTeacherId(current.getId());
-        }
-        review.setScore(request.getScore().setScale(1, RoundingMode.HALF_UP));
-        review.setComment(
-                StringUtils.hasText(request.getComment()) ? request.getComment().trim() : null);
-        if (review.getId() == null) {
-            reviewMapper.insert(review);
+            Review created = new Review();
+            created.setTrialId(trial.getId());
+            created.setTeacherId(current.getId());
+            applyScoreComment(created, request);
+            try {
+                reviewMapper.insert(created);
+                review = created;
+            } catch (DuplicateKeyException e) {
+                // 并发提交：唯一键 (trial_id, teacher_id) 拦住第二次插入，回退为覆盖更新
+                review =
+                        reviewMapper.selectOne(
+                                Wrappers.<Review>lambdaQuery()
+                                        .eq(Review::getTrialId, trial.getId())
+                                        .eq(Review::getTeacherId, current.getId()));
+                if (review == null) {
+                    throw e;
+                }
+                applyScoreComment(review, request);
+                reviewMapper.updateById(review);
+            }
         } else {
+            applyScoreComment(review, request);
             reviewMapper.updateById(review);
         }
         return toVO(review, trial, task, userMapper.selectById(current.getId()));
+    }
+
+    private void applyScoreComment(Review review, ReviewCreateRequest request) {
+        review.setScore(request.getScore().setScale(1, RoundingMode.HALF_UP));
+        review.setComment(
+                StringUtils.hasText(request.getComment()) ? request.getComment().trim() : null);
     }
 
     @Override
@@ -102,16 +125,50 @@ public class ReviewServiceImpl implements ReviewService {
         MediaStorageService.StoredFile stored =
                 mediaStorageService.storeTo(file, "media/review/" + review.getId(), "audio");
         String previous = review.getAudioPath();
-        if (StringUtils.hasText(previous) && !previous.equals(stored.relativePath())) {
-            // 覆盖上传时清掉旧文件，避免存储目录无限增长
-            mediaStorageService.delete(previous);
-        }
         review.setAudioPath(stored.relativePath());
-        reviewMapper.updateById(review);
+        try {
+            reviewMapper.updateById(review);
+        } catch (RuntimeException e) {
+            deleteQuietly(stored.relativePath());
+            throw e;
+        }
+        registerUploadCleanup(previous, stored.relativePath());
 
         Trial trial = findTrial(review.getTrialId());
         Task task = findTask(trial.getTaskId());
         return toVO(review, trial, task, userMapper.selectById(review.getTeacherId()));
+    }
+
+    /** 上传文件与事务一致：提交后才删除旧文件；事务回滚则清理新文件 */
+    private void registerUploadCleanup(String previous, String storedPath) {
+        boolean deletePrevious = StringUtils.hasText(previous) && !previous.equals(storedPath);
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            if (deletePrevious) {
+                deleteQuietly(previous);
+            }
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+                    @Override
+                    public void afterCompletion(int status) {
+                        if (status == TransactionSynchronization.STATUS_COMMITTED) {
+                            if (deletePrevious) {
+                                deleteQuietly(previous);
+                            }
+                        } else {
+                            deleteQuietly(storedPath);
+                        }
+                    }
+                });
+    }
+
+    private void deleteQuietly(String relativePath) {
+        try {
+            mediaStorageService.delete(relativePath);
+        } catch (Exception e) {
+            log.warn("清理语音点评文件失败: path={}", relativePath, e);
+        }
     }
 
     @Override

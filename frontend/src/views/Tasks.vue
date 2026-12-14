@@ -273,7 +273,7 @@ function goReport(row: Task) {
 }
 
 function isOverdue(task: Task) {
-  return Boolean(task.deadline && new Date(task.deadline).getTime() < Date.now())
+  return Boolean(task.deadline && new Date(task.deadline.replace(' ', 'T')).getTime() < Date.now())
 }
 
 onMounted(async () => {

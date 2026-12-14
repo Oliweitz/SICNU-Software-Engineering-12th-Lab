@@ -37,6 +37,7 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.util.HtmlUtils;
@@ -105,7 +106,24 @@ public class CertificateServiceImpl implements CertificateService {
             certificate.setType(type);
             certificate.setFilePath(relativePath);
             certificate.setIssuedAt(LocalDateTime.now());
-            certificateMapper.insert(certificate);
+            try {
+                certificateMapper.insert(certificate);
+            } catch (DuplicateKeyException e) {
+                // 并发颁发：唯一键 (student_id, task_id, type) 拦住重复插入，清理刚生成的文件
+                deleteCertificateFileQuietly(relativePath);
+            }
+        }
+    }
+
+    private void deleteCertificateFileQuietly(String relativePath) {
+        try {
+            Path base = Paths.get(baseDir).toAbsolutePath().normalize();
+            Path file = base.resolve(relativePath).normalize();
+            if (file.startsWith(base)) {
+                Files.deleteIfExists(file);
+            }
+        } catch (Exception e) {
+            log.warn("清理重复证书文件失败: path={}", relativePath, e);
         }
     }
 

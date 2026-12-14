@@ -9,8 +9,6 @@ import com.example.module.user.channel.SmsSender;
 import com.example.module.user.enums.CodeChannel;
 import com.example.module.user.enums.CodeScene;
 import com.example.module.user.service.VerificationCodeService;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.Locale;
@@ -111,18 +109,16 @@ public class VerificationCodeServiceImpl implements VerificationCodeService {
         String codeKey = CODE_PREFIX + suffix;
         String tryKey = TRY_PREFIX + suffix;
 
-        Optional<String> stored = cacheStore.get(codeKey);
-        if (stored.isEmpty()) {
-            return false;
-        }
-        byte[] expected = stored.get().getBytes(StandardCharsets.UTF_8);
-        byte[] actual = code == null ? new byte[0] : code.trim().getBytes(StandardCharsets.UTF_8);
-        if (MessageDigest.isEqual(expected, actual)) {
-            // 一次性使用：成功即删除验证码、冷却占位与计数
-            cacheStore.remove(codeKey);
+        String candidate = code == null ? "" : code.trim();
+        // 原子比较并消费：并发请求中只有一个能匹配成功，防止一次性验证码被重放
+        if (cacheStore.compareAndRemove(codeKey, candidate)) {
             cacheStore.remove(RESEND_PREFIX + suffix);
             cacheStore.remove(tryKey);
             return true;
+        }
+        if (cacheStore.get(codeKey).isEmpty()) {
+            // 不存在、已过期或已被并发请求消费
+            return false;
         }
 
         AuthProperties.Code config = authProperties.getCode();

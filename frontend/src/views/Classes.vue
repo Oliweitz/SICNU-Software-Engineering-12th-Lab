@@ -103,7 +103,12 @@ async function loadDicts() {
   }
 }
 
+let rowsSeq = 0
+let membersSeq = 0
+let candidatesSeq = 0
+
 async function loadRows() {
+  const seq = ++rowsSeq
   loading.value = true
   try {
     const result = await listClazzes({
@@ -112,10 +117,13 @@ async function loadRows() {
       pageNum: pageNum.value,
       pageSize: pageSize.value,
     })
+    if (seq !== rowsSeq) return
     rows.value = result.records
     total.value = result.total
   } finally {
-    loading.value = false
+    if (seq === rowsSeq) {
+      loading.value = false
+    }
   }
 }
 
@@ -184,17 +192,22 @@ async function openMembers(row: Clazz) {
 
 async function loadMembers() {
   if (!currentClazz.value) return
+  const seq = ++membersSeq
+  const clazzId = currentClazz.value.id
   memberLoading.value = true
   try {
-    const result = await listClazzMembers(currentClazz.value.id, {
+    const result = await listClazzMembers(clazzId, {
       keyword: memberKeyword.value.trim() || undefined,
       pageNum: memberPage.value,
       pageSize: memberPageSize.value,
     })
+    if (seq !== membersSeq || currentClazz.value?.id !== clazzId) return
     members.value = result.records
     memberTotal.value = result.total
   } finally {
-    memberLoading.value = false
+    if (seq === membersSeq) {
+      memberLoading.value = false
+    }
   }
 }
 
@@ -211,11 +224,16 @@ async function openAddStudents() {
 }
 
 async function searchCandidates(query: string) {
+  const seq = ++candidatesSeq
   candidateLoading.value = true
   try {
-    candidates.value = await searchStudents(query.trim() || undefined)
+    const result = await searchStudents(query.trim() || undefined)
+    if (seq !== candidatesSeq) return
+    candidates.value = result
   } finally {
-    candidateLoading.value = false
+    if (seq === candidatesSeq) {
+      candidateLoading.value = false
+    }
   }
 }
 
