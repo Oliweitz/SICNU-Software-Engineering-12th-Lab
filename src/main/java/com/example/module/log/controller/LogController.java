@@ -9,6 +9,7 @@ import com.example.module.log.dto.LogExportRow;
 import com.example.module.log.dto.LogQuery;
 import com.example.module.log.dto.LogSummaryVO;
 import com.example.module.log.dto.LogVO;
+import com.example.module.log.dto.SlowApiStatsVO;
 import com.example.module.log.service.LogService;
 import com.example.module.log.support.LogAuditRecorder;
 import jakarta.servlet.http.HttpServletRequest;
@@ -24,6 +25,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -65,6 +67,15 @@ public class LogController {
     @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).LOG_READ)")
     public Result<LogSummaryVO> summary() {
         return Result.ok(logService.summary());
+    }
+
+    /** 慢接口统计：P50/P95/P99 与最慢接口 TopN（默认近 24 小时前 10 个） */
+    @GetMapping("/slow-stats")
+    @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).LOG_READ)")
+    public Result<SlowApiStatsVO> slowStats(
+            @RequestParam(defaultValue = "24") int hours,
+            @RequestParam(defaultValue = "10") int top) {
+        return Result.ok(logService.slowStats(hours, top));
     }
 
     /** 按当前筛选条件导出 Excel（批量外带，单独授权 log:export，并写访问审计） */

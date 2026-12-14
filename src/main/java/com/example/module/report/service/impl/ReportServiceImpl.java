@@ -81,24 +81,34 @@ public class ReportServiceImpl implements ReportService {
                 .createdAt(report.getCreatedAt())
                 .audioUrl(
                         StringUtils.hasText(trial.getAudioPath())
-                                ? "/trials/" + trial.getId() + "/media/audio"
+                                ? "/api/v1/trials/" + trial.getId() + "/media/audio"
                                 : null)
                 .videoUrl(
                         StringUtils.hasText(trial.getVideoPath())
-                                ? "/trials/" + trial.getId() + "/media/video"
+                                ? "/api/v1/trials/" + trial.getId() + "/media/video"
                                 : null)
                 .asrTranscript(asrText(report))
                 .asrCer(asrCer(report))
                 .build();
     }
 
+    /** AsrEvaluator 写入的是扁平键 asrText；兼容早期嵌套结构 asr.text */
     private String asrText(EvaluationReport report) {
-        String text = readAnalysis(report).path("asr").path("text").asText(null);
+        JsonNode root = readAnalysis(report);
+        String text = root.path("asrText").asText(null);
+        if (!StringUtils.hasText(text)) {
+            text = root.path("asr").path("text").asText(null);
+        }
         return StringUtils.hasText(text) ? text : null;
     }
 
+    /** AsrEvaluator 写入的是扁平键 cer；兼容早期嵌套结构 asr.cer */
     private Double asrCer(EvaluationReport report) {
-        JsonNode cer = readAnalysis(report).path("asr").path("cer");
+        JsonNode root = readAnalysis(report);
+        JsonNode cer = root.path("cer");
+        if (!cer.isNumber()) {
+            cer = root.path("asr").path("cer");
+        }
         return cer.isNumber() ? cer.asDouble() : null;
     }
 

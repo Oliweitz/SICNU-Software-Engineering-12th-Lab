@@ -467,8 +467,8 @@ CREATE TABLE trial (
     updated_at           DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     deleted              TINYINT      NOT NULL DEFAULT 0 COMMENT '逻辑删除：0 正常 / 1 已删除',
     PRIMARY KEY (id),
-    -- 服务查询：某任务下某学生的试讲记录 / 防同一任务重复提交
-    KEY idx_task_student (task_id, student_id),
+    -- 服务约束：同一任务同一学生仅一次试讲（防并发重复提交）
+    UNIQUE KEY uk_task_student (task_id, student_id),
     -- 服务查询：学生的历史试讲列表与进步曲线（按时间排序）
     KEY idx_student_created (student_id, created_at)
 ) ENGINE = InnoDB COMMENT ='试讲记录表';
@@ -538,7 +538,9 @@ CREATE TABLE review (
     -- 服务查询：查看某次试讲的全部批阅
     KEY idx_trial (trial_id),
     -- 服务查询：教师的批阅历史与批阅工作量统计
-    KEY idx_teacher (teacher_id)
+    KEY idx_teacher (teacher_id),
+    -- 服务约束：同一教师对同一试讲仅一条批阅（重复提交覆盖更新）
+    UNIQUE KEY uk_trial_teacher (trial_id, teacher_id)
 ) ENGINE = InnoDB COMMENT ='教师批阅表';
 
 -- 12. 达标证书表
@@ -556,7 +558,9 @@ CREATE TABLE certificate (
     -- 服务查询：学生的证书列表
     KEY idx_student (student_id),
     -- 服务查询：某任务下的达标名单 / 按任务统计达标率
-    KEY idx_task (task_id)
+    KEY idx_task (task_id),
+    -- 服务约束：同一学生同一任务同一证书类型仅颁发一次
+    UNIQUE KEY uk_student_task_type (student_id, task_id, type)
 ) ENGINE = InnoDB COMMENT ='达标证书表';
 
 -- 13. 角色表（RBAC）：角色码为鉴权与授权的最小单位

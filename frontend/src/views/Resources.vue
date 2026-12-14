@@ -312,7 +312,7 @@ onMounted(async () => {
       />
 
       <section class="panel main-panel">
-        <el-tabs v-model="activeTab" @tab-change="loadCurrent">
+        <el-tabs v-model="activeTab">
           <el-tab-pane label="题库" name="question">
             <div class="filter-bar">
               <el-select v-model="questionFilters.subject" placeholder="学科" clearable class="filter-select">

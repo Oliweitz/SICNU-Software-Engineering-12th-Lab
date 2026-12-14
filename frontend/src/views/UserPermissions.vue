@@ -97,7 +97,11 @@ const groupedPermissions = computed<PermissionGroup[]>(() => {
   }))
 })
 
+let usersSeq = 0
+let detailSeq = 0
+
 async function loadUsers() {
+  const seq = ++usersSeq
   usersLoading.value = true
   try {
     const result = await listUserAuthorities({
@@ -105,10 +109,13 @@ async function loadUsers() {
       pageNum: pageNum.value,
       pageSize: pageSize.value,
     })
+    if (seq !== usersSeq) return
     users.value = result.records
     total.value = result.total
   } finally {
-    usersLoading.value = false
+    if (seq === usersSeq) {
+      usersLoading.value = false
+    }
   }
 }
 
@@ -118,16 +125,20 @@ function search() {
 }
 
 async function loadDetail(userId: number) {
+  const seq = ++detailSeq
   detailLoading.value = true
   try {
     const data = await getUserPermissions(userId)
+    if (seq !== detailSeq) return
     detail.value = data
     draft.value = data.permissions.map((item) => ({
       ...item,
       originalEffect: item.effect,
     }))
   } finally {
-    detailLoading.value = false
+    if (seq === detailSeq) {
+      detailLoading.value = false
+    }
   }
 }
 

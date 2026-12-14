@@ -1,10 +1,12 @@
 package com.example.common.cache;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
 
 /**
@@ -20,6 +22,13 @@ import org.springframework.stereotype.Component;
 @Component
 @ConditionalOnProperty(name = "app.cache.type", havingValue = "redis")
 public class RedisCacheStore implements CacheStore {
+
+    /** 原子比较并删除（Lua 在 Redis 端单线程执行，保证并发下只有一个请求校验成功） */
+    private static final DefaultRedisScript<Long> COMPARE_AND_REMOVE_SCRIPT =
+            new DefaultRedisScript<>(
+                    "if redis.call('get', KEYS[1]) == ARGV[1] then "
+                            + "redis.call('del', KEYS[1]) return 1 else return 0 end",
+                    Long.class);
 
     private final StringRedisTemplate redisTemplate;
 
@@ -48,6 +57,14 @@ public class RedisCacheStore implements CacheStore {
     public Optional<String> getAndRemove(String key) {
         // Spring Data Redis 3.x 提供 GETDEL 语义；低版本回退为「读 + 删」
         return Optional.ofNullable(redisTemplate.opsForValue().getAndDelete(key));
+    }
+
+    @Override
+    public boolean compareAndRemove(String key, String expected) {
+        Long result =
+                redisTemplate.execute(
+                        COMPARE_AND_REMOVE_SCRIPT, List.of(key), expected == null ? "" : expected);
+        return result != null && result == 1L;
     }
 
     @Override

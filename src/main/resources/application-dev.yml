@@ -35,7 +35,8 @@ management:
         # POST /actuator/loggers/com.example   {"configuredLevel":"DEBUG"}
         # GET  /actuator/metrics/sys.log.queue.size
         # 两者均已在 SecurityConfig 限制为 permission:manage（ADMIN）持有者
-        include: health,info,loggers,metrics
+        # prometheus 端点由 SecurityConfig 限制为仅本机回环访问（供 Prometheus 抓取）
+        include: health,info,loggers,metrics,prometheus
   endpoint:
     health:
       # 仅供本机开发排查数据库连接等问题；/actuator/health 已限制为本机回环地址访问
@@ -44,3 +45,12 @@ management:
 logging:
   level:
     com.example: debug
+
+# OpenAPI / Swagger UI：仅开发环境开启（访问地址见 /swagger-ui/index.html）
+# SecurityConfig 已把 /v3/api-docs/** 与 /swagger-ui/** 限制为本机回环访问
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+  paths-to-match: /api/**

@@ -3,7 +3,6 @@ package com.example.module.evaluate.support;
 import com.example.module.evaluate.config.PostureProperties;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -64,9 +63,22 @@ public class HttpPoseEstimationClient implements PoseEstimationClient {
         if (!available() || video == null || !Files.isRegularFile(video)) {
             return List.of();
         }
-        byte[] payload;
+        byte[] header =
+                ("--"
+                                + BOUNDARY
+                                + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\""
+                                + video.getFileName()
+                                + "\"\r\nContent-Type: application/octet-stream\r\n\r\n")
+                        .getBytes(StandardCharsets.UTF_8);
+        byte[] footer = ("\r\n--" + BOUNDARY + "--\r\n").getBytes(StandardCharsets.UTF_8);
+        HttpRequest.BodyPublisher body;
         try {
-            payload = multipart(Files.readAllBytes(video), video.getFileName().toString());
+            // 流式发送文件，避免把 200MB 视频整读入堆再复制多份导致 OOM
+            body =
+                    HttpRequest.BodyPublishers.concat(
+                            HttpRequest.BodyPublishers.ofByteArray(header),
+                            HttpRequest.BodyPublishers.ofFile(video),
+                            HttpRequest.BodyPublishers.ofByteArray(footer));
         } catch (IOException e) {
             log.warn("读取试讲视频失败，跳过姿态评测：{}", e.getMessage());
             return List.of();
@@ -75,7 +87,7 @@ public class HttpPoseEstimationClient implements PoseEstimationClient {
                 HttpRequest.newBuilder(URI.create(properties.getEndpoint()))
                         .timeout(properties.getTimeout())
                         .header("Content-Type", "multipart/form-data; boundary=" + BOUNDARY)
-                        .POST(HttpRequest.BodyPublishers.ofByteArray(payload));
+                        .POST(body);
         if (StringUtils.hasText(properties.getToken())) {
             builder.header("Authorization", "Bearer " + properties.getToken());
         }
@@ -143,20 +155,6 @@ public class HttpPoseEstimationClient implements PoseEstimationClient {
                             }
                         });
         return points;
-    }
-
-    private byte[] multipart(byte[] content, String filename) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream(content.length + 512);
-        out.write(
-                ("--"
-                                + BOUNDARY
-                                + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\""
-                                + filename
-                                + "\"\r\nContent-Type: application/octet-stream\r\n\r\n")
-                        .getBytes(StandardCharsets.UTF_8));
-        out.write(content);
-        out.write(("\r\n--" + BOUNDARY + "--\r\n").getBytes(StandardCharsets.UTF_8));
-        return out.toByteArray();
     }
 
     private static final String BOUNDARY = "----ai-trial-posture-" + UUID.randomUUID();

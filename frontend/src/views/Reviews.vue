@@ -181,7 +181,10 @@ async function submitAudio(review: Review) {
   }
 }
 
+let loadSeq = 0
+
 async function loadData() {
+  const seq = ++loadSeq
   loading.value = true
   try {
     if (canReview.value) {
@@ -189,6 +192,7 @@ async function loadData() {
         pageNum: pageNum.value,
         pageSize: pageSize.value,
       })
+      if (seq !== loadSeq) return
       rows.value = result.records
       total.value = result.total
     } else {
@@ -196,12 +200,15 @@ async function loadData() {
         pageNum: pageNum.value,
         pageSize: pageSize.value,
       })
+      if (seq !== loadSeq) return
       reviews.value = result.records
       total.value = result.total
       loadAudioForReviews(listAudio, result.records)
     }
   } finally {
-    loading.value = false
+    if (seq === loadSeq) {
+      loading.value = false
+    }
   }
 }
 

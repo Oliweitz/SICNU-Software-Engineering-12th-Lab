@@ -12,6 +12,7 @@ import com.example.module.log.dto.LogExportRow;
 import com.example.module.log.dto.LogQuery;
 import com.example.module.log.dto.LogSummaryVO;
 import com.example.module.log.dto.LogVO;
+import com.example.module.log.dto.SlowApiStatsVO;
 import com.example.module.log.entity.SysLog;
 import com.example.module.log.mapper.SysLogMapper;
 import com.example.module.log.reliable.ReliableLogPipeline;
@@ -104,6 +105,20 @@ public class LogServiceImpl implements LogService {
                                         .eq(SysLog::getLogType, "OPERATION")
                                         .ge(SysLog::getCreatedAt, last24h)))
                 .build();
+    }
+
+    @Override
+    public SlowApiStatsVO slowStats(int hours, int top) {
+        int safeHours = Math.max(1, Math.min(hours, 168));
+        int safeTop = Math.max(1, Math.min(top, 50));
+        LocalDateTime from = LocalDateTime.now().minusHours(safeHours);
+        SlowApiStatsVO stats = logMapper.selectDurationStats(from);
+        if (stats == null) {
+            stats = SlowApiStatsVO.builder().totalRequests(0L).build();
+        }
+        stats.setHours(safeHours);
+        stats.setEndpoints(logMapper.selectSlowEndpoints(from, safeTop));
+        return stats;
     }
 
     @Override

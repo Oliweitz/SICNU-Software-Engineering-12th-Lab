@@ -1,5 +1,7 @@
 package com.example.common.cache;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
@@ -72,6 +74,27 @@ public class InMemoryCacheStore implements CacheStore {
             return Optional.empty();
         }
         return Optional.of(entry.value);
+    }
+
+    @Override
+    public boolean compareAndRemove(String key, String expected) {
+        String target = expected == null ? "" : expected;
+        boolean[] matched = {false};
+        store.compute(
+                key,
+                (k, entry) -> {
+                    if (entry == null || entry.isExpired(clock.getAsLong())) {
+                        return null;
+                    }
+                    if (MessageDigest.isEqual(
+                            entry.value.getBytes(StandardCharsets.UTF_8),
+                            target.getBytes(StandardCharsets.UTF_8))) {
+                        matched[0] = true;
+                        return null;
+                    }
+                    return entry;
+                });
+        return matched[0];
     }
 
     @Override

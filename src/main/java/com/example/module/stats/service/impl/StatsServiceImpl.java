@@ -18,6 +18,7 @@ import com.example.module.review.entity.Review;
 import com.example.module.review.mapper.ReviewMapper;
 import com.example.module.stats.dto.ClassStatsVO;
 import com.example.module.stats.dto.DimensionAvgVO;
+import com.example.module.stats.dto.GlobalScoreAggregate;
 import com.example.module.stats.dto.GlobalStatsVO;
 import com.example.module.stats.dto.LeaderboardItemVO;
 import com.example.module.stats.dto.ProgressPointVO;
@@ -267,25 +268,25 @@ public class StatsServiceImpl implements StatsService {
 
     @Override
     public GlobalStatsVO globalStats() {
-        List<EvaluationReport> reports = reportMapper.selectList(null);
-        List<BigDecimal> scores = reports.stream().map(EvaluationReport::getTotalScore).toList();
+        GlobalScoreAggregate agg = reportMapper.aggregateScores(PASS_SCORE, EXCELLENT_SCORE);
+        long evaluated =
+                agg == null || agg.getEvaluatedCount() == null ? 0 : agg.getEvaluatedCount();
+        long passed = agg == null || agg.getPassCount() == null ? 0 : agg.getPassCount();
+        long excellent =
+                agg == null || agg.getExcellentCount() == null ? 0 : agg.getExcellentCount();
+        BigDecimal avgScore =
+                agg == null || agg.getAvgScore() == null
+                        ? BigDecimal.ZERO.setScale(1, RoundingMode.HALF_UP)
+                        : agg.getAvgScore().setScale(1, RoundingMode.HALF_UP);
         return GlobalStatsVO.builder()
                 .userCount(userMapper.selectCount(null))
                 .clazzCount(clazzMapper.selectCount(null))
                 .taskCount(taskMapper.selectCount(null))
                 .trialCount(trialMapper.selectCount(null))
-                .evaluatedCount((long) reports.size())
-                .avgScore(avg(scores))
-                .passRate(
-                        rate(
-                                scores.stream().filter(s -> s.compareTo(PASS_SCORE) >= 0).count(),
-                                scores.size()))
-                .excellentRate(
-                        rate(
-                                scores.stream()
-                                        .filter(s -> s.compareTo(EXCELLENT_SCORE) >= 0)
-                                        .count(),
-                                scores.size()))
+                .evaluatedCount(evaluated)
+                .avgScore(avgScore)
+                .passRate(rate(passed, evaluated))
+                .excellentRate(rate(excellent, evaluated))
                 .build();
     }
 

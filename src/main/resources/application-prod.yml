@@ -11,7 +11,7 @@ server:
 spring:
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:ai_trial_platform}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:ai_trial_platform}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
     username: ${DB_USERNAME:root}
     password: ${DB_PASSWORD}
     hikari:
@@ -23,11 +23,16 @@ mybatis-plus:
     # 生产环境关闭 SQL 日志
     log-impl: org.apache.ibatis.logging.nologging.NoLoggingImpl
 
+jwt:
+  # 生产环境必须通过环境变量 JWT_SECRET 注入（无默认值，缺失时启动失败），
+  # 防止漏配时使用仓库默认密钥签发/伪造令牌
+  secret: ${JWT_SECRET}
+
 management:
   endpoint:
     health:
       # 生产/演示环境不暴露健康详情
-      # application.yml 中全局配置为 always，会把数据库连接等内部信息一并暴露给访问者
+      # application.yml 全局默认已是 never，避免把数据库连接等内部信息暴露给访问者
       show-details: never
 
 logging:

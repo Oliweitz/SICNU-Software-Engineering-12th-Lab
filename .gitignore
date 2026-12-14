@@ -57,3 +57,11 @@ Desktop.ini
 # ============ 临时文件 ============
 *.tmp
 *.bak
+
+# ============ 接口工具链运行产物 ============
+api-tests/__pycache__/
+api-tests/.pytest_cache/
+jmeter/result.jtl
+jmeter/report/
+
+.pytest_cache/

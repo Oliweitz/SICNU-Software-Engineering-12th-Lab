@@ -45,6 +45,28 @@ export interface LogSummary {
   operation24h: number
 }
 
+/** 单个接口的耗时统计 */
+export interface SlowEndpoint {
+  uri: string
+  requestCount: number
+  avgMs: number | null
+  maxMs: number | null
+  p95: number | null
+  p99: number | null
+}
+
+/** 慢接口统计（近 N 小时） */
+export interface SlowApiStats {
+  hours: number
+  totalRequests: number
+  avgMs: number | null
+  maxMs: number | null
+  p50: number | null
+  p95: number | null
+  p99: number | null
+  endpoints: SlowEndpoint[]
+}
+
 export interface LogQueryParams {
   logType?: string
   logLevel?: string
@@ -74,6 +96,14 @@ export async function getLogDetail(id: number): Promise<SystemLog> {
 /** 管理员：日志统计卡片 */
 export async function getLogSummary(): Promise<LogSummary> {
   const response = await http.get<ApiResult<LogSummary>>('/logs/summary')
+  return response.data.data
+}
+
+/** 管理员：慢接口统计（近 N 小时 P50/P95/P99 与最慢接口 TopN） */
+export async function getSlowApiStats(hours = 24, top = 10): Promise<SlowApiStats> {
+  const response = await http.get<ApiResult<SlowApiStats>>('/logs/slow-stats', {
+    params: { hours, top },
+  })
   return response.data.data
 }
 

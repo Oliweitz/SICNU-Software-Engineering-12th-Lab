@@ -10,8 +10,10 @@ import {
   exportLogs as exportLogsApi,
   getLogDetail,
   getLogSummary,
+  getSlowApiStats,
   listLogs,
   type LogSummary,
+  type SlowApiStats,
   type SystemLog,
 } from '../api/log'
 import { listDictItems, toLabelMap, type DictItem } from '../api/dict'
@@ -33,6 +35,16 @@ const summary = ref<LogSummary>({
   loginFail24h: 0,
   operation24h: 0,
 })
+const slowStats = ref<SlowApiStats>({
+  hours: 24,
+  totalRequests: 0,
+  avgMs: null,
+  maxMs: null,
+  p50: null,
+  p95: null,
+  p99: null,
+  endpoints: [],
+})
 
 const typeDict = ref<DictItem[]>([])
 const levelDict = ref<DictItem[]>([])
@@ -48,7 +60,7 @@ const filters = reactive({
   keyword: '',
   username: '',
   instanceId: '',
-  success: '' as '' | 'true' | 'false',
+  success: '' as '' | 'true' | 'false' | undefined,
 })
 const timeRange = ref<[string, string] | null>(null)
 
@@ -75,6 +87,18 @@ async function loadSummary() {
   summary.value = await getLogSummary()
 }
 
+async function loadSlowStats() {
+  try {
+    slowStats.value = await getSlowApiStats(24, 10)
+  } catch {
+    // 慢接口统计失败不影响日志查询主流程
+  }
+}
+
+function formatMs(value: number | null | undefined): string {
+  return value === null || value === undefined ? '—' : `${value}`
+}
+
 function buildQueryParams() {
   return {
     logType: filters.logType || undefined,
@@ -83,13 +107,18 @@ function buildQueryParams() {
     keyword: filters.keyword.trim() || undefined,
     username: filters.username.trim() || undefined,
     instanceId: filters.instanceId.trim() || undefined,
-    success: filters.success === '' ? undefined : filters.success === 'true',
+    success:
+      filters.success === 'true' ? true : filters.success === 'false' ? false : undefined,
     startTime: timeRange.value?.[0],
     endTime: timeRange.value?.[1],
   }
 }
 
+let listSeq = 0
+let detailSeq = 0
+
 async function loadRows() {
+  const seq = ++listSeq
   loading.value = true
   try {
     const result = await listLogs({
@@ -97,10 +126,13 @@ async function loadRows() {
       pageNum: pageNum.value,
       pageSize: pageSize.value,
     })
+    if (seq !== listSeq) return
     rows.value = result.records
     total.value = result.total
   } finally {
-    loading.value = false
+    if (seq === listSeq) {
+      loading.value = false
+    }
   }
 }
 
@@ -127,7 +159,7 @@ async function exportFile() {
 }
 
 async function refresh() {
-  await Promise.all([loadRows(), loadSummary()])
+  await Promise.all([loadRows(), loadSummary(), loadSlowStats()])
 }
 
 function search() {
@@ -148,13 +180,18 @@ function reset() {
 }
 
 async function openDetail(row: SystemLog) {
+  const seq = ++detailSeq
   drawerVisible.value = true
   detailLoading.value = true
   detail.value = row
   try {
-    detail.value = await getLogDetail(row.id)
+    const loaded = await getLogDetail(row.id)
+    if (seq !== detailSeq) return
+    detail.value = loaded
   } finally {
-    detailLoading.value = false
+    if (seq === detailSeq) {
+      detailLoading.value = false
+    }
   }
 }
 
@@ -243,6 +280,54 @@ onMounted(async () => {
           <strong>{{ summary.error24h }}</strong>
           <small>ERROR 级别</small>
         </article>
+      </section>
+
+      <section class="panel slow-panel">
+        <div class="slow-head">
+          <div>
+            <h2>慢接口统计（近 {{ slowStats.hours }} 小时）</h2>
+            <span class="slow-sub">
+              {{ slowStats.totalRequests }} 次带耗时请求 · 平均 {{ formatMs(slowStats.avgMs) }} ms ·
+              最大 {{ formatMs(slowStats.maxMs) }} ms
+            </span>
+          </div>
+          <div class="slow-percentiles">
+            <div>
+              <span>P50</span>
+              <strong>{{ formatMs(slowStats.p50) }} ms</strong>
+            </div>
+            <div>
+              <span>P95</span>
+              <strong>{{ formatMs(slowStats.p95) }} ms</strong>
+            </div>
+            <div>
+              <span>P99</span>
+              <strong>{{ formatMs(slowStats.p99) }} ms</strong>
+            </div>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <el-table
+            :data="slowStats.endpoints"
+            size="small"
+            empty-text="近 24 小时暂无带耗时的接口请求"
+          >
+            <el-table-column prop="uri" label="请求路径" min-width="220" show-overflow-tooltip />
+            <el-table-column prop="requestCount" label="请求数" width="90" align="right" />
+            <el-table-column label="平均(ms)" width="100" align="right">
+              <template #default="{ row }">{{ formatMs(row.avgMs) }}</template>
+            </el-table-column>
+            <el-table-column label="P95(ms)" width="100" align="right">
+              <template #default="{ row }">{{ formatMs(row.p95) }}</template>
+            </el-table-column>
+            <el-table-column label="P99(ms)" width="100" align="right">
+              <template #default="{ row }">{{ formatMs(row.p99) }}</template>
+            </el-table-column>
+            <el-table-column label="最大(ms)" width="100" align="right">
+              <template #default="{ row }">{{ formatMs(row.maxMs) }}</template>
+            </el-table-column>
+          </el-table>
+        </div>
       </section>
 
       <section class="panel filter-panel">
@@ -543,6 +628,59 @@ onMounted(async () => {
   background: #fff;
   border: 1px solid #e6eef5;
   border-radius: 14px;
+}
+
+.slow-panel {
+  padding: 16px 18px;
+  margin-bottom: 16px;
+}
+
+.slow-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.slow-head h2 {
+  margin: 0;
+  font-size: 15px;
+  color: #1f3a52;
+}
+
+.slow-sub {
+  font-size: 12px;
+  color: #8aa0b3;
+}
+
+.slow-percentiles {
+  display: flex;
+  gap: 10px;
+}
+
+.slow-percentiles div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: flex-end;
+  min-width: 78px;
+  padding: 6px 10px;
+  background: #f7fbfd;
+  border: 1px solid #e2edf5;
+  border-radius: 10px;
+}
+
+.slow-percentiles span {
+  font-size: 11px;
+  color: #8aa0b3;
+}
+
+.slow-percentiles strong {
+  font-family: 'JetBrains Mono', Consolas, monospace;
+  font-size: 14px;
+  color: #14506f;
 }
 
 .filter-panel {

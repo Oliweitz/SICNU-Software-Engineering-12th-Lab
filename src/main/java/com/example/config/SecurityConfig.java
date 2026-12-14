@@ -113,9 +113,16 @@ public class SecurityConfig {
                                         .permitAll()
                                         .requestMatchers("/ws/**")
                                         .permitAll()
-                                        // 健康检查仅允许本机访问（供 systemd/脚本探活），
-                                        // 避免向外部暴露服务存在性与健康状态（见安全报告 3.3）
-                                        .requestMatchers("/actuator/health")
+                                        // 健康检查、Prometheus 指标与 OpenAPI/Swagger 仅允许本机访问
+                                        // （供 systemd/脚本探活、抓取与开发期接口调试），避免向外部暴露
+                                        // 服务存在性、运行指标与接口文档（见安全报告 3.3）
+                                        .requestMatchers(
+                                                "/actuator/health",
+                                                "/actuator/health/**",
+                                                "/actuator/prometheus",
+                                                "/v3/api-docs/**",
+                                                "/swagger-ui/**",
+                                                "/swagger-ui.html")
                                         .access(
                                                 (authentication, context) ->
                                                         new AuthorizationDecision(

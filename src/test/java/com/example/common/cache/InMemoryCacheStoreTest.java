@@ -39,6 +39,19 @@ class InMemoryCacheStoreTest {
     }
 
     @Test
+    @DisplayName("原子比较并删除：值不匹配时保留，匹配时删除（一次性验证码并发校验）")
+    void compareAndRemoveIsAtomic() {
+        store.put("auth:code:RESET:a@b.com", "123456", Duration.ofMinutes(5));
+
+        assertFalse(store.compareAndRemove("auth:code:RESET:a@b.com", "000000"));
+        assertEquals(Optional.of("123456"), store.get("auth:code:RESET:a@b.com"));
+
+        assertTrue(store.compareAndRemove("auth:code:RESET:a@b.com", "123456"));
+        assertTrue(store.get("auth:code:RESET:a@b.com").isEmpty());
+        assertFalse(store.compareAndRemove("auth:code:RESET:a@b.com", "123456"));
+    }
+
+    @Test
     @DisplayName("putIfAbsent：已存在时返回 false（验证码重发冷却）")
     void putIfAbsentRespectsExisting() {
         assertTrue(store.putIfAbsent("auth:code:resend:1", "1", Duration.ofSeconds(60)));

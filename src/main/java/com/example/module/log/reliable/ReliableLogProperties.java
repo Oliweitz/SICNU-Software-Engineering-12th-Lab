@@ -46,6 +46,15 @@ public class ReliableLogProperties {
     /** 单次拉取消息数 */
     private int batchSize = 16;
 
+    /** 请求线程日志异步队列容量；队列满时退化为当前线程直写数据库（防丢审计日志） */
+    private int asyncQueueCapacity = 10_000;
+
+    /** 单次批量落库条数上限 */
+    private int persistBatchSize = 100;
+
+    /** 消费缓冲刷新间隔（毫秒）：最多等待这么久就把已解码的日志批量写库 */
+    private long flushIntervalMs = 500;
+
     /** XREADGROUP 阻塞超时（必须小于 spring.data.redis.timeout，否则会触发客户端命令超时） */
     private Duration pollTimeout = Duration.ofSeconds(1);
 }

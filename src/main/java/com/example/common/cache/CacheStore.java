@@ -29,6 +29,13 @@ public interface CacheStore {
     /** 读取并删除（一次性验证码校验） */
     Optional<String> getAndRemove(String key);
 
+    /**
+     * 原子比较并删除：仅当当前值等于 expected 时删除并返回 true
+     *
+     * <p>用于一次性验证码校验，保证并发请求中只有一个能校验成功。
+     */
+    boolean compareAndRemove(String key, String expected);
+
     /** 删除；键不存在时静默 */
     void remove(String key);
 
