@@ -117,4 +117,32 @@ class LocalDiskStorageServiceTest {
         assertThrows(
                 BizException.class, () -> storageService.store(MediaKind.AUDIO, "../escape", file));
     }
+
+    @Test
+    @DisplayName("教学资源附件：PDF 白名单通过并落在 resource-files 分类下")
+    void storesResourceAttachment() {
+        MockMultipartFile file =
+                new MockMultipartFile("file", "教案.pdf", "application/pdf", new byte[] {1, 2, 3});
+
+        StoredFile stored = storageService.store(MediaKind.RESOURCE, "resource-files", file);
+
+        assertTrue(stored.relativePath().startsWith("resource-files/"), stored.relativePath());
+        assertTrue(stored.relativePath().endsWith(".pdf"), stored.relativePath());
+        assertFalse(stored.relativePath().contains("教案"));
+        assertTrue(Files.isRegularFile(tempDir.resolve(stored.relativePath())));
+    }
+
+    @Test
+    @DisplayName("教学资源附件：拒绝可执行文件并提示附件白名单")
+    void rejectsResourceExecutable() {
+        MockMultipartFile file =
+                new MockMultipartFile("file", "payload.exe", "application/pdf", new byte[] {1});
+
+        BizException error =
+                assertThrows(
+                        BizException.class,
+                        () -> storageService.store(MediaKind.RESOURCE, "resource-files", file));
+
+        assertTrue(error.getMessage().contains("附件仅支持"), error.getMessage());
+    }
 }

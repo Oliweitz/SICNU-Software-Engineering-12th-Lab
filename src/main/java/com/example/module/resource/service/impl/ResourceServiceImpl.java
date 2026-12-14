@@ -6,12 +6,16 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.example.common.BizException;
 import com.example.common.PageResult;
 import com.example.common.ResultCode;
+import com.example.common.storage.MediaKind;
+import com.example.common.storage.StorageService;
+import com.example.common.storage.StoredFile;
 import com.example.module.dict.dto.DictItemVO;
 import com.example.module.dict.service.DictService;
 import com.example.module.evaluate.RubricValidator;
 import com.example.module.resource.dto.QuestionBankQuery;
 import com.example.module.resource.dto.QuestionBankSaveRequest;
 import com.example.module.resource.dto.QuestionBankVO;
+import com.example.module.resource.dto.ResourceFile;
 import com.example.module.resource.dto.ResourceQuery;
 import com.example.module.resource.dto.ResourceSaveRequest;
 import com.example.module.resource.dto.ResourceVO;
@@ -22,11 +26,15 @@ import com.example.module.resource.mapper.ResourceMapper;
 import com.example.module.resource.service.ResourceService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.file.Path;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.MediaType;
+import org.springframework.http.MediaTypeFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
+import org.springframework.web.multipart.MultipartFile;
 
 /** 题库与教学资源实现 */
 @Service
@@ -35,6 +43,8 @@ public class ResourceServiceImpl implements ResourceService {
 
     private static final String RUBRIC = "RUBRIC";
 
+    private static final String RESOURCE_FILE_CATEGORY = "resource-files";
+
     private final ResourceMapper resourceMapper;
 
     private final QuestionBankMapper questionBankMapper;
@@ -42,6 +52,8 @@ public class ResourceServiceImpl implements ResourceService {
     private final DictService dictService;
 
     private final ObjectMapper objectMapper;
+
+    private final StorageService storageService;
 
     @Override
     public PageResult<ResourceVO> pageResources(ResourceQuery query) {
@@ -97,6 +109,48 @@ public class ResourceServiceImpl implements ResourceService {
     public void deleteResource(Long id) {
         findResource(id);
         resourceMapper.deleteById(id);
+    }
+
+    @Override
+    @Transactional
+    public ResourceVO uploadFile(Long id, MultipartFile file) {
+        Resource resource = findResource(id);
+        StoredFile stored = storageService.store(MediaKind.RESOURCE, RESOURCE_FILE_CATEGORY, file);
+        String previous = resource.getFilePath();
+        resource.setFilePath(stored.relativePath());
+        resourceMapper.updateById(resource);
+        // 仅清理本接口上传的旧附件，不触碰管理员手工填写的路径
+        if (StringUtils.hasText(previous)
+                && previous.startsWith(RESOURCE_FILE_CATEGORY + "/")
+                && !previous.equals(stored.relativePath())) {
+            try {
+                storageService.delete(previous);
+            } catch (Exception e) {
+                // 旧附件清理失败不影响新附件生效
+            }
+        }
+        return toVO(resource);
+    }
+
+    @Override
+    public ResourceFile loadFile(Long id) {
+        Resource resource = findResource(id);
+        String filePath = resource.getFilePath();
+        if (!StringUtils.hasText(filePath)) {
+            throw new BizException(ResultCode.NOT_FOUND, "该资源没有上传附件");
+        }
+        Path path = storageService.locate(filePath);
+        String extension = "";
+        int dot = filePath.lastIndexOf('.');
+        if (dot >= 0) {
+            extension = filePath.substring(dot);
+        }
+        String fileName = "resource-" + resource.getId() + extension;
+        String contentType =
+                MediaTypeFactory.getMediaType(fileName)
+                        .map(MediaType::toString)
+                        .orElse(MediaType.APPLICATION_OCTET_STREAM_VALUE);
+        return new ResourceFile(path, contentType, fileName);
     }
 
     @Override

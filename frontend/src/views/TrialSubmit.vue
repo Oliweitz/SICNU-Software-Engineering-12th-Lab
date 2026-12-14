@@ -49,6 +49,12 @@ const canSubmit = computed(
 
 const knowledgePoints = computed(() => task.value?.rubric?.knowledgePoints ?? [])
 
+/** 语音识别 sidecar 只接受 WAV，其他音频仅保存回放 */
+const audioIsWav = computed(() => {
+  const file = audioFile.value
+  return file ? /\.wav$/i.test(file.name) : null
+})
+
 const submitDescription = computed(() =>
   task.value
     ? `${task.value.clazzName} · ${task.value.durationMinutes} 分钟 · 提交后立即生成评测报告。请使用 [导入] [新授] [练习] [小结] [作业] 标记环节，用 [板书] 标记板书内容。`
@@ -124,7 +130,11 @@ async function submit() {
     if (failed.length > 0) {
       ElMessage.warning(`试讲已提交，但${failed.join('、')}失败，报告仍可查看`)
     } else if (uploaded) {
-      ElMessage.success('试讲已提交，音视频已上传并完成评测')
+      ElMessage.success(
+        audioIsWav.value === false
+          ? '试讲已提交，音视频已上传并完成评测（非 WAV 音频仅用于回放，未做语音识别）'
+          : '试讲已提交，音视频已上传并完成评测',
+      )
     } else {
       ElMessage.success('试讲已提交，AI 评测完成')
     }
@@ -137,6 +147,9 @@ async function submit() {
 function onAudioPick(event: Event) {
   const input = event.target as HTMLInputElement
   audioFile.value = input.files?.[0] ?? null
+  if (audioFile.value && !/\.wav$/i.test(audioFile.value.name)) {
+    ElMessage.warning('语音识别仅支持 16kHz WAV 音频；该文件将只保存用于回放，不参与语音识别')
+  }
 }
 
 function onVideoPick(event: Event) {
@@ -279,7 +292,10 @@ onMounted(async () => {
               </label>
             </div>
             <p class="hint">
-              上传 WAV 音频后会自动语音识别并比对试讲稿，将普通话表现计入教学表达维度；音视频均可在报告页回放。
+              语音识别仅支持 16kHz / 16bit / 单声道 WAV 音频，上传后会自动比对试讲稿并把普通话表现计入教学表达维度；MP3、M4A 等其他格式仅保存用于回放，不参与语音识别（报告页会提示原因）。
+            </p>
+            <p v-if="audioIsWav === false" class="hint warning-hint">
+              当前音频「{{ audioFile?.name }}」不是 WAV，将只保存回放、不做语音识别。
             </p>
           </section>
 
@@ -313,6 +329,10 @@ onMounted(async () => {
 
 .tip {
   margin-bottom: 16px;
+}
+
+.warning-hint {
+  color: #b28335;
 }
 
 .submit-grid {

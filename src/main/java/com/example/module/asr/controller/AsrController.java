@@ -21,7 +21,8 @@ import org.springframework.web.multipart.MultipartFile;
 /**
  * 本地语音转写接口（SenseVoice sidecar）
  *
- * <p>当前只提供独立的「WAV → 文本」能力，尚未接入试讲提交/评测链路； 权限复用试讲相关权限，避免新增权限点。
+ * <p>提供独立的「WAV → 文本」能力，同时被试讲提交/评测链路（{@code AsrEvaluator}）与课堂讲解实时评测（{@code
+ * LiveEvaluationService}）复用；权限复用试讲相关权限，避免新增权限点。
  */
 @RestController
 @RequestMapping("/api/v1/asr")

@@ -36,6 +36,10 @@ spring:
       # 会连带拖住日志 flush / pending 重试 / 分区维护等定时任务，故扩到 4 个线程
       pool:
         size: ${SCHEDULING_POOL_SIZE:4}
+  kafka:
+    # 默认不启动任何 @KafkaListener；仅 demo-kafka profile 覆盖为 true
+    listener:
+      auto-startup: false
 
 server:
   port: 8080
@@ -152,6 +156,8 @@ storage:
     max-audio-bytes: ${STORAGE_MAX_AUDIO_BYTES:20971520}
     # 视频上限：200MB
     max-video-bytes: ${STORAGE_MAX_VIDEO_BYTES:209715200}
+    # 教学资源附件上限：50MB
+    max-resource-bytes: ${STORAGE_MAX_RESOURCE_BYTES:52428800}
 
 # ------------------------------------------------------------
 # 系统日志运维（分区 / 保留 / 告警；多实例用 INSTANCE_ID 区分来源）

@@ -638,7 +638,15 @@ public class TrialServiceImpl implements TrialService {
                                 : null)
                 .asrTranscript(existingAsrText(report.getMediaAnalysisJson()))
                 .asrCer(existingAsrCer(report.getMediaAnalysisJson()))
+                .asrNote(existingAsrNote(report.getMediaAnalysisJson()))
+                .liveEvaluation(nestedObject(report.getMediaAnalysisJson(), "liveEvaluation"))
+                .classroomBehavior(nestedObject(report.getMediaAnalysisJson(), "classroomBehavior"))
                 .build();
+    }
+
+    private JsonNode nestedObject(String json, String key) {
+        JsonNode node = readAnalysis(json).path(key);
+        return node.isObject() ? node : null;
     }
 
     /** 从 media_analysis_json 读取 ASR 识别文本（{@code AsrEvaluator} 写入的扁平结构） */
@@ -652,6 +660,12 @@ public class TrialServiceImpl implements TrialService {
     private Double existingAsrCer(String mediaAnalysisJson) {
         JsonNode cer = readAnalysis(mediaAnalysisJson).path("cer");
         return cer.isNumber() ? cer.asDouble() : null;
+    }
+
+    /** 未做语音识别时的原因说明（{@code AsrEvaluator} 写入的 asrNote） */
+    private String existingAsrNote(String mediaAnalysisJson) {
+        String note = readAnalysis(mediaAnalysisJson).path("asrNote").asText(null);
+        return StringUtils.hasText(note) ? note : null;
     }
 
     private JsonNode readAnalysis(String json) {

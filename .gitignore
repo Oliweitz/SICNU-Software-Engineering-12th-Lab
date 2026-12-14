@@ -65,3 +65,10 @@ jmeter/result.jtl
 jmeter/report/
 
 .pytest_cache/
+
+# ============ Kafka + Flink 演示产物 ============
+demo/flink-job/target/
+demo/kafka-flink/checkpoints/
+
+# ============ MediaPipe 姿态模型（npm run prepare-pose 生成） ============
+frontend/public/mediapipe/

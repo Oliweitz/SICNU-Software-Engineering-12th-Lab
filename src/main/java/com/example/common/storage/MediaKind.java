@@ -26,7 +26,29 @@ public enum MediaKind {
     VIDEO(
             "video",
             Set.of("mp4", "webm", "mov", "mkv"),
-            Set.of("video/mp4", "video/webm", "video/quicktime", "video/x-matroska"));
+            Set.of("video/mp4", "video/webm", "video/quicktime", "video/x-matroska")),
+
+    /** 教学资源附件：教案文档 / 课件 / 压缩包 / 图片 */
+    RESOURCE(
+            "resource",
+            Set.of(
+                    "pdf", "doc", "docx", "ppt", "pptx", "xls", "xlsx", "txt", "md", "csv", "zip",
+                    "png", "jpg", "jpeg"),
+            Set.of(
+                    "application/pdf",
+                    "application/msword",
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    "application/vnd.ms-powerpoint",
+                    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                    "application/vnd.ms-excel",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    "text/plain",
+                    "text/markdown",
+                    "text/csv",
+                    "application/zip",
+                    "image/png",
+                    "image/jpeg",
+                    "application/octet-stream"));
 
     private final String code;
 

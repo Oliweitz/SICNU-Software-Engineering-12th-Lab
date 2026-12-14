@@ -8,7 +8,8 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "lint": "eslint src --max-warnings 0",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "prepare-pose": "node scripts/prepare-pose.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -25,6 +26,7 @@
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.2",
+    "@mediapipe/tasks-vision": "^1.4.0",
     "axios": "^1.20.0",
     "echarts": "^6.1.0",
     "element-plus": "^2.14.5",

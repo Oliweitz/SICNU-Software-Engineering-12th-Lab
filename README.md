@@ -1,7 +1,7 @@
 # 师范专业 AI 试讲台系统
 
 > 软件工程课程设计 · 2024 级 · 选题：**师范专业 AI 试讲台系统**
-> 当前工作区：迭代 0~3 核心业务闭环、迭代 4 达标证书/虚拟课堂/音视频上传回放、系统日志中心已落地 · 单元测试 **165/165** 通过（含接口契约共 180） · 日志可靠写入（Redis Streams）、本地 SenseVoice ASR 转写、**音视频上传/回放 + ASR 接入试讲评测 + 显式重评测**与 **LlmEvaluator 可选语义评测**已落地 · 迭代 4 已全部完成 · 迭代 5 小组训练、教姿教态客观分析管线、薄弱项推荐、教师语音点评、认证状态 Redis 缓存、直播观摩、令牌版本、远程评测客户端与 H5 响应式适配已落地
+> 当前工作区：迭代 0~3 核心业务闭环、迭代 4 达标证书/虚拟课堂/音视频上传回放、系统日志中心已落地 · 单元测试 **176/176** 通过（含接口契约共 191） · 日志可靠写入（Redis Streams）、本地 SenseVoice ASR 转写、**音视频上传/回放 + ASR 接入试讲评测 + 显式重评测**与 **LlmEvaluator 可选语义评测**已落地 · 迭代 4 已全部完成 · 迭代 5 小组训练、教姿教态客观分析管线、薄弱项推荐、教师语音点评、认证状态 Redis 缓存、直播观摩、令牌版本、远程评测客户端与 H5 响应式适配已落地 · 课堂讲解实时评测（实时语音 + MediaPipe 姿态）已落库并写回正式试讲报告，虚拟课堂行为汇总/薄弱项题库匹配/评分细则模板导入/资源附件上传下载已补齐
 
 面向师范类专业学生的 AI 虚拟试讲训练与考核平台：用虚拟学生 + AI 多维度评测替代/辅助真实课堂试讲，
 覆盖课前磨课、技能训练、教学评价、达标认证全流程。适用场景：微格教学、教师资格证面试训练、
@@ -32,9 +32,10 @@
 | [技术方案.md](docs/技术方案.md) | 需求分析／架构／数据库摘要／评测引擎／接口／系统日志／迭代计划 | 需求与架构的**唯一权威源** |
 | [数据库设计规范.md](docs/数据库设计规范.md) | 命名／类型／索引／约束／字符集／注释／逻辑删除 / 变更流程 / **数据字典** | 数据库设计的**唯一权威源** |
 | [init.sql](docs/init.sql) | 建库建表 + 种子数据（含**数据字典**两表及其取值） | **表结构与枚举取值的唯一权威源** |
-| [migration/](docs/migration/) | 已有数据环境的增量变更脚本（V2 已合并至 `init.sql`；V3 RBAC；V4 认证字段；V5 用户级权限覆盖；V6 模拟 IdP 与身份绑定；V7 系统日志与 `log:read`；V8 虚拟课堂；V9 日志分区/实例/导出权限；V10 日志事件幂等键 `event_id`；V11 评测引擎类型 `HYBRID`；V12 小组训练 `clazz_group` / `task.group_id`；V13 语音点评 `review.audio_path`；V14 令牌版本 `token_version`；V15 评测引擎列注释同步；V16 试讲/批阅/证书唯一约束） | 增量变更记录 |
+| [migration/](docs/migration/) | 已有数据环境的增量变更脚本（V2 已合并至 `init.sql`；V3 RBAC；V4 认证字段；V5 用户级权限覆盖；V6 模拟 IdP 与身份绑定；V7 系统日志与 `log:read`；V8 虚拟课堂；V9 日志分区/实例/导出权限；V10 日志事件幂等键 `event_id`；V11 评测引擎类型 `HYBRID`；V12 小组训练 `clazz_group` / `task.group_id`；V13 语音点评 `review.audio_path`；V14 令牌版本 `token_version`；V15 评测引擎列注释同步；V16 试讲/批阅/证书唯一约束；V17 课堂讲解实时评测记录 `live_eval_record`） | 增量变更记录 |
 | [数据模型与ER图.md](docs/数据模型与ER图.md) | 24 张表总览、Mermaid ER 图、核心表字段与建模规范速览 | 数据模型可视化说明 |
 | [数据库性能与同步调研.md](docs/数据库性能与同步调研.md) | 核心查询真实 EXPLAIN、InnoDB/MyISAM、B+树/聚簇/覆盖索引、binlog/Canal/DataX 同步方案 | 数据库性能与演进调研 |
+| [课堂讲解实时评测.md](docs/课堂讲解实时评测.md) | 浏览器实时语音分段识别 + MediaPipe 姿态关键点 → 复用 AsrClient/CER/PostureMetrics 的实时评测与汇总报告 | 课堂讲解实时评测说明 |
 | [postman/](postman/README.md)、[jmeter/](jmeter/README.md)、[api-tests/](api-tests/README.md) | Postman 集合、JMeter 核心链路脚本、pytest 接口冒烟与运行说明；dev 环境另提供 Swagger UI `/swagger-ui/index.html` | 接口测试工具链 |
 | [认证与授权设计.md](docs/认证与授权设计.md) | 登录流程、四种登录方式、验证码、注册/找回密码、统一提示、独立模拟 IdP、CAS 与 RBAC | 认证与授权的**实现与验收说明** |
 | [代码规范.md](docs/代码规范.md) | Java 分层／命名／异常日志／SQL／前端／测试规范 | 编码规约 |
@@ -135,7 +136,7 @@ npm run dev
 ## 常用命令
 
 ```bash
-mvn test                # 运行单元测试（当前 165/165；后端运行时含 15 条接口契约共 180）
+mvn test                # 运行单元测试（当前 176/176；后端运行时含 15 条接口契约共 191）
 cd frontend && npm run build   # 前端类型检查 + 生产构建
 mvn package             # 打包可执行 jar
 mvn spotless:apply      # 提交前格式化代码（必做）
@@ -359,11 +360,12 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 - 评测相关单元测试：引擎 19 项（加权合并、权重归一化、契约校验、未评测判定）
   + `RuleEvaluator` 3 项（五维产出、无时长不产出时间维度、空稿问题定位）
   + `CerCalculator` 7 项（归一化、替换/插入/删除、空参考、标点差异不计错）
-  + `AsrEvaluator` 4 项（无音频/未启用降级、CER 档位、贡献权重契约）
+  + `AsrEvaluator` 5 项（无音频/未启用降级、非 WAV 写入 asrNote、CER 档位、贡献权重契约）
   + `RubricValidator` 5 项（合法 dimensions、空数组、未知维度、非正权重、重复维度）
-  + `LlmEvaluator` 8 项、`PostureEvaluator` 13 项、`PostureMetrics` 与 `WeaknessAdvisor` 11 项；
+  + `LlmEvaluator` 8 项、`PostureEvaluator` 13 项、`PostureMetrics` 与 `WeaknessAdvisor` 11 项、
+  `WeaknessQuestionMatcher` 3 项（薄弱维度题型映射、单维度限额与补足、空输入）；
   另加证书规则 3 项、虚拟课堂脚本 3 项、日志 13 项（分区/脱敏/编解码/导出冒烟等）、
-  存储 7 项（白名单/体积上限/路径穿越）、媒体存储 2 项（扩展名/Content-Type）、小组任务可见性 2 项、令牌版本校验 2 项、缓存 7 项、直播 3 项、远程评测客户端 5 项、语音点评媒体存储 1 项与日志异步管道 4 项等；全项目当前 **165 项单元测试**（含 15 条接口契约共 180 项）通过
+  存储 9 项（白名单/体积上限/路径穿越/资源附件白名单）、媒体存储 2 项（扩展名/Content-Type）、小组任务可见性 2 项、令牌版本校验 2 项、缓存 7 项、直播 3 项、远程评测客户端 5 项、语音点评媒体存储 1 项、日志异步管道 4 项与课堂讲解实时评测 5 项（含持久化幂等）等；全项目当前 **176 项单元测试**（含 15 条接口契约共 191 项）通过
 
 > `RuleEvaluator`、`AsrEvaluator`、`LlmEvaluator` 已落地；`PostureEvaluator`
 > 已实现关键点客观分析管线，未配置关键点服务时按自评量表回退，视频关键点服务待部署。

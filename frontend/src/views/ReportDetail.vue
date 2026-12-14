@@ -14,7 +14,7 @@ import {
   type LiveStream,
   type Report,
 } from '../api/trial'
-import { listReviews, type Review } from '../api/review'
+import { listReviews, fetchReviewAudioBlob, type Review } from '../api/review'
 
 const route = useRoute()
 const router = useRouter()
@@ -22,6 +22,7 @@ const auth = useAuthStore()
 
 const report = ref<Report | null>(null)
 const reviews = ref<Review[]>([])
+const reviewAudioUrls = ref<Record<number, string>>({})
 const loading = ref(false)
 const mediaLoading = ref(false)
 const audioSrc = ref('')
@@ -100,12 +101,35 @@ async function loadReport() {
       pageSize: 100,
     })
     reviews.value = result.records
+    void loadReviewAudios(result.records)
     await nextTick()
     renderChart()
     await loadMedia()
   } finally {
     loading.value = false
   }
+}
+
+/** 教师语音点评需要带令牌取回 blob 再播放 */
+async function loadReviewAudios(list: Review[]) {
+  for (const review of list) {
+    if (!review.hasAudio || reviewAudioUrls.value[review.id]) continue
+    try {
+      const blob = await fetchReviewAudioBlob(review.id)
+      if (blob.size > 0) {
+        reviewAudioUrls.value[review.id] = URL.createObjectURL(blob)
+      }
+    } catch {
+      // 单条语音点评加载失败不影响报告主体
+    }
+  }
+}
+
+function revokeReviewAudios() {
+  for (const url of Object.values(reviewAudioUrls.value)) {
+    URL.revokeObjectURL(url)
+  }
+  reviewAudioUrls.value = {}
 }
 
 async function loadLive() {
@@ -174,6 +198,26 @@ function revokeMedia() {
 const cerLabel = computed(() =>
   report.value?.asrCer != null ? `${(report.value.asrCer * 100).toFixed(1)}%` : '—',
 )
+
+const behaviorLabels: Record<string, string> = {
+  FOCUS: '专注',
+  DISTRACT: '走神',
+  RAISE_HAND: '举手',
+  ASK: '提问',
+  WHISPER: '小声说话',
+}
+
+function behaviorLabel(key: string) {
+  return behaviorLabels[key] ?? key
+}
+
+const behaviorEntries = computed(() =>
+  Object.entries(report.value?.classroomBehavior?.behaviorCounts ?? {}),
+)
+
+function numText(value: number | null | undefined, digits = 1) {
+  return value == null ? '—' : value.toFixed(digits)
+}
 
 function renderChart() {
   if (!chartRef.value || !report.value) return
@@ -248,6 +292,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', onResize)
+  revokeReviewAudios()
   revokeMedia()
   chart?.dispose()
   chart = null
@@ -333,6 +378,7 @@ onBeforeUnmount(() => {
           <div class="panel-head">
             <h2>试讲音视频回放</h2>
             <span v-if="report.asrTranscript">语音识别字错率 {{ cerLabel }}</span>
+            <span v-else-if="report.asrNote">未做语音识别</span>
             <span v-else>未上传音频</span>
           </div>
 
@@ -343,6 +389,13 @@ onBeforeUnmount(() => {
           <div v-else class="media-body">
             <video v-if="videoSrc" :src="videoSrc" class="media-player" controls />
             <audio v-if="audioSrc" :src="audioSrc" class="media-player audio-player" controls />
+            <el-alert
+              v-if="report.asrNote"
+              type="info"
+              :closable="false"
+              show-icon
+              :title="report.asrNote"
+            />
             <div v-if="report.asrTranscript" class="transcript">
               <header>
                 <strong>语音识别文本</strong>
@@ -350,6 +403,86 @@ onBeforeUnmount(() => {
               </header>
               <p>{{ report.asrTranscript }}</p>
             </div>
+          </div>
+        </section>
+
+        <section v-if="report.liveEvaluation" class="panel live-eval-panel">
+          <div class="panel-head">
+            <h2>课堂讲解实时评测</h2>
+            <span>{{ report.liveEvaluation.finishedAt || '实时语音 + 姿态结果已写回本报告' }}</span>
+          </div>
+          <div class="live-eval-grid">
+            <div class="live-eval-score">
+              <span>实时综合分</span>
+              <strong>{{ report.liveEvaluation.totalScore ?? '—' }}</strong>
+            </div>
+            <div class="live-eval-metrics">
+              <p>
+                语音表达 {{ report.liveEvaluation.speechScore ?? '—' }} · 教姿教态
+                {{ report.liveEvaluation.postureScore ?? '—' }} · 语速
+                {{ Math.round(report.liveEvaluation.charsPerMinute ?? 0) }} 字/分 · 口头禅
+                {{ report.liveEvaluation.fillerCount ?? 0 }} 次 · 字错率
+                {{
+                  report.liveEvaluation.cer != null
+                    ? `${(report.liveEvaluation.cer * 100).toFixed(1)}%`
+                    : '—'
+                }}
+              </p>
+              <p v-if="report.liveEvaluation.posture?.evaluated">
+                姿态：直立度 {{ numText(report.liveEvaluation.posture.upright, 0) }} · 走动
+                {{ numText(report.liveEvaluation.posture.walking, 0) }} · 手势
+                {{ numText(report.liveEvaluation.posture.gesture, 0) }} · 朝向
+                {{ numText(report.liveEvaluation.posture.facing, 0) }}（{{
+                  report.liveEvaluation.posture.frameCount ?? 0
+                }}
+                帧）
+              </p>
+            </div>
+          </div>
+          <div v-if="report.liveEvaluation.issues?.length" class="live-eval-issues">
+            <h3>实时改进建议</h3>
+            <ul>
+              <li v-for="(issue, index) in report.liveEvaluation.issues" :key="index">
+                {{ issue }}
+              </li>
+            </ul>
+          </div>
+          <div v-if="report.liveEvaluation.transcript" class="transcript">
+            <header><strong>实时转写</strong></header>
+            <p>{{ report.liveEvaluation.transcript }}</p>
+          </div>
+        </section>
+
+        <section v-if="report.classroomBehavior" class="panel behavior-panel">
+          <div class="panel-head">
+            <h2>虚拟课堂行为统计</h2>
+            <span>
+              {{ report.classroomBehavior.sessionCount ?? 0 }} 次课堂 ·
+              {{ report.classroomBehavior.eventCount ?? 0 }} 条行为事件
+            </span>
+          </div>
+          <div class="behavior-grid">
+            <div class="behavior-card">
+              <span>专注率</span>
+              <strong>{{ (report.classroomBehavior.focusRate ?? 0).toFixed(1) }}%</strong>
+            </div>
+            <div class="behavior-card">
+              <span>互动次数</span>
+              <strong>{{ report.classroomBehavior.interactionCount ?? 0 }}</strong>
+            </div>
+            <div class="behavior-card">
+              <span>走神次数</span>
+              <strong>{{ report.classroomBehavior.distractCount ?? 0 }}</strong>
+            </div>
+            <div class="behavior-card">
+              <span>小声说话</span>
+              <strong>{{ report.classroomBehavior.whisperCount ?? 0 }}</strong>
+            </div>
+          </div>
+          <div v-if="behaviorEntries.length" class="behavior-tags">
+            <el-tag v-for="[key, count] in behaviorEntries" :key="key" size="small" effect="plain">
+              {{ behaviorLabel(key) }} × {{ count }}
+            </el-tag>
           </div>
         </section>
 
@@ -468,6 +601,12 @@ onBeforeUnmount(() => {
                 <span>{{ review.createdAt }}</span>
               </header>
               <p>{{ review.comment || '教师未填写文字点评' }}</p>
+              <audio
+                v-if="reviewAudioUrls[review.id]"
+                :src="reviewAudioUrls[review.id]"
+                controls
+                class="review-audio"
+              />
             </article>
           </div>
         </section>
@@ -699,6 +838,98 @@ onBeforeUnmount(() => {
   margin-bottom: 16px;
 }
 
+.live-eval-panel,
+.behavior-panel {
+  margin-bottom: 16px;
+}
+
+.live-eval-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.live-eval-score {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 110px;
+  padding: 10px 14px;
+  background: #f7fafc;
+  border: 1px solid #e6eef5;
+  border-radius: 10px;
+}
+
+.live-eval-score span {
+  font-size: 12px;
+  color: #8aa0b3;
+}
+
+.live-eval-score strong {
+  font-size: 26px;
+  color: #14506f;
+}
+
+.live-eval-metrics p {
+  margin: 4px 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #35516b;
+}
+
+.live-eval-issues {
+  margin-bottom: 10px;
+}
+
+.live-eval-issues h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  color: #35516b;
+}
+
+.live-eval-issues ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #6a8095;
+}
+
+.behavior-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.behavior-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  background: #f7fafc;
+  border: 1px solid #e6eef5;
+  border-radius: 10px;
+}
+
+.behavior-card span {
+  font-size: 12px;
+  color: #8aa0b3;
+}
+
+.behavior-card strong {
+  font-size: 20px;
+  color: #14506f;
+}
+
+.behavior-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .live-body {
   display: flex;
   flex-direction: column;
@@ -781,6 +1012,12 @@ onBeforeUnmount(() => {
 .review-item header span {
   font-size: 11px;
   color: #9aacbc;
+}
+
+.review-audio {
+  width: 100%;
+  height: 34px;
+  margin-top: 8px;
 }
 
 .review-item p {
@@ -922,6 +1159,10 @@ onBeforeUnmount(() => {
     flex-wrap: wrap;
     align-items: flex-start;
     gap: 6px 8px;
+  }
+
+  .behavior-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

@@ -38,6 +38,44 @@ export interface IssueItem {
   suggestion: string
 }
 
+/** 课堂讲解实时评测摘要（写回 media_analysis_json.liveEvaluation） */
+export interface LiveEvaluationSummary {
+  sessionId?: number
+  transcript?: string | null
+  speechScore?: number | null
+  postureScore?: number | null
+  totalScore?: number | null
+  cer?: number | null
+  charsPerMinute?: number
+  charCount?: number
+  audioSeconds?: number
+  fillerCount?: number
+  issues?: string[]
+  posture?: {
+    evaluated?: boolean
+    upright?: number | null
+    walking?: number | null
+    gesture?: number | null
+    facing?: number | null
+    score?: number | null
+    findings?: string[]
+    frameCount?: number
+  } | null
+  finishedAt?: string
+}
+
+/** 虚拟课堂行为统计摘要（写回 media_analysis_json.classroomBehavior） */
+export interface ClassroomBehaviorSummary {
+  sessionCount?: number
+  eventCount?: number
+  focusCount?: number
+  focusRate?: number
+  interactionCount?: number
+  distractCount?: number
+  whisperCount?: number
+  behaviorCounts?: Record<string, number>
+}
+
 export interface Report {
   id: number
   trialId: number
@@ -54,6 +92,9 @@ export interface Report {
   videoUrl?: string | null
   asrTranscript?: string | null
   asrCer?: number | null
+  asrNote?: string | null
+  liveEvaluation?: LiveEvaluationSummary | null
+  classroomBehavior?: ClassroomBehaviorSummary | null
 }
 
 export interface TrialDetail {

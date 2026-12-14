@@ -1,7 +1,7 @@
 # 数据模型与 ER 图
 
 > 权威来源：`docs/init.sql`（全量建库脚本）与 `docs/migration/V*.sql`（增量迁移）。
-> 本文档与实库结构一致（2026-12-14 核对：24 张表、205 列、72 个索引 / 92 个索引列 0 差异），ER 图使用 Mermaid `erDiagram`，GitHub / IDEA / Typora 均可直接渲染。
+> 本文档与实库结构一致（2026-12-14 核对：25 张表、223 列、75 个索引 / 96 个索引列 0 差异），ER 图使用 Mermaid `erDiagram`，GitHub / IDEA / Typora 均可直接渲染。
 
 ## 1. 统计口径
 
@@ -10,8 +10,8 @@
 | 字典与用户权限 | 7 | `sys_dict_type`、`sys_dict_item`、`sys_user`、`sys_role`、`sys_permission`、`sys_user_role`、`sys_role_permission` |
 | 用户级覆盖与身份绑定 | 3 | `sys_user_permission`、`sys_user_identity`、`mock_sso_account` |
 | 审计日志 | 1 | `sys_log`（按 `created_at` 月度分区） |
-| 教学业务 | 13 | `clazz`、`clazz_student`、`clazz_group`、`clazz_group_student`、`task`、`trial`、`evaluation_report`、`question_bank`、`resource`、`review`、`certificate`、`classroom_session`、`student_behavior_event` |
-| **合计** | **24** | 205 列 / 72 个索引（92 个索引列） |
+| 教学业务 | 14 | `clazz`、`clazz_student`、`clazz_group`、`clazz_group_student`、`task`、`trial`、`evaluation_report`、`question_bank`、`resource`、`review`、`certificate`、`classroom_session`、`student_behavior_event`、`live_eval_record` |
+| **合计** | **25** | 223 列 / 75 个索引（96 个索引列） |
 
 ## 2. 总体 ER 图
 
@@ -121,6 +121,18 @@ erDiagram
         VARCHAR behavior
         JSON payload_json
     }
+    live_eval_record {
+        BIGINT id PK
+        BIGINT user_id FK
+        BIGINT trial_id FK
+        TEXT script_text
+        MEDIUMTEXT transcript
+        INT speech_score
+        DECIMAL posture_score
+        DECIMAL total_score
+        DECIMAL cer
+        DATETIME finished_at
+    }
     sys_role {
         BIGINT id PK
         VARCHAR role_code UK
@@ -200,6 +212,8 @@ erDiagram
     task ||--o{ certificate : "task_id 对应任务"
     trial ||--o{ classroom_session : "trial_id 演练"
     classroom_session ||--o{ student_behavior_event : "session_id 行为事件"
+    sys_user ||--o{ live_eval_record : "user_id 实时评测"
+    trial |o--o{ live_eval_record : "trial_id 关联试讲(可空)"
     sys_user ||--o{ sys_user_role : "user_id 授予"
     sys_role ||--o{ sys_user_role : "role_id 角色"
     sys_role ||--o{ sys_role_permission : "role_id 授权"
@@ -243,6 +257,7 @@ erDiagram
 | `question_bank` / `resource` | `subject`、`stage`、`type` | 题库与教学资源 |
 | `classroom_session` | `trial_id`、`student_count`、`mode`、`script_json` | 虚拟课堂会话 |
 | `student_behavior_event` | `session_id`、`student_no`、`behavior`、`payload_json` | 虚拟学生行为事件（仅追加） |
+| `live_eval_record` | `user_id`、`trial_id`、`transcript`、`speech_score` / `posture_score` / `total_score`、`finished_at` | 课堂讲解实时评测历史（V17）；`trial_id` 非空时结果写回 `evaluation_report.media_analysis_json.liveEvaluation` |
 
 ### 3.3 字典与日志
 

@@ -11,6 +11,7 @@ import com.example.module.classroom.dto.ClassroomSessionVO;
 import com.example.module.classroom.entity.ClassroomSession;
 import com.example.module.classroom.entity.StudentBehaviorEvent;
 import com.example.module.classroom.event.ClassroomEndedEvent;
+import com.example.module.classroom.event.ClassroomEventRecordedEvent;
 import com.example.module.classroom.mapper.ClassroomSessionMapper;
 import com.example.module.classroom.mapper.StudentBehaviorEventMapper;
 import com.example.module.classroom.service.ClassroomScriptGenerator;
@@ -21,15 +22,20 @@ import com.example.module.dict.dto.DictItemVO;
 import com.example.module.dict.service.DictService;
 import com.example.module.task.entity.Task;
 import com.example.module.task.mapper.TaskMapper;
+import com.example.module.trial.entity.EvaluationReport;
 import com.example.module.trial.entity.Trial;
+import com.example.module.trial.mapper.EvaluationReportMapper;
 import com.example.module.trial.mapper.TrialMapper;
 import com.example.module.user.entity.SysUser;
 import com.example.module.user.mapper.UserMapper;
 import com.example.security.LoginUser;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -49,6 +55,8 @@ public class ClassroomServiceImpl implements ClassroomService {
     private final StudentBehaviorEventMapper eventMapper;
 
     private final TrialMapper trialMapper;
+
+    private final EvaluationReportMapper reportMapper;
 
     private final TaskMapper taskMapper;
 
@@ -131,6 +139,7 @@ public class ClassroomServiceImpl implements ClassroomService {
             session.setEndedAt(LocalDateTime.now());
             sessionMapper.updateById(session);
         }
+        attachClassroomBehaviorSummary(id);
         eventPublisher.publishEvent(new ClassroomEndedEvent(id));
         return toVO(session);
     }
@@ -157,14 +166,18 @@ public class ClassroomServiceImpl implements ClassroomService {
         LocalDateTime occurredAt = LocalDateTime.now();
         event.setOccurredAt(occurredAt);
         eventMapper.insert(event);
-        return ClassroomEventVO.builder()
-                .id(event.getId())
-                .sessionId(sessionId)
-                .studentNo(studentNo)
-                .behavior(behavior)
-                .occurredAt(occurredAt)
-                .payload(parsePayload(payloadJson))
-                .build();
+        ClassroomEventVO view =
+                ClassroomEventVO.builder()
+                        .id(event.getId())
+                        .sessionId(sessionId)
+                        .studentNo(studentNo)
+                        .behavior(behavior)
+                        .occurredAt(occurredAt)
+                        .payload(parsePayload(payloadJson))
+                        .build();
+        // 供 demo-kafka profile 的 Kafka 发布器监听；默认 profile 无监听者，不影响原有链路
+        eventPublisher.publishEvent(new ClassroomEventRecordedEvent(view));
+        return view;
     }
 
     @Override
@@ -181,7 +194,80 @@ public class ClassroomServiceImpl implements ClassroomService {
                         .eq(ClassroomSession::getId, sessionId)
                         .isNull(ClassroomSession::getEndedAt)
                         .set(ClassroomSession::getEndedAt, LocalDateTime.now()));
+        attachClassroomBehaviorSummary(sessionId);
         eventPublisher.publishEvent(new ClassroomEndedEvent(sessionId));
+    }
+
+    /**
+     * 把虚拟课堂行为事件汇总写入试讲报告的 media_analysis_json.classroomBehavior
+     *
+     * <p>聚合该试讲下全部课堂会话的学生行为（专注/走神/举手/提问/小声说话），便于报告页展示课堂表现。 重复结束时覆盖同一 key，保持幂等。
+     */
+    private void attachClassroomBehaviorSummary(Long sessionId) {
+        try {
+            ClassroomSession session = sessionMapper.selectById(sessionId);
+            if (session == null) {
+                return;
+            }
+            Long trialId = session.getTrialId();
+            List<ClassroomSession> sessions =
+                    sessionMapper.selectList(
+                            Wrappers.<ClassroomSession>lambdaQuery()
+                                    .eq(ClassroomSession::getTrialId, trialId));
+            List<Long> sessionIds = sessions.stream().map(ClassroomSession::getId).toList();
+            Map<String, Integer> counts = new LinkedHashMap<>();
+            int total = 0;
+            if (!sessionIds.isEmpty()) {
+                List<StudentBehaviorEvent> events =
+                        eventMapper.selectList(
+                                Wrappers.<StudentBehaviorEvent>lambdaQuery()
+                                        .in(StudentBehaviorEvent::getSessionId, sessionIds));
+                total = events.size();
+                for (StudentBehaviorEvent event : events) {
+                    if (StringUtils.hasText(event.getBehavior())) {
+                        counts.merge(event.getBehavior(), 1, Integer::sum);
+                    }
+                }
+            }
+            int focus = counts.getOrDefault("FOCUS", 0);
+            int raiseHand = counts.getOrDefault("RAISE_HAND", 0);
+            int ask = counts.getOrDefault("ASK", 0);
+            int distract = counts.getOrDefault("DISTRACT", 0);
+            int whisper = counts.getOrDefault("WHISPER", 0);
+            Map<String, Object> summary = new LinkedHashMap<>();
+            summary.put("sessionCount", sessions.size());
+            summary.put("eventCount", total);
+            summary.put("focusCount", focus);
+            summary.put("focusRate", total == 0 ? 0.0 : Math.round(focus * 1000.0 / total) / 10.0);
+            summary.put("interactionCount", raiseHand + ask);
+            summary.put("distractCount", distract);
+            summary.put("whisperCount", whisper);
+            summary.put("behaviorCounts", counts);
+
+            EvaluationReport report =
+                    reportMapper.selectOne(
+                            Wrappers.<EvaluationReport>lambdaQuery()
+                                    .eq(EvaluationReport::getTrialId, trialId));
+            if (report == null) {
+                return;
+            }
+            JsonNode analysis;
+            try {
+                analysis =
+                        StringUtils.hasText(report.getMediaAnalysisJson())
+                                ? objectMapper.readTree(report.getMediaAnalysisJson())
+                                : objectMapper.createObjectNode();
+            } catch (Exception e) {
+                analysis = objectMapper.createObjectNode();
+            }
+            ObjectNode objectNode =
+                    analysis instanceof ObjectNode node ? node : objectMapper.createObjectNode();
+            objectNode.set("classroomBehavior", objectMapper.valueToTree(summary));
+            report.setMediaAnalysisJson(objectMapper.writeValueAsString(objectNode));
+            reportMapper.updateById(report);
+        } catch (Exception e) {
+            log.warn("虚拟课堂行为汇总写入报告失败: sessionId={}, error={}", sessionId, e.getMessage());
+        }
     }
 
     private ClassroomSessionVO toVO(ClassroomSession session) {
