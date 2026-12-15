@@ -26,6 +26,9 @@ public class Trial {
 
     private String videoPath;
 
+    /** 板书截图路径（板书字迹整洁度分析用） */
+    private String boardPath;
+
     /** 自评量表 JSON */
     private String selfAssessmentJson;
 

@@ -69,7 +69,7 @@ SET NAMES utf8mb4;
 --   | 教师   | 建班、管理学生、发布任务（含评分标准）、批阅试讲、查看班级统计 |
 --   | 管理员 | 用户与字典维护、题库/资源维护、评测与证书规则配置 |
 --
--- 1.3 数据对象（实体）清单（24 张表）
+-- 1.3 数据对象（实体）清单（26 张表）
 --   系统类（11）：sys_user 用户、sys_role 角色、sys_permission 权限点、
 --              sys_user_role 用户-角色、sys_role_permission 角色-权限、
 --              sys_user_permission 用户-权限覆盖、sys_user_identity 外部身份绑定、
@@ -459,6 +459,7 @@ CREATE TABLE trial (
     script_text          MEDIUMTEXT   NOT NULL COMMENT '试讲稿（含 [环节]、[板书] 标记）',
     audio_path           VARCHAR(255) DEFAULT NULL COMMENT '音频文件路径（可选，迭代 4）',
     video_path           VARCHAR(255) DEFAULT NULL COMMENT '视频文件路径（可选，迭代 4）',
+    board_path           VARCHAR(255) DEFAULT NULL COMMENT '板书截图路径（可选，板书字迹整洁度分析用）',
     self_assessment_json JSON         DEFAULT NULL COMMENT '自评量表 JSON（10 项自评；普通话/教姿教态保底方案的数据来源，提交试讲时录入）',
     duration_actual      INT          DEFAULT NULL COMMENT '实际时长（分钟，>= 0；未录入时为 NULL）',
     stage_times_json     JSON         DEFAULT NULL COMMENT '各环节实测时长 JSON（key 为环节名，value 为秒）',
@@ -481,6 +482,7 @@ CREATE TABLE evaluation_report (
     dimension_scores_json JSON          NOT NULL COMMENT '六维分数 JSON（维度 key / 得分 / 权重）',
     issues_json           JSON          DEFAULT NULL COMMENT '问题定位 JSON（问题码 / 级别 / 定位详情）',
     suggestions_json      JSON          DEFAULT NULL COMMENT '改进建议 JSON（问题码 → 建议模板）',
+    sentence_feedback_json JSON         DEFAULT NULL COMMENT '逐句建议 JSON（句序号 / 环节 / 问题 / 建议 / 示范话术）',
     evaluator_type        VARCHAR(20)   NOT NULL DEFAULT 'RULE' COMMENT '评测引擎类型（字典 evaluator_type，值为字典码；RULE / ASR / POSTURE / LLM，多引擎共同参与时记 HYBRID，与 media_analysis_json 同步启用）',
     media_analysis_json   JSON          DEFAULT NULL COMMENT '语音识别 / 人体关键点原始数据 JSON（迭代 5；API 失败回退时为 NULL）',
     created_at            DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '评测时间',
@@ -784,6 +786,24 @@ CREATE TABLE live_eval_record (
     KEY idx_user_finished (user_id, finished_at),
     KEY idx_trial (trial_id)
 ) ENGINE = InnoDB COMMENT ='课堂讲解实时评测记录表（实时语音识别 + 姿态识别）';
+
+-- 24. 站内通知表：薄弱项训练提醒等站内消息（迭代 5 补全 9.2 主动推送）
+CREATE TABLE user_notification (
+    id         BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+    user_id    BIGINT       NOT NULL COMMENT '接收人 id（sys_user.id）',
+    type       VARCHAR(20)  NOT NULL DEFAULT 'WEAKNESS' COMMENT '通知类型（WEAKNESS 薄弱项训练提醒）',
+    title      VARCHAR(100) NOT NULL COMMENT '标题',
+    content    VARCHAR(500) NOT NULL COMMENT '正文',
+    link       VARCHAR(255) DEFAULT NULL COMMENT '站内跳转地址（如 /stats）',
+    biz_key    VARCHAR(100) NOT NULL COMMENT '业务幂等键（如 trial:12:weakness，防重复推送）',
+    read_flag  TINYINT      NOT NULL DEFAULT 0 COMMENT '已读标记：0 未读 / 1 已读',
+    created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    PRIMARY KEY (id),
+    -- 服务约束：同一用户同一业务事件只推送一条
+    UNIQUE KEY uk_user_biz (user_id, biz_key),
+    -- 服务查询：顶栏未读数与通知列表
+    KEY idx_user_read (user_id, read_flag, created_at)
+) ENGINE = InnoDB COMMENT ='站内通知表';
 
 -- ------------------------------------------------------------
 -- 5.4 种子数据（演示用，迭代 2 起逐步补充）

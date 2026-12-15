@@ -48,6 +48,17 @@ public class TrialContext {
     /** 试讲视频路径（可选，迭代 4 起） */
     private String videoPath;
 
+    /** 板书截图路径（可选，板书字迹整洁度分析用） */
+    private String boardImagePath;
+
+    /**
+     * 板书截图客观指标（可选）
+     *
+     * <p>由 trial 模块用 {@code BoardImageAnalyzer} 从板书截图计算后传入，包含 sharpness（清晰度）、inkRatio（墨迹占比）、
+     * alignment（行整齐度偏差）与 score（整洁度综合分）。为空时 {@code BoardEvaluator} 不产出板书维度，引擎按剩余权重归一化。
+     */
+    private Map<String, Double> boardMetrics;
+
     /**
      * 试讲音频的语音识别文本（可选，迭代 4 起）
      *

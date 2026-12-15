@@ -1,7 +1,15 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { useAuthStore } from '../stores/auth'
+import {
+  fetchUnreadCount,
+  listNotifications,
+  markAllNotificationsRead,
+  markNotificationRead,
+  type AppNotification,
+} from '../api/notification'
 import HelpDrawer from './HelpDrawer.vue'
 
 defineProps<{
@@ -21,6 +29,10 @@ defineProps<{
 const router = useRouter()
 const auth = useAuthStore()
 const helpVisible = ref(false)
+const notifyVisible = ref(false)
+const notifyLoading = ref(false)
+const notifications = ref<AppNotification[]>([])
+const unread = ref(0)
 
 const roleLabels: Record<string, string> = {
   ADMIN: '管理员',
@@ -29,6 +41,59 @@ const roleLabels: Record<string, string> = {
 }
 
 const roles = computed(() => (auth.user?.roles ?? []).map((role) => roleLabels[role] ?? role))
+
+async function loadUnread() {
+  try {
+    unread.value = await fetchUnreadCount()
+  } catch {
+    // 未登录或接口异常时静默，不影响顶栏其它功能
+  }
+}
+
+async function loadNotifications() {
+  notifyLoading.value = true
+  try {
+    const result = await listNotifications({ pageNum: 1, pageSize: 20 })
+    notifications.value = result.records
+  } catch {
+    ElMessage.warning('通知加载失败，请稍后重试')
+  } finally {
+    notifyLoading.value = false
+  }
+}
+
+async function openNotifications() {
+  notifyVisible.value = true
+  await loadNotifications()
+}
+
+async function readOne(item: AppNotification) {
+  if (item.readFlag === 0) {
+    try {
+      await markNotificationRead(item.id)
+      item.readFlag = 1
+      unread.value = Math.max(0, unread.value - 1)
+    } catch {
+      // 标记失败不阻塞跳转
+    }
+  }
+  if (item.link) {
+    notifyVisible.value = false
+    router.push(item.link)
+  }
+}
+
+async function readAll() {
+  try {
+    await markAllNotificationsRead()
+    notifications.value = notifications.value.map((item) => ({ ...item, readFlag: 1 }))
+    unread.value = 0
+  } catch {
+    ElMessage.warning('操作失败，请稍后重试')
+  }
+}
+
+onMounted(loadUnread)
 
 function logout() {
   auth.logout()
@@ -89,6 +154,43 @@ function logout() {
       >
         系统日志
       </el-button>
+      <el-popover
+        v-model:visible="notifyVisible"
+        placement="bottom-end"
+        :width="360"
+        :teleported="false"
+        trigger="click"
+        @show="openNotifications"
+      >
+        <template #reference>
+          <el-badge :value="unread" :hidden="unread === 0" :max="99">
+            <el-button text>通知</el-button>
+          </el-badge>
+        </template>
+        <div v-loading="notifyLoading" class="notify-panel">
+          <header>
+            <strong>通知</strong>
+            <el-button v-if="unread > 0" link type="primary" size="small" @click="readAll">
+              全部已读
+            </el-button>
+          </header>
+          <el-empty v-if="notifications.length === 0" description="暂无通知" :image-size="60" />
+          <ul v-else>
+            <li
+              v-for="item in notifications"
+              :key="item.id"
+              :class="{ unread: item.readFlag === 0 }"
+              @click="readOne(item)"
+            >
+              <div class="notify-title">
+                <strong>{{ item.title }}</strong>
+                <span>{{ item.createdAt?.slice(0, 16).replace('T', ' ') }}</span>
+              </div>
+              <p>{{ item.content }}</p>
+            </li>
+          </ul>
+        </div>
+      </el-popover>
       <el-button text @click="helpVisible = true">使用帮助</el-button>
       <el-tag v-for="role in roles" :key="role" effect="plain" round>{{ role }}</el-tag>
       <span class="user-name">{{ auth.user?.realName }}</span>
@@ -164,6 +266,62 @@ function logout() {
 .user-name {
   font-size: 14px;
   color: #35516b;
+}
+
+.notify-panel header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 8px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid #eef3f8;
+}
+
+.notify-panel ul {
+  max-height: 340px;
+  padding: 0;
+  margin: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.notify-panel li {
+  padding: 10px;
+  cursor: pointer;
+  border-radius: 8px;
+}
+
+.notify-panel li:hover {
+  background: #f4f8fc;
+}
+
+.notify-panel li.unread {
+  background: #eef7ff;
+}
+
+.notify-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.notify-title strong {
+  font-size: 13px;
+  color: #16324a;
+}
+
+.notify-title span {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: #94a8ba;
+}
+
+.notify-panel p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #5b7186;
 }
 
 @media (max-width: 900px) {

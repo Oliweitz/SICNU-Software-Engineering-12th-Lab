@@ -29,7 +29,7 @@ import org.springframework.stereotype.Component;
  *   <li>教学内容：五环节结构完整度 60% + 知识点覆盖度 40%，篇幅过短额外扣分
  *   <li>教学表达：口头禅密度 60% + 语速落点 40%
  *   <li>课堂互动：提问密度 50% + 鼓励语 30% + 纪律管理 20%
- *   <li>板书呈现：[板书] 标记次数 60% + 板书内容 40%
+ *   <li>板书呈现：[板书] 标记次数 60% + 板书内容 40%（板书截图存在时，本类权重降为 60，其余 40 由 {@code BoardEvaluator} 的字迹整洁度分贡献）
  *   <li>时间管理：各环节实测时长占比 vs 标准配比（无环节时长数据时不产出该维度）
  * </ul>
  */
@@ -38,6 +38,9 @@ public class RuleEvaluator implements Evaluator {
 
     /** 教学表达维度内本评测器所占的贡献权重（其余 40 由 AsrEvaluator 的普通话分承担） */
     private static final int EXPRESSION_WEIGHT = 60;
+
+    /** 板书维度内本评测器所占的贡献权重（其余 40 由 BoardEvaluator 的字迹整洁度分承担） */
+    private static final int BOARD_WEIGHT = 60;
 
     /** 五环节及标准时间配比（%） */
     private static final Map<String, Integer> STAGE_RATIOS =
@@ -68,7 +71,7 @@ public class RuleEvaluator implements Evaluator {
                 Dimension.CONTENT, 100,
                 Dimension.EXPRESSION, EXPRESSION_WEIGHT,
                 Dimension.INTERACTION, 100,
-                Dimension.BOARD, 100,
+                Dimension.BOARD, BOARD_WEIGHT,
                 Dimension.TIME, 100);
     }
 
