@@ -69,17 +69,17 @@ SET NAMES utf8mb4;
 --   | 教师   | 建班、管理学生、发布任务（含评分标准）、批阅试讲、查看班级统计 |
 --   | 管理员 | 用户与字典维护、题库/资源维护、评测与证书规则配置 |
 --
--- 1.3 数据对象（实体）清单（25 张表）
+-- 1.3 数据对象（实体）清单（26 张表）
 --   系统类（12）：sys_user 用户、sys_role 角色、sys_permission 权限点、
 --              sys_user_role 用户-角色、sys_role_permission 角色-权限、
 --              sys_user_permission 用户-权限覆盖、sys_user_identity 外部身份绑定、
 --              mock_sso_account 模拟学校账号（仅演示）、sys_log 系统日志、
 --              sys_dict_type 字典类型、sys_dict_item 字典项、sys_notice 站内通知
---   业务类（13）：clazz 班级、clazz_student 班级-学生、clazz_group 班级小组、
+--   业务类（14）：clazz 班级、clazz_student 班级-学生、clazz_group 班级小组、
 --           clazz_group_student 小组-学生、task 试讲任务、trial 试讲记录、
 --           evaluation_report 评测报告、review 教师批阅、certificate 达标证书、
 --           question_bank 题库、resource 资源、classroom_session 虚拟课堂会话、
---           student_behavior_event 虚拟学生行为事件
+--           student_behavior_event 虚拟学生行为事件、live_eval_record 课堂讲解实时评测记录
 --
 -- 1.4 数据量与性能假设（当前阶段）
 --   单校/单专业规模：用户 10^3 量级，任务 10^3，试讲与报告 10^4~10^5；

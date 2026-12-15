@@ -188,7 +188,7 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 │   │   └── storage/               # 文件存储抽象：StorageService + Local/MinIO 实现 + FFmpeg 转码
 │   ├── config/                    # Security / AuthProperties / DataInitializer / MyBatis-Plus / CORS / Async / Jackson
 │   ├── security/                  # JWT 工具 / 认证过滤器（加载 RBAC 权限）/ 登录用户上下文
-│   └── module/                    # 业务域分包，14 个模块
+│   └── module/                    # 业务域分包，15 个模块
 │       ├── asr/                   # 本地语音转写接口（SenseVoice sidecar 客户端）
 │       ├── dict/                  # 数据字典：全项目枚举取值的权威源（只读接口已实现）
 │       ├── user/                  # 用户与认证：登录/注册/验证码/CAS/RBAC/个人资料
@@ -198,7 +198,8 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 │       ├── evaluate/              # ⭐ AI 评测引擎：契约 + 加权聚合 + Rule/Asr/Volume/Posture/Llm 评测器
 │       ├── report/                # 评测报告查询（迭代 2，只读不计算）
 │       ├── log/                   # 系统日志：AOP 采集 + 管理员查询 / 导出 + TraceId
-│       ├── review/                # 教师批阅：评分、文字点评、覆盖更新（迭代 3，已实现）
+│       ├── review/                # 教师批阅：评分、文字/语音点评、板书字迹评分（迭代 3/5，已实现）
+│       ├── notice/                # 站内通知：薄弱项主动推送与已读状态（迭代 5，已实现）
 │       ├── resource/              # 题库、教案/板书/评分细则模板（迭代 3，已实现）
 │       ├── stats/                 # 班级看板、排行、进步曲线、成绩导出（迭代 3，已实现）
 │       ├── cert/                  # 达标证书：自动判定、HTML 生成与下载（迭代 4，已实现）
@@ -254,12 +255,15 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 | **普通话 ASR 评测链路**（迭代 5，2026-12-08） | ✅ 完成（上传 → SenseVoice 转写 → 字错率 CER → 教学表达维度权重 40 加权；`media_analysis_json` 留痕，`evaluator_type` 记 `ASR`/`HYBRID`） |
 | **音量客观评测**（迭代 5，2026-12-16） | ✅ 完成（`VolumeMetrics` 按 50ms 分帧计算响度/稳定性/削波/停顿 → `VolumeEvaluator` 以权重 20 并入教学表达；指标落 `media_analysis_json.volume`，报告页展示平均响度、起伏与停顿占比；非 16bit PCM WAV 或无人声时回退自评量表） |
 | **服务端转码 + MinIO 对象存储**（迭代 5，2026-12-16） | ✅ 完成（`MediaTranscodeService` 异步 FFmpeg：视频 → H.264/AAC MP4 + `+faststart` 解决 Safari 无法回放 WebM，音频 → 16kHz 单声道 WAV 供 ASR/音量分析；产物与原文件同目录同名，旁路探测无需加字段；`MinioStorageService` 支持 `storage.type=minio`，回放/转码按需缓存到本地；未安装 FFmpeg 时自动跳过，功能不阻断） |
+| **逐句建议**（迭代 5，2026-12-16） | ✅ 完成（`SentenceFeedbackAnalyzer`：讲稿按标点分句 → 句首锚点在 ASR 转写中顺序对齐 → 逐句字错率与建议；结果落 `media_analysis_json.sentenceFeedback`，`ReportVO` 暴露数组，报告页「逐句建议」面板逐句展示清晰/有偏差/需重点练；7 项单测） |
+| **板书字迹教师评分**（迭代 5，2026-12-16） | ✅ 完成（`review.board_score` / `board_comment`（V19 迁移）：字迹工整度由教师批阅时单独打分并可留空；`ReviewCreateRequest` 校验 0~100 与 500 字评语，`ReviewVO` 回传；批阅弹窗、学生点评列表与报告页三处展示） |
+| **薄弱项主动推送**（迭代 5，2026-12-16） | ✅ 完成（`sys_notice` 站内通知表（V20 迁移）+ `notice` 模块；报告生成后由 `WeaknessNoticeBuilder` 取低于 80 分的维度与训练话术写通知，全部达标不打扰；顶栏「通知」铃铛 + 未读角标 + 面板，点击跳转报告页；推送失败不影响提交主链路；4 项单测） |
 | **慢评测决策：显式重评测接口**（迭代 5，2026-12-08） | ✅ 完成（`POST /api/v1/trials/{id}/re-evaluate`；提交接口仍只跑规则评测，ASR 由用户显式触发；见技术方案 §6.4） |
 | **教师语音点评**（迭代 5，2026-12-08） | ✅ 完成（`review.audio_path` + `POST /reviews/{id}/audio` 上传、`GET /reviews/{id}/audio` 鉴权播放；文字与语音点评并存；`Reviews.vue` 上传与播放） |
 | **课堂氛围音**（迭代 5，2026-12-08） | ✅ 完成（`useAmbientSound` 用 Web Audio 合成教室底噪：白噪声循环 + 低通 + 低频层，可开关/调音量，无外部素材；`Classroom.vue` 工具栏接入） |
 | **大模型语义评测（可选）**（2026-12-08） | ✅ 完成（`LlmEvaluator` + `evaluate.llm.*` 开关；OpenAI 兼容接口，内容/表达/互动三维低权重加权，失败自动回退规则分） |
 | **教姿教态评测管线**（迭代 5，2026-12-08） | ✅ 算法与管线完成（`PostureMetrics` 直立度/走动/手势/朝向 + `PostureEvaluator` + `PoseEstimationClient` 可插拔）；未配置关键点服务或识别失败时，按 `selfAssessment.posture` 1~5 自评回退，未填自评则该维度不参与总分 |
-| **薄弱项与推荐题库**（迭代 5，2026-12-08） | ✅ 完成（`WeaknessAdvisor` 挑出低于 80 分的薄弱维度；学生统计接口返回 `weakDimensions` + `recommendedQuestions`，`Stats.vue` 展示；仍不做主动推送，符合降级口径） |
+| **薄弱项与推荐题库**（迭代 5，2026-12-08） | ✅ 完成（`WeaknessAdvisor` 挑出低于 80 分的薄弱维度；学生统计接口返回 `weakDimensions` + `recommendedQuestions`，`Stats.vue` 展示；2026-12-16 起同源话术另经 `sys_notice` 主动推送，见上一行「薄弱项主动推送」） |
 | **小组训练**（迭代 5，2026-12-08） | ✅ 完成（`clazz_group` / `clazz_group_student` 建组与成员维护；`task.group_id` 指定小组；学生端只看到「全班任务 + 本组任务」，提交试讲也校验小组归属；`Classes.vue` 小组抽屉 + `Tasks.vue` 指定小组） |
 | **CI 流水线**（横切，2026-12-08 / 更新于 2026-12-14） | ✅ 完成（`.github/workflows/ci.yml`：spotless + `mvn verify`（含 JaCoCo 覆盖率门禁）+ 前端 `npm run lint` + 构建 + Trivy 依赖扫描，HIGH 门禁、CRITICAL 报告；对应安全报告 §3.1 方案 C） |
 | **教师批阅**（迭代 3） | ✅ 完成（review 模块 + `Reviews.vue`；教师评分 / 文字点评，报告页展示教师点评） |
