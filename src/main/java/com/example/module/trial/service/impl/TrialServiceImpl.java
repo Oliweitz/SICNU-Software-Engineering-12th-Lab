@@ -639,6 +639,7 @@ public class TrialServiceImpl implements TrialService {
                 .asrTranscript(existingAsrText(report.getMediaAnalysisJson()))
                 .asrCer(existingAsrCer(report.getMediaAnalysisJson()))
                 .asrNote(existingAsrNote(report.getMediaAnalysisJson()))
+                .volume(nestedObject(report.getMediaAnalysisJson(), "volume"))
                 .liveEvaluation(nestedObject(report.getMediaAnalysisJson(), "liveEvaluation"))
                 .classroomBehavior(nestedObject(report.getMediaAnalysisJson(), "classroomBehavior"))
                 .build();

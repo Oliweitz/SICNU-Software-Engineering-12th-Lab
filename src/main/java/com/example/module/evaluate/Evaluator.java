@@ -36,9 +36,11 @@ public interface Evaluator {
      *   <li>{@code RuleEvaluator} → {@code {CONTENT:100, EXPRESSION:60, INTERACTION:100, BOARD:100,
      *       TIME:100}}
      *   <li>{@code AsrEvaluator} → {@code {EXPRESSION:40}}
+     *   <li>{@code VolumeEvaluator} → {@code {EXPRESSION:20}}
      * </ul>
      *
-     * 则教学表达 = 文本分 × 60% + 普通话分 × 40%;若 ASR 未接入,自动回退为文本分 × 100%。
+     * 则教学表达 = 文本分 60 + 普通话分 40 + 音量分 20,归一化为 50% / 33% / 17%;若 ASR 或音量分析未产出,
+     * 引擎按剩余权重自动回退。
      *
      * @return 维度到贡献权重的映射，不得为空
      */

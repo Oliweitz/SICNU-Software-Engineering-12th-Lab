@@ -219,6 +219,10 @@ function numText(value: number | null | undefined, digits = 1) {
   return value == null ? '—' : value.toFixed(digits)
 }
 
+function percentText(value: number | null | undefined) {
+  return value == null ? '—' : `${(value * 100).toFixed(1)}%`
+}
+
 function renderChart() {
   if (!chartRef.value || !report.value) return
   if (!chart) {
@@ -402,6 +406,14 @@ onBeforeUnmount(() => {
                 <span>字错率 {{ cerLabel }}</span>
               </header>
               <p>{{ report.asrTranscript }}</p>
+            </div>
+            <div v-if="report.volume" class="volume-metrics">
+              <span>平均响度 <strong>{{ numText(report.volume.averageDb, 1) }}</strong> dBFS</span>
+              <span>音量起伏 <strong>{{ numText(report.volume.stabilityDb, 1) }}</strong> dB</span>
+              <span>停顿占比 <strong>{{ percentText(report.volume.silenceRatio) }}</strong></span>
+              <span v-if="(report.volume.clippingRatio ?? 0) > 0.01">
+                削波 <strong>{{ percentText(report.volume.clippingRatio) }}</strong>
+              </span>
             </div>
           </div>
         </section>
@@ -832,6 +844,23 @@ onBeforeUnmount(() => {
   line-height: 1.7;
   color: #6a8095;
   white-space: pre-wrap;
+}
+
+.volume-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 10px 14px;
+  background: #f7fafc;
+  border: 1px solid #e6eef5;
+  border-radius: 10px;
+  font-size: 12px;
+  color: #6a8095;
+}
+
+.volume-metrics strong {
+  font-weight: 600;
+  color: #35516b;
 }
 
 .live-panel {

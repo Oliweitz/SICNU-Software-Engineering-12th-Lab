@@ -191,7 +191,7 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 │       ├── clazz/                 # 班级、课程、成员关系（迭代 1，已实现）
 │       ├── task/                  # 试讲任务发布与领取（迭代 2，已实现）
 │       ├── trial/                 # 试讲提交 + 音视频上传/回放 + 重评测（迭代 2/5，已实现）
-│       ├── evaluate/              # ⭐ AI 评测引擎：契约 + 加权聚合 + RuleEvaluator + AsrEvaluator(CER)
+│       ├── evaluate/              # ⭐ AI 评测引擎：契约 + 加权聚合 + Rule/Asr/Volume/Posture/Llm 评测器
 │       ├── report/                # 评测报告查询（迭代 2，只读不计算）
 │       ├── log/                   # 系统日志：AOP 采集 + 管理员查询 / 导出 + TraceId
 │       ├── review/                # 教师批阅：评分、文字点评、覆盖更新（迭代 3，已实现）
@@ -248,6 +248,7 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 | **媒体下载与账号治理缺陷修复**（2026-12-16） | ✅ 完成（`MediaStreamWriter` + `HttpRangeSupport`：音视频/语音点评/资源附件统一下载出口，支持 200/206/416 与 `Accept-Ranges`，`Content-Disposition` 按 UTF-8 编码中文名并加 `nosniff`；新增 `POST /users/{id}/restore` 恢复逻辑删除用户、`includeDeleted` 分页；`clazz:read` 补授学生并由 `ClazzController` 真正校验（V18 增量脚本）；CORS 白名单抽为 `app.cors.allowed-origin-patterns` 可配） |
 | **端内录制 + 画中画合成**（迭代 5 补全，2026-12-16） | ✅ 完成（`TrialRecorder.vue`：摄像头 + 麦克风采集，canvas 合成「人像小窗 / 左右分屏 / 仅人像 / 仅屏幕」四布局，支持屏幕共享与板书白板，MediaRecorder 输出 WebM、10 分钟上限、上传进度与失败重试；`TrialSubmit.vue` 提供「上传文件 / 在线录制」双路径；需 HTTPS 或 localhost，Safari 请走文件上传） |
 | **普通话 ASR 评测链路**（迭代 5，2026-12-08） | ✅ 完成（上传 → SenseVoice 转写 → 字错率 CER → 教学表达维度权重 40 加权；`media_analysis_json` 留痕，`evaluator_type` 记 `ASR`/`HYBRID`） |
+| **音量客观评测**（迭代 5，2026-12-16） | ✅ 完成（`VolumeMetrics` 按 50ms 分帧计算响度/稳定性/削波/停顿 → `VolumeEvaluator` 以权重 20 并入教学表达；指标落 `media_analysis_json.volume`，报告页展示平均响度、起伏与停顿占比；非 16bit PCM WAV 或无人声时回退自评量表） |
 | **慢评测决策：显式重评测接口**（迭代 5，2026-12-08） | ✅ 完成（`POST /api/v1/trials/{id}/re-evaluate`；提交接口仍只跑规则评测，ASR 由用户显式触发；见技术方案 §6.4） |
 | **教师语音点评**（迭代 5，2026-12-08） | ✅ 完成（`review.audio_path` + `POST /reviews/{id}/audio` 上传、`GET /reviews/{id}/audio` 鉴权播放；文字与语音点评并存；`Reviews.vue` 上传与播放） |
 | **课堂氛围音**（迭代 5，2026-12-08） | ✅ 完成（`useAmbientSound` 用 Web Audio 合成教室底噪：白噪声循环 + 低通 + 低频层，可开关/调音量，无外部素材；`Classroom.vue` 工具栏接入） |
@@ -357,21 +358,24 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 
 - `Dimension` 枚举——六维标识的**唯一权威定义**，消灭魔法字符串
 - `Evaluator` 贡献契约——`Map<Dimension,Integer> contributions()` 声明负责的维度及**维度内贡献权重**，
-  支持多个评测器共同贡献同一维度（如「教学表达」= 文本规则 60% + 普通话 ASR 40%）
+  支持多个评测器共同贡献同一维度（如「教学表达」= 文本规则 60 + 普通话 ASR 40 + 音量分析 20，归一化为 50% / 33% / 17%）
 - `EvaluationEngine` 加权聚合——评测器缺失时**按剩余权重自动归一化**，
   这正是「ASR 不可用时回退纯文本分」的实现机制，引擎无需为此写特判
 - 评测相关单元测试：引擎 19 项（加权合并、权重归一化、契约校验、未评测判定）
   + `RuleEvaluator` 3 项（五维产出、无时长不产出时间维度、空稿问题定位）
   + `CerCalculator` 7 项（归一化、替换/插入/删除、空参考、标点差异不计错）
   + `AsrEvaluator` 5 项（无音频/未启用降级、非 WAV 写入 asrNote、CER 档位、贡献权重契约）
+  + `VolumeMetrics` 8 项（正常/偏低/削波/起伏/停顿/立体声/短音频与非 WAV 降级）
+  + `VolumeEvaluator` 6 项（客观分优先、自评兜底、读取失败兜底、贡献权重契约）
   + `RubricValidator` 5 项（合法 dimensions、空数组、未知维度、非正权重、重复维度）
   + `LlmEvaluator` 8 项、`PostureEvaluator` 13 项、`PostureMetrics` 与 `WeaknessAdvisor` 11 项、
   `WeaknessQuestionMatcher` 3 项（薄弱维度题型映射、单维度限额与补足、空输入）；
   另加证书规则 3 项、虚拟课堂脚本 3 项、日志 13 项（分区/脱敏/编解码/导出冒烟等）、
   存储 9 项（白名单/体积上限/路径穿越/资源附件白名单）、媒体存储 2 项（扩展名/Content-Type）、小组任务可见性 2 项、令牌版本校验 2 项、缓存 7 项、直播 3 项、远程评测客户端 5 项、语音点评媒体存储 1 项、日志异步管道 4 项与课堂讲解实时评测 5 项（含持久化幂等）等；全项目当前 **176 项单元测试**（含 15 条接口契约共 191 项）通过
 
-> `RuleEvaluator`、`AsrEvaluator`、`LlmEvaluator` 已落地；`PostureEvaluator`
+> `RuleEvaluator`、`AsrEvaluator`、`VolumeEvaluator`、`LlmEvaluator` 已落地；`PostureEvaluator`
 > 已实现关键点客观分析管线，未配置关键点服务时按自评量表回退，视频关键点服务待部署。
+> 教学表达四要素（普通话 / 语速 / 口头禅 / 音量）均已具备客观或规则来源，自评量表只作兜底。
 
 ## 开发约定（摘要）
 
