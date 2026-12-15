@@ -16,6 +16,10 @@ export interface Review {
   teacherName: string | null
   score: number
   comment: string | null
+  /** 板书字迹评分（0~100，教师未单独评分时为 null） */
+  boardScore?: number | null
+  /** 板书字迹评语 */
+  boardComment?: string | null
   /** 是否附有教师语音点评 */
   hasAudio?: boolean
   /** 语音播放地址（形如 /api/v1/reviews/12/audio，需带 Authorization 头，不能直接作为 audio src） */
@@ -27,6 +31,10 @@ export interface ReviewCreateRequest {
   trialId: number
   score: number
   comment?: string | null
+  /** 板书字迹评分（可留空表示本次不单独评分） */
+  boardScore?: number | null
+  /** 板书字迹评语（可留空） */
+  boardComment?: string | null
 }
 
 export async function listReviews(params: {

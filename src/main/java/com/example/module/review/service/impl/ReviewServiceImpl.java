@@ -106,6 +106,15 @@ public class ReviewServiceImpl implements ReviewService {
         review.setScore(request.getScore().setScale(1, RoundingMode.HALF_UP));
         review.setComment(
                 StringUtils.hasText(request.getComment()) ? request.getComment().trim() : null);
+        // 板书字迹：可空，留空即视为本次不评（与 comment 一样走 MyBatis-Plus 默认非空更新策略）
+        review.setBoardScore(
+                request.getBoardScore() == null
+                        ? null
+                        : request.getBoardScore().setScale(1, RoundingMode.HALF_UP));
+        review.setBoardComment(
+                StringUtils.hasText(request.getBoardComment())
+                        ? request.getBoardComment().trim()
+                        : null);
     }
 
     @Override
@@ -310,6 +319,8 @@ public class ReviewServiceImpl implements ReviewService {
                 .teacherName(studentName(teacher))
                 .score(review.getScore())
                 .comment(review.getComment())
+                .boardScore(review.getBoardScore())
+                .boardComment(review.getBoardComment())
                 .hasAudio(StringUtils.hasText(review.getAudioPath()))
                 .audioUrl(
                         StringUtils.hasText(review.getAudioPath())

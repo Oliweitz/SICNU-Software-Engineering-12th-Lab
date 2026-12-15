@@ -531,6 +531,8 @@ CREATE TABLE review (
     score      DECIMAL(5, 1) NOT NULL COMMENT '教师评分（0.0~100.0）',
     comment    TEXT          DEFAULT NULL COMMENT '文字点评',
     audio_path VARCHAR(255)  DEFAULT NULL COMMENT '语音点评音频相对路径（迭代 5，可空；NULL 表示仅文字点评）',
+    board_score   DECIMAL(5, 1) DEFAULT NULL COMMENT '板书字迹评分（0.0~100.0，可空表示教师未单独评分；技术方案 §2.5 4.5）',
+    board_comment VARCHAR(500)  DEFAULT NULL COMMENT '板书字迹评语（可空）',
     created_at DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '批阅时间',
     updated_at DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     deleted    TINYINT       NOT NULL DEFAULT 0 COMMENT '逻辑删除：0 正常 / 1 已删除',

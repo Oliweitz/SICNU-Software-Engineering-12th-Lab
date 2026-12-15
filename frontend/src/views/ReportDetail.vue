@@ -659,9 +659,15 @@ onBeforeUnmount(() => {
               <header>
                 <strong>{{ review.teacherName }}</strong>
                 <el-tag type="success" size="small">{{ review.score.toFixed(1) }} 分</el-tag>
+                <el-tag v-if="review.boardScore != null" size="small" effect="plain">
+                  板书字迹 {{ review.boardScore.toFixed(1) }} 分
+                </el-tag>
                 <span>{{ review.createdAt }}</span>
               </header>
               <p>{{ review.comment || '教师未填写文字点评' }}</p>
+              <p v-if="review.boardComment" class="review-board">
+                板书字迹评语：{{ review.boardComment }}
+              </p>
               <audio
                 v-if="reviewAudioUrls[review.id]"
                 :src="reviewAudioUrls[review.id]"
@@ -1165,6 +1171,14 @@ onBeforeUnmount(() => {
   font-size: 12px;
   line-height: 1.65;
   color: #6a8095;
+}
+
+.review-item p.review-board {
+  padding: 6px 10px;
+  color: #4a647b;
+  background: #f7fafc;
+  border-left: 3px solid #2fa5a5;
+  border-radius: 6px;
 }
 
 .issue-groups {

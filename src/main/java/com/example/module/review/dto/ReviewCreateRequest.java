@@ -21,4 +21,13 @@ public class ReviewCreateRequest {
 
     @Size(max = 5000, message = "评语不能超过 5000 字")
     private String comment;
+
+    /** 板书字迹评分（可空，0.0~100.0；技术方案 §2.5 4.5「字迹工整走教师评分」） */
+    @DecimalMin(value = "0.0", message = "板书字迹评分不能低于 0")
+    @DecimalMax(value = "100.0", message = "板书字迹评分不能高于 100")
+    private BigDecimal boardScore;
+
+    /** 板书字迹评语（可空） */
+    @Size(max = 500, message = "板书评语不能超过 500 字")
+    private String boardComment;
 }

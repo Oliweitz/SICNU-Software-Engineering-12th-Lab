@@ -33,6 +33,16 @@ public class Review {
      */
     private String audioPath;
 
+    /**
+     * 板书字迹评分（0.0~100.0，可空）
+     *
+     * <p>对应题目需求 4.5：板书/PPT 的结构交给规则引擎，字迹工整只能由教师判定； NULL 表示本次未单独评板书。
+     */
+    private BigDecimal boardScore;
+
+    /** 板书字迹评语（可空） */
+    private String boardComment;
+
     private LocalDateTime createdAt;
 
     private LocalDateTime updatedAt;
