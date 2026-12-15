@@ -35,6 +35,18 @@ public final class WeaknessAdvisor {
     private WeaknessAdvisor() {}
 
     /**
+     * 维度 → 训练建议话术
+     *
+     * <p>统计页的薄弱项列表与站内通知推送（{@code WeaknessNoticeBuilder}）共用同一份话术，避免两处漂移。
+     *
+     * @param key 维度标识（{@code Dimension#getKey()}）
+     * @return 该维度的建议；未知维度返回通用建议
+     */
+    public static String tipOf(String key) {
+        return TIPS.getOrDefault(key, "针对该维度加强练习");
+    }
+
+    /**
      * 分析薄弱维度
      *
      * @param dimensions 学生各维度均分（可为空）
@@ -64,8 +76,7 @@ public final class WeaknessAdvisor {
                                                         + "，低于 "
                                                         + (int) WEAKNESS_THRESHOLD
                                                         + " 分待提高线；建议："
-                                                        + TIPS.getOrDefault(
-                                                                dimension.getKey(), "针对该维度加强练习"))));
+                                                        + tipOf(dimension.getKey()))));
         return weaknesses;
     }
 

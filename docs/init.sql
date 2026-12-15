@@ -69,12 +69,12 @@ SET NAMES utf8mb4;
 --   | 教师   | 建班、管理学生、发布任务（含评分标准）、批阅试讲、查看班级统计 |
 --   | 管理员 | 用户与字典维护、题库/资源维护、评测与证书规则配置 |
 --
--- 1.3 数据对象（实体）清单（24 张表）
---   系统类（11）：sys_user 用户、sys_role 角色、sys_permission 权限点、
+-- 1.3 数据对象（实体）清单（25 张表）
+--   系统类（12）：sys_user 用户、sys_role 角色、sys_permission 权限点、
 --              sys_user_role 用户-角色、sys_role_permission 角色-权限、
 --              sys_user_permission 用户-权限覆盖、sys_user_identity 外部身份绑定、
 --              mock_sso_account 模拟学校账号（仅演示）、sys_log 系统日志、
---              sys_dict_type 字典类型、sys_dict_item 字典项
+--              sys_dict_type 字典类型、sys_dict_item 字典项、sys_notice 站内通知
 --   业务类（13）：clazz 班级、clazz_student 班级-学生、clazz_group 班级小组、
 --           clazz_group_student 小组-学生、task 试讲任务、trial 试讲记录、
 --           evaluation_report 评测报告、review 教师批阅、certificate 达标证书、
@@ -786,6 +786,26 @@ CREATE TABLE live_eval_record (
     KEY idx_user_finished (user_id, finished_at),
     KEY idx_trial (trial_id)
 ) ENGINE = InnoDB COMMENT ='课堂讲解实时评测记录表（实时语音识别 + 姿态识别）';
+
+-- 24. 站内通知表：薄弱项主动推送等业务提醒（题目需求 9.2）
+--     站内消息只面向接收人本人，读写接口一律按 user_id 收敛（无跨用户可见性）
+CREATE TABLE sys_notice (
+    id         BIGINT        NOT NULL AUTO_INCREMENT COMMENT '主键',
+    user_id    BIGINT        NOT NULL COMMENT '接收人 id（sys_user.id）',
+    title      VARCHAR(120)  NOT NULL COMMENT '通知标题',
+    content    VARCHAR(1000) NOT NULL COMMENT '通知正文（薄弱项维度与训练建议）',
+    ref_id     BIGINT        DEFAULT NULL COMMENT '关联业务 id（试讲 id，前端据此跳转评测报告）',
+    read_flag  TINYINT       NOT NULL DEFAULT 0 COMMENT '已读标记：0 未读 / 1 已读',
+    read_at    DATETIME      DEFAULT NULL COMMENT '阅读时间（NULL 表示未读）',
+    created_at DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    updated_at DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    deleted    TINYINT       NOT NULL DEFAULT 0 COMMENT '逻辑删除：0 正常 / 1 已删除',
+    PRIMARY KEY (id),
+    -- 服务查询：未读数角标 + 只看未读列表（最左前缀同时覆盖「按用户查全部」）
+    KEY idx_user_read (user_id, read_flag, created_at),
+    -- 服务查询：按用户按时间倒序分页（与上面的最左前缀互补，单独支撑排序）
+    KEY idx_user_created (user_id, created_at)
+) ENGINE = InnoDB COMMENT ='站内通知表（薄弱项推送等业务提醒）';
 
 -- ------------------------------------------------------------
 -- 5.4 种子数据（演示用，迭代 2 起逐步补充）

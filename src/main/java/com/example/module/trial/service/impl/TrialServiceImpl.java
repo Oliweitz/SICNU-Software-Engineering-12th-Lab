@@ -25,6 +25,7 @@ import com.example.module.evaluate.EvaluationResult;
 import com.example.module.evaluate.IssueItem;
 import com.example.module.evaluate.TrialContext;
 import com.example.module.evaluate.client.EvaluationClient;
+import com.example.module.notice.service.NoticeService;
 import com.example.module.review.entity.Review;
 import com.example.module.review.mapper.ReviewMapper;
 import com.example.module.task.entity.Task;
@@ -99,6 +100,8 @@ public class TrialServiceImpl implements TrialService {
     private final ReviewMapper reviewMapper;
 
     private final CertificateService certificateService;
+
+    private final NoticeService noticeService;
 
     private final EvaluationClient evaluationClient;
 
@@ -214,9 +217,20 @@ public class TrialServiceImpl implements TrialService {
             // 证书颁发失败不应回滚试讲与评测报告
             log.warn("证书自动颁发失败: trialId={}, studentId={}", trial.getId(), trial.getStudentId(), e);
         }
+        pushWeaknessNotice(trial, task, result);
 
         SysUser student = userMapper.selectById(current.getId());
         return toReportVO(report, trial, task, student);
+    }
+
+    /**
+     * 报告生成后推送薄弱项通知（技术方案 §2.5 9.2）
+     *
+     * <p>只在存在低于待提高线的维度时落一条站内通知；推送失败由 {@code NoticeService} 内部吞掉并记 WARN， 不影响试讲提交与报告落库。
+     */
+    private void pushWeaknessNotice(Trial trial, Task task, EvaluationResult result) {
+        noticeService.pushWeakness(
+                trial.getStudentId(), trial.getId(), task.getTitle(), result.getDimensions());
     }
 
     /** 评测或落报告失败时物理删除刚插入的试讲记录，允许用户重试且不占用唯一键 */
@@ -357,6 +371,7 @@ public class TrialServiceImpl implements TrialService {
         } catch (Exception e) {
             log.warn("证书自动颁发失败: trialId={}, studentId={}", trial.getId(), trial.getStudentId(), e);
         }
+        pushWeaknessNotice(trial, task, result);
 
         log.info(
                 "试讲重新评测完成：trialId={}, evaluators={}, totalScore={}",
