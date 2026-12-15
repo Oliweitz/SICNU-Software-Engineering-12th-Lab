@@ -22,8 +22,13 @@ public interface UserService {
     /** 修改真实姓名、专业、年级（专业 / 年级须为字典启用项） */
     UserProfileVO updateProfile(Long userId, UserProfileUpdateRequest request);
 
-    /** 管理员分页查询用户（登录名 / 真实姓名模糊搜索，附带角色码列表） */
-    PageResult<UserSummaryVO> pageUsers(String keyword, long pageNum, long pageSize);
+    /**
+     * 管理员分页查询用户（登录名 / 真实姓名模糊搜索，附带角色码列表）
+     *
+     * @param includeDeleted 是否同时返回已逻辑删除的账号（默认 false，仅看在用账号）
+     */
+    PageResult<UserSummaryVO> pageUsers(
+            String keyword, long pageNum, long pageSize, boolean includeDeleted);
 
     /** 管理员新建用户（密码 BCrypt 存储，角色为空时默认 STUDENT） */
     UserSummaryVO createUser(UserCreateRequest request);
@@ -39,4 +44,17 @@ public interface UserService {
 
     /** 管理员删除用户（逻辑删除，同时清理角色与权限覆盖关系；不允许删除自己） */
     void deleteUser(Long userId, Long operatorId);
+
+    /**
+     * 管理员恢复一个已逻辑删除的用户
+     *
+     * <p>只允许恢复 {@code deleted = 1} 的账号；恢复后该用户可以重新登录。
+     *
+     * <p><b>角色关系取舍</b>：{@link #deleteUser} 在删除时物理清除了 {@code sys_user_role} 与 {@code
+     * sys_user_permission}，被清掉的角色组合无法自动还原。恢复时统一按最小权限恢复为 {@code
+     * STUDENT}，个性化权限覆盖一律不恢复（避免把管理员越权授权「复活」）；若该账号原本是教师或管理员， 需管理员在「分配角色」中重新授予。
+     *
+     * @param userId 目标用户 id
+     */
+    void restoreUser(Long userId);
 }

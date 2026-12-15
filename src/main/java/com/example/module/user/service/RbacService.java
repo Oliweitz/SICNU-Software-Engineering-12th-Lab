@@ -55,9 +55,10 @@ public interface RbacService {
      * 管理员分页查询用户及其授权摘要（角色、有效权限数、覆盖数）
      *
      * @param keyword 登录名 / 真实姓名模糊搜索，可为空
+     * @param includeDeleted 是否同时返回已逻辑删除的账号（默认 false）；已删除账号的角色关系已被清理， 摘要中的角色与权限数通常为 0
      */
     PageResult<UserPermissionSummaryVO> pageUserAuthorities(
-            String keyword, long pageNum, long pageSize);
+            String keyword, long pageNum, long pageSize, boolean includeDeleted);
 
     /** 管理员查看某用户逐权限点的角色基线、用户覆盖与最终结果 */
     UserPermissionDetailVO getUserPermissionDetail(Long userId);

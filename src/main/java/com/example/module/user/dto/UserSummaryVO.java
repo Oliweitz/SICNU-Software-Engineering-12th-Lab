@@ -25,5 +25,8 @@ public class UserSummaryVO {
     /** 角色码列表（STUDENT / TEACHER / ADMIN） */
     private List<String> roles;
 
+    /** 是否已逻辑删除（仅 includeDeleted=true 的列表可能出现 true） */
+    private Boolean deleted;
+
     private LocalDateTime createdAt;
 }

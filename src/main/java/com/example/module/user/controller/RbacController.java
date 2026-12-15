@@ -92,11 +92,13 @@ public class RbacController {
     public Result<PageResult<UserPermissionSummaryVO>> users(
             @RequestParam(required = false) String keyword,
             @RequestParam(defaultValue = "1") long pageNum,
-            @RequestParam(defaultValue = "10") long pageSize) {
+            @RequestParam(defaultValue = "10") long pageSize,
+            @RequestParam(defaultValue = "false") boolean includeDeleted) {
         if (pageNum < 1 || pageSize < 1 || pageSize > 100) {
             throw new BizException(ResultCode.BAD_REQUEST, "分页参数不合法：pageNum≥1，1≤pageSize≤100");
         }
-        return Result.ok(rbacService.pageUserAuthorities(keyword, pageNum, pageSize));
+        return Result.ok(
+                rbacService.pageUserAuthorities(keyword, pageNum, pageSize, includeDeleted));
     }
 
     /** 某用户逐权限点授权详情（管理员） */

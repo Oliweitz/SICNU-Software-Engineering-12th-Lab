@@ -91,7 +91,7 @@ RBAC 直接涉及 6 张表（`docs/init.sql` 5.3）：
 | 权限点 | STUDENT | TEACHER | ADMIN |
 |---|---|---|---|
 | `user:read` / `user:manage` | — | — | ✅ |
-| `clazz:read` / `clazz:manage` | — | ✅ | ✅ |
+| `clazz:read` / `clazz:manage` | ✅ | ✅ | ✅ |
 | `task:read` | ✅ | ✅ | ✅ |
 | `task:manage` | — | ✅ | ✅ |
 | `trial:submit` | ✅ | — | ✅ |
@@ -107,7 +107,7 @@ RBAC 直接涉及 6 张表（`docs/init.sql` 5.3）：
 | `permission:manage` | — | — | ✅ |
 | `log:read` / `log:export` | — | — | ✅ |
 
-授权数量：**STUDENT 7 / TEACHER 10 / ADMIN 21**（`init.sql` 种子：角色 3 行、权限点 21 行、授权 38 行），由 `RbacSeedConsistencyTest#rolePermissionCounts` 断言。
+授权数量：**STUDENT 8 / TEACHER 10 / ADMIN 21**（`init.sql` 种子：角色 3 行、权限点 21 行、授权 39 行），由 `RbacSeedConsistencyTest#rolePermissionCounts` 断言。学生侧的 `clazz:read` 于 V18 补齐——此前班级读接口只要求登录，权限点处于"空转"状态，现已由 `ClazzController` 的 `hasAnyAuthority(clazz:read, clazz:manage)` 真正落地。
 
 ## 4. 权限计算规则
 
@@ -188,7 +188,7 @@ RBAC 直接涉及 6 张表（`docs/init.sql` 5.3）：
 
 | 模块 | 端点权限码 |
 |---|---|
-| `clazz` / `clazz_group` | `clazz:manage`；查询类为 `clazz:read` 或已登录 |
+| `clazz` / `clazz_group` | `clazz:manage`；查询类为 `clazz:read` 或 `clazz:manage`（学生已持有 `clazz:read`，Service 层再按身份裁剪可见范围） |
 | `task` | 查询 `task:read`；建/改/关/删 `task:manage` |
 | `trial` | 提交/上传 `trial:submit`；查看/下载 `trial:read` |
 | `review` | 提交点评 `review:manage`；查看 `trial:read` |
@@ -227,12 +227,13 @@ RBAC 直接涉及 6 张表（`docs/init.sql` 5.3）：
 
 | 方法 | 路径 | 权限要求 | 说明 |
 |---|---|---|---|
-| GET | `/users` | `user:read` | 用户分页（`keyword`、`pageNum`、`pageSize≤100`），带角色码 |
+| GET | `/users` | `user:read` | 用户分页（`keyword`、`pageNum`、`pageSize≤100`、`includeDeleted`），带角色码与 `deleted` 标记 |
 | POST | `/users` | `user:manage` | 新建用户；`PasswordPolicy` 校验 + BCrypt，角色为空默认 `STUDENT` |
 | PUT | `/users/{id}` | `user:manage` | 修改真实姓名 / 专业 / 年级 / 手机 / 邮箱 |
 | PUT | `/users/{id}/password` | `user:manage` | 管理员重置密码，`token_version` +1 → 该用户旧令牌立即失效 |
 | PUT | `/users/{id}/roles` | `user:manage` | 整体替换角色，**不能调整自己** |
 | DELETE | `/users/{id}` | `user:manage` | 逻辑删除并清理 `sys_user_role` / `sys_user_permission`，**不能删除自己** |
+| POST | `/users/{id}/restore` | `user:manage` | 恢复逻辑删除用户；角色关系已被清除，恢复后统一重置为 `STUDENT`，个性化覆盖不还原 |
 | GET | `/dicts/{dictType}/items` | `dict:read` | 该字典全部项（含停用），供管理页回显 |
 | POST/PUT/DELETE | `/dicts`、`/dicts/{dictType}`、`/dicts/{dictType}/items/**` | `dict:manage` | 字典类型与字典项的增删改（详见《技术方案》§7） |
 

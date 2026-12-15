@@ -949,12 +949,13 @@ INSERT INTO sys_permission (id, perm_code, perm_name, module, perm_type, sort_no
 (21, 'log:export',        '导出系统日志',   'log',      'API', 21);
 
 -- RBAC 种子：角色-权限授权
---   STUDENT：只读任务/试讲/报告/资源/证书 + 提交试讲 + 个人统计
---   TEACHER：在 STUDENT 的只读能力基础上，增加班级/任务/批阅管理与班级统计
---   ADMIN  ：持有全部权限点（含权限维护与全局统计），用于后台管理
+--   STUDENT：只读班级/任务/试讲/报告/资源/证书 + 提交试讲 + 个人统计（8 个权限点）
+--   TEACHER：在 STUDENT 的只读能力基础上，增加班级/任务/批阅管理与班级统计（10 个权限点）
+--   ADMIN  ：持有全部权限点（含权限维护与全局统计），用于后台管理（21 个权限点）
+--   角色授权合计 39 行（8 + 10 + 21）
 INSERT INTO sys_role_permission (role_id, permission_id) VALUES
--- STUDENT
-(1, 5), (1, 7), (1, 8), (1, 9), (1, 11), (1, 15), (1, 18),
+-- STUDENT（V18 起补入 clazz:read，读接口要求该权限点）
+(1, 3), (1, 5), (1, 7), (1, 8), (1, 9), (1, 11), (1, 15), (1, 18),
 -- TEACHER
 (2, 3), (2, 4), (2, 5), (2, 6), (2, 8), (2, 9), (2, 10), (2, 11), (2, 16), (2, 18),
 -- ADMIN（全部 21 个权限点）
@@ -987,6 +988,9 @@ INSERT INTO resource (type, subject, title, content) VALUES
 --     月度分区（PK 调整为 (id, created_at)），新增 log:export 权限点；分区由应用
 --     SysLogPartitionManager 自动预建与过期清理，默认保留 180 天。存量环境执行
 --     docs/migration/V9__log_ops.sql。
+--     V18（2026-12-15）班级读接口落地 clazz:read：STUDENT 补授 permission_id=3，
+--     角色授权合计由 38 行变为 39 行。存量环境执行
+--     docs/migration/V18__clazz_read_for_student.sql。
 -- ------------------------------------------------------------
 
 -- ============================================================
@@ -1172,7 +1176,7 @@ SELECT 'evaluation_report.evaluator_type 存在字典外取值', id, evaluator_t
 --   鉴权判据是权限码（sys_permission.perm_code），接口用 @PreAuthorize("hasAuthority('task:manage')")，
 --   前端菜单/按钮用 GET /api/v1/rbac/me 返回的权限码集合控制显隐；禁止在业务代码里写死角色判断。
 --   角色码 ROLE_xxx 也注入 Spring Security（便于 hasRole 兜底），但仅作粗粒度控制。
---   授权最小化：STUDENT 只读自有数据 + 提交试讲；TEACHER 增加班级/任务/批阅；ADMIN 持有全部权限点。
+--   授权最小化：STUDENT 只读班级与自有数据 + 提交试讲；TEACHER 增加班级/任务/批阅；ADMIN 持有全部权限点。
 --   越权排查：按 sys_role_permission 反查「某权限点被哪些角色持有」（idx_permission_id）。
 -- ============================================================
 -- 脚本结束

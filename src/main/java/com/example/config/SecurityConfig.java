@@ -50,6 +50,8 @@ public class SecurityConfig {
 
     private final ObjectMapper objectMapper;
 
+    private final CorsProperties corsProperties;
+
     /** BCrypt 密码编码器（sys_user.password 以 BCrypt 存储，见 docs/init.sql） */
     @Bean
     public PasswordEncoder passwordEncoder() {
@@ -57,16 +59,17 @@ public class SecurityConfig {
     }
 
     /**
-     * 跨域配置（与 WebConfig 的开发期放行口径一致）
+     * 跨域配置（与 WebConfig 共用 {@link CorsProperties} 的同一份来源白名单）
      *
      * <p>Security 过滤器链在 DispatcherServlet 之前执行，必须在安全层登记 CORS， 否则预检请求会在 MVC 配置生效前被认证拦截。
      */
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
-        // 开发期同时放行 localhost 与 127.0.0.1：Vite 用 --host 127.0.0.1 启动时
+        // 默认同时放行 localhost 与 127.0.0.1：Vite 用 --host 127.0.0.1 启动时
         // 浏览器会在 PUT/POST 上携带 Origin: http://127.0.0.1:5173，只放行 localhost 会被判为非法 CORS。
-        config.setAllowedOriginPatterns(List.of("http://localhost:*", "http://127.0.0.1:*"));
+        // 局域网演示（如 http://192.168.1.20:5173）通过 app.cors.allowed-origin-patterns 追加。
+        config.setAllowedOriginPatterns(corsProperties.getAllowedOriginPatterns());
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("*"));
         config.setAllowCredentials(true);
