@@ -29,18 +29,24 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 班级管理接口（UC-T01 管理班级 / UC-S02 加入班级，见 docs/技术方案.md §7）
  *
- * <p>查询接口按当前用户身份裁剪可见范围（管理员全部 / 教师自己的班 / 学生已加入的班）， 写接口统一要求 {@code clazz:manage} 权限，并由 Service
- * 再次校验班级归属。
+ * <p>查询接口要求 {@code clazz:read}（或 {@code clazz:manage}）并按当前用户身份裁剪可见范围 （管理员全部 / 教师自己的班 / 学生已加入的班），
+ * 写接口统一要求 {@code clazz:manage} 权限，并由 Service 再次校验班级归属。
  */
 @RestController
 @RequestMapping("/api/v1/clazzes")
 @RequiredArgsConstructor
 public class ClazzController {
 
+    /** 读接口鉴权表达式：持有 clazz:read 或 clazz:manage 均放行（管理员只授 manage 也应能查看班级） */
+    private static final String READ_OR_MANAGE =
+            "hasAnyAuthority(T(com.example.common.constants.PermissionCodes).CLAZZ_READ,"
+                    + " T(com.example.common.constants.PermissionCodes).CLAZZ_MANAGE)";
+
     private final ClazzService clazzService;
 
-    /** 班级列表 */
+    /** 班级列表（需 clazz:read；管理员亦持有 clazz:manage） */
     @GetMapping
+    @PreAuthorize(READ_OR_MANAGE)
     public Result<PageResult<ClazzVO>> page(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String course,
@@ -50,8 +56,9 @@ public class ClazzController {
         return Result.ok(clazzService.page(keyword, course, pageNum, pageSize, currentUser()));
     }
 
-    /** 班级详情 */
+    /** 班级详情（需 clazz:read；Service 再按身份裁剪可见范围） */
     @GetMapping("/{id}")
+    @PreAuthorize(READ_OR_MANAGE)
     public Result<ClazzVO> detail(@PathVariable Long id) {
         return Result.ok(clazzService.detail(id, currentUser()));
     }
@@ -80,8 +87,9 @@ public class ClazzController {
         return Result.ok();
     }
 
-    /** 班级成员分页 */
+    /** 班级成员分页（需 clazz:read） */
     @GetMapping("/{id}/students")
+    @PreAuthorize(READ_OR_MANAGE)
     public Result<PageResult<ClazzMemberVO>> students(
             @PathVariable Long id,
             @RequestParam(required = false) String keyword,

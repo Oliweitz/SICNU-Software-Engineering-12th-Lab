@@ -43,6 +43,8 @@ export interface AdminUser {
   phoneMasked: string | null
   emailMasked: string | null
   roles: string[]
+  /** 是否已逻辑删除（仅在 includeDeleted=true 的列表中可能为 true） */
+  deleted?: boolean | null
   createdAt: string
 }
 
@@ -67,11 +69,12 @@ export interface UserUpdateRequest {
   email: string | null
 }
 
-/** 后台：分页查询用户，需 user:read */
+/** 后台：分页查询用户，需 user:read；includeDeleted=true 时同时返回已删除账号 */
 export async function listUsers(params: {
   keyword?: string
   pageNum?: number
   pageSize?: number
+  includeDeleted?: boolean
 }): Promise<PageResult<AdminUser>> {
   const response = await http.get<ApiResult<PageResult<AdminUser>>>('/users', { params })
   return response.data.data
@@ -100,4 +103,9 @@ export async function updateUserRoles(id: number, roles: string[]): Promise<void
 /** 后台：删除用户，需 user:manage */
 export async function deleteUser(id: number): Promise<void> {
   await http.delete<ApiResult<null>>(`/users/${id}`)
+}
+
+/** 后台：恢复已逻辑删除的用户，需 user:manage（角色关系按最小权限恢复为 STUDENT） */
+export async function restoreUser(id: number): Promise<void> {
+  await http.post<ApiResult<null>>(`/users/${id}/restore`)
 }

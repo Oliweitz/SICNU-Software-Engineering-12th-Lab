@@ -40,4 +40,7 @@ public class UserPermissionSummaryVO {
 
     /** 单独收回数量 */
     private int denyCount;
+
+    /** 是否已逻辑删除（仅 includeDeleted=true 的列表可能出现 true） */
+    private Boolean deleted;
 }

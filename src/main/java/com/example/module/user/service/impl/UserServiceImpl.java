@@ -35,6 +35,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -42,6 +43,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 /** 用户资料与管理员用户管理实现 */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class UserServiceImpl implements UserService {
@@ -85,18 +87,25 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
-    public PageResult<UserSummaryVO> pageUsers(String keyword, long pageNum, long pageSize) {
-        LambdaQueryWrapper<SysUser> query =
-                Wrappers.<SysUser>lambdaQuery().orderByAsc(SysUser::getId);
-        if (StringUtils.hasText(keyword)) {
-            String value = keyword.trim();
-            query.and(
-                    w ->
-                            w.like(SysUser::getUsername, value)
-                                    .or()
-                                    .like(SysUser::getRealName, value));
+    public PageResult<UserSummaryVO> pageUsers(
+            String keyword, long pageNum, long pageSize, boolean includeDeleted) {
+        String value = StringUtils.hasText(keyword) ? keyword.trim() : null;
+        Page<SysUser> page;
+        if (includeDeleted) {
+            // 含已删除账号：手写 SQL 不过滤 deleted，才能把 deleted 字段带回前端做区分展示
+            page = userMapper.selectPageIncludeDeleted(new Page<>(pageNum, pageSize), value);
+        } else {
+            LambdaQueryWrapper<SysUser> query =
+                    Wrappers.<SysUser>lambdaQuery().orderByAsc(SysUser::getId);
+            if (value != null) {
+                query.and(
+                        w ->
+                                w.like(SysUser::getUsername, value)
+                                        .or()
+                                        .like(SysUser::getRealName, value));
+            }
+            page = userMapper.selectPage(new Page<>(pageNum, pageSize), query);
         }
-        Page<SysUser> page = userMapper.selectPage(new Page<>(pageNum, pageSize), query);
         List<SysUser> users = page.getRecords();
         if (users.isEmpty()) {
             return new PageResult<>(page.getTotal(), List.of());
@@ -136,6 +145,12 @@ public class UserServiceImpl implements UserService {
         try {
             userMapper.insert(user);
         } catch (DuplicateKeyException e) {
+            // 逻辑删除只是把 deleted 置 1，唯一键仍占用着原登录名/手机号/邮箱：
+            // 区分「被已删除账号占用」与「被在用账号占用」，前者引导管理员走恢复接口
+            if (findRemovedAccount(username, user.getPhone(), user.getEmail()) != null) {
+                throw new BizException(
+                        ResultCode.BAD_REQUEST, "登录名 " + username + " 已被已删除用户占用，可调用恢复接口或改用其它登录名");
+            }
             throw new BizException(ResultCode.BAD_REQUEST, "登录名已存在：" + username);
         }
 
@@ -214,12 +229,46 @@ public class UserServiceImpl implements UserService {
         userMapper.deleteById(user.getId());
     }
 
+    @Override
+    @Transactional
+    public void restoreUser(Long userId) {
+        int affected = userId == null ? 0 : userMapper.restoreById(userId);
+        if (affected == 0) {
+            throw new BizException(ResultCode.NOT_FOUND, "用户不存在或未被删除：" + userId);
+        }
+        // 删除时已物理清除 sys_user_role，原角色组合无法还原：按最小权限恢复为 STUDENT，
+        // 教师 / 管理员角色需管理员在「分配角色」中重新授予（取舍见 UserService#restoreUser）
+        rbacService.replaceUserRoles(userId, List.of(Role.STUDENT));
+        log.info("已恢复逻辑删除用户: userId={}, 角色重置为 STUDENT", userId);
+    }
+
     private SysUser findUser(Long userId) {
         SysUser user = userId == null ? null : userMapper.selectById(userId);
         if (user == null) {
             throw new BizException(ResultCode.NOT_FOUND, "用户不存在");
         }
         return user;
+    }
+
+    /**
+     * 查找占用登录名 / 手机号 / 邮箱的「已删除」账号（唯一键冲突后用于提示恢复）
+     *
+     * @return 命中的已删除账号；三者都不命中（说明冲突方是在用账号）时返回 null
+     */
+    private SysUser findRemovedAccount(String username, String phone, String email) {
+        List<SysUser> candidates = new ArrayList<>();
+        candidates.add(userMapper.selectByUsernameIncludeDeleted(username));
+        if (phone != null) {
+            candidates.add(userMapper.selectByPhoneIncludeDeleted(phone));
+        }
+        if (email != null) {
+            candidates.add(userMapper.selectByEmailIncludeDeleted(email));
+        }
+        return candidates.stream()
+                .filter(Objects::nonNull)
+                .filter(user -> user.getDeleted() != null && user.getDeleted() == 1)
+                .findFirst()
+                .orElse(null);
     }
 
     private String normalize(String value) {
@@ -330,6 +379,7 @@ public class UserServiceImpl implements UserService {
                                 : null)
                 .roles(roles)
                 .createdAt(user.getCreatedAt())
+                .deleted(user.getDeleted() != null && user.getDeleted() != 0)
                 .build();
     }
 }

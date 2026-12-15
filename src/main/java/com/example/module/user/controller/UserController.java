@@ -39,6 +39,7 @@ import org.springframework.web.bind.annotation.RestController;
  *   <li>PUT /api/v1/users/{id}/password —— 重置用户密码（管理员）
  *   <li>PUT /api/v1/users/{id}/roles —— 整体替换用户角色（管理员）
  *   <li>DELETE /api/v1/users/{id} —— 删除用户（管理员）
+ *   <li>POST /api/v1/users/{id}/restore —— 恢复已删除用户（管理员）
  * </ul>
  */
 @RestController
@@ -60,17 +61,18 @@ public class UserController {
         return Result.ok(userService.updateProfile(currentUserId(), request));
     }
 
-    /** 用户分页（管理员：登录名 / 真实姓名模糊搜索） */
+    /** 用户分页（管理员：登录名 / 真实姓名模糊搜索；includeDeleted=true 时含已删除账号） */
     @GetMapping
     @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).USER_READ)")
     public Result<PageResult<UserSummaryVO>> page(
             @RequestParam(required = false) String keyword,
             @RequestParam(defaultValue = "1") long pageNum,
-            @RequestParam(defaultValue = "10") long pageSize) {
+            @RequestParam(defaultValue = "10") long pageSize,
+            @RequestParam(defaultValue = "false") boolean includeDeleted) {
         if (pageNum < 1 || pageSize < 1 || pageSize > 100) {
             throw new BizException(ResultCode.BAD_REQUEST, "分页参数不合法：pageNum≥1，1≤pageSize≤100");
         }
-        return Result.ok(userService.pageUsers(keyword, pageNum, pageSize));
+        return Result.ok(userService.pageUsers(keyword, pageNum, pageSize, includeDeleted));
     }
 
     /** 新建用户（管理员；角色为空默认 STUDENT） */
@@ -111,6 +113,14 @@ public class UserController {
     @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).USER_MANAGE)")
     public Result<Void> delete(@PathVariable Long id) {
         userService.deleteUser(id, currentUserId());
+        return Result.ok();
+    }
+
+    /** 恢复已逻辑删除的用户（管理员；角色关系按最小权限恢复为 STUDENT） */
+    @PostMapping("/{id}/restore")
+    @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).USER_MANAGE)")
+    public Result<Void> restore(@PathVariable Long id) {
+        userService.restoreUser(id);
         return Result.ok();
     }
 

@@ -4,6 +4,7 @@ import com.example.common.BizException;
 import com.example.common.PageResult;
 import com.example.common.Result;
 import com.example.common.ResultCode;
+import com.example.common.web.MediaStreamWriter;
 import com.example.module.trial.dto.ReportVO;
 import com.example.module.trial.dto.TrialDetailVO;
 import com.example.module.trial.dto.TrialMediaFile;
@@ -13,15 +14,12 @@ import com.example.module.trial.dto.TrialVO;
 import com.example.module.trial.service.TrialService;
 import com.example.security.LoginUser;
 import com.example.security.UserContext;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import java.io.IOException;
-import java.nio.file.Files;
 import lombok.RequiredArgsConstructor;
-import org.springframework.core.io.FileSystemResource;
-import org.springframework.core.io.Resource;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -50,6 +48,8 @@ import org.springframework.web.multipart.MultipartFile;
 public class TrialController {
 
     private final TrialService trialService;
+
+    private final MediaStreamWriter mediaStreamWriter;
 
     @PostMapping
     @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).TRIAL_SUBMIT)")
@@ -97,20 +97,25 @@ public class TrialController {
      *
      * <p>响应带 {@code Content-Disposition: inline}，浏览器可用 blob 播放；需要 {@code Authorization} 头， 故前端用
      * axios 取回 blob 后再播放，不能把该 URL 直接写进 {@code <video src>}。
+     *
+     * <p>支持 HTTP Range（RFC 7233）：206 支持拖动进度条，Range 越界回 416，无 Range 时回 200 全量。
+     *
+     * @param id 试讲 id
+     * @param kind audio / video
+     * @param request 取 Range 头与 HEAD 方法
+     * @param response 由 {@link MediaStreamWriter} 直接写入
      */
     @GetMapping("/{id}/media/{kind}")
     @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).TRIAL_READ)")
-    public ResponseEntity<Resource> downloadMedia(@PathVariable Long id, @PathVariable String kind)
+    public void downloadMedia(
+            @PathVariable Long id,
+            @PathVariable String kind,
+            HttpServletRequest request,
+            HttpServletResponse response)
             throws IOException {
         TrialMediaFile media = trialService.loadMedia(id, kind, currentUser());
-        Resource resource = new FileSystemResource(media.path());
-        return ResponseEntity.ok()
-                .contentType(MediaType.parseMediaType(media.contentType()))
-                .contentLength(Files.size(media.path()))
-                .header(
-                        HttpHeaders.CONTENT_DISPOSITION,
-                        "inline; filename=\"" + media.fileName() + "\"")
-                .body(resource);
+        mediaStreamWriter.write(
+                request, response, media.path(), media.contentType(), media.fileName(), true);
     }
 
     /** 纳入已上传的音视频后重新评测（显式触发，避免慢评测阻塞提交接口） */

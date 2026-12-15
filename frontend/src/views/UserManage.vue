@@ -12,6 +12,7 @@ import {
   deleteUser,
   listUsers,
   resetUserPassword,
+  restoreUser,
   updateUser,
   updateUserRoles,
   type AdminUser,
@@ -41,6 +42,8 @@ const total = ref(0)
 const pageNum = ref(1)
 const pageSize = ref(10)
 const keyword = ref('')
+/** 是否在列表中包含已逻辑删除的账号（后端 includeDeleted） */
+const includeDeleted = ref(false)
 
 const majorDict = ref<DictItem[]>([])
 const gradeDict = ref<DictItem[]>([])
@@ -105,6 +108,7 @@ async function loadRows() {
       keyword: keyword.value.trim() || undefined,
       pageNum: pageNum.value,
       pageSize: pageSize.value,
+      includeDeleted: includeDeleted.value || undefined,
     })
     if (seq !== rowsSeq) return
     rows.value = result.records
@@ -123,7 +127,19 @@ function search() {
 
 function reset() {
   keyword.value = ''
+  includeDeleted.value = false
   search()
+}
+
+/** 切换「包含已删除」后回到第一页重新查询 */
+function toggleIncludeDeleted() {
+  pageNum.value = 1
+  void loadRows()
+}
+
+/** 已逻辑删除的账号：后端对其角色关系已清理，仅允许恢复 */
+function isDeleted(row: AdminUser): boolean {
+  return row.deleted === true
 }
 
 /** 当前登录用户：禁止对自己改角色与删除 */
@@ -260,7 +276,7 @@ async function removeUser(row: AdminUser) {
   if (isSelf(row)) return
   try {
     await ElMessageBox.confirm(
-      `删除账号「${row.username}」后该用户将无法登录，其班级与试讲数据按后端规则处理，且不可恢复。`,
+      `删除账号「${row.username}」后该用户将无法登录，其班级与试讲数据按后端规则处理。如需找回，可开启「包含已删除」后恢复（角色会重置为师范生）。`,
       '删除用户',
       { type: 'warning' },
     )
@@ -269,6 +285,22 @@ async function removeUser(row: AdminUser) {
   }
   await deleteUser(row.id)
   ElMessage.success('用户已删除')
+  await loadRows()
+}
+
+/** 恢复已删除账号：后端按最小权限重置角色为 STUDENT */
+async function restore(row: AdminUser) {
+  try {
+    await ElMessageBox.confirm(
+      `恢复账号「${row.username}」后将重新允许登录，角色按最小权限重置为师范生；若原为教师或管理员，请恢复后重新分配角色。`,
+      '恢复用户',
+      { type: 'warning' },
+    )
+  } catch {
+    return
+  }
+  await restoreUser(row.id)
+  ElMessage.success('用户已恢复')
   await loadRows()
 }
 
@@ -310,6 +342,12 @@ onMounted(async () => {
           @keyup.enter="search"
           @clear="search"
         />
+        <el-switch
+          v-model="includeDeleted"
+          active-text="包含已删除"
+          class="filter-switch"
+          @change="toggleIncludeDeleted"
+        />
         <el-button type="primary" @click="search">查询</el-button>
         <el-button @click="reset">重置</el-button>
       </section>
@@ -317,7 +355,7 @@ onMounted(async () => {
       <section class="panel table-panel">
         <div class="table-scroll table-scroll--wide">
           <el-table v-loading="loading" :data="rows" row-key="id" size="default">
-            <el-table-column label="账号" min-width="170">
+            <el-table-column label="账号" min-width="200">
               <template #default="{ row }">
                 <div class="user-cell">
                   <span class="avatar">{{ row.realName?.charAt(0) || row.username.charAt(0) }}</span>
@@ -325,6 +363,9 @@ onMounted(async () => {
                     <strong>{{ row.realName }}</strong>
                     <span>{{ row.username }}</span>
                   </div>
+                  <el-tag v-if="isDeleted(row)" size="small" type="info" effect="plain">
+                    已删除
+                  </el-tag>
                 </div>
               </template>
             </el-table-column>
@@ -361,31 +402,37 @@ onMounted(async () => {
             </el-table-column>
             <el-table-column label="操作" width="260" align="center">
               <template #default="{ row }">
-                <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
-                <el-button link type="primary" @click="openPassword(row)">重置密码</el-button>
-                <el-tooltip
-                  :disabled="!isSelf(row)"
-                  content="不能修改自己的角色"
-                  placement="top"
-                >
-                  <span class="tip-wrap">
-                    <el-button
-                      link
-                      type="primary"
-                      :disabled="isSelf(row)"
-                      @click="openRoles(row)"
-                    >
-                      分配角色
-                    </el-button>
-                  </span>
-                </el-tooltip>
-                <el-tooltip :disabled="!isSelf(row)" content="不能删除自己" placement="top">
-                  <span class="tip-wrap">
-                    <el-button link type="danger" :disabled="isSelf(row)" @click="removeUser(row)">
-                      删除
-                    </el-button>
-                  </span>
-                </el-tooltip>
+                <!-- 已删除账号：角色关系已被清理，只提供「恢复」 -->
+                <el-button v-if="isDeleted(row)" link type="primary" @click="restore(row)">
+                  恢复
+                </el-button>
+                <template v-else>
+                  <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
+                  <el-button link type="primary" @click="openPassword(row)">重置密码</el-button>
+                  <el-tooltip
+                    :disabled="!isSelf(row)"
+                    content="不能修改自己的角色"
+                    placement="top"
+                  >
+                    <span class="tip-wrap">
+                      <el-button
+                        link
+                        type="primary"
+                        :disabled="isSelf(row)"
+                        @click="openRoles(row)"
+                      >
+                        分配角色
+                      </el-button>
+                    </span>
+                  </el-tooltip>
+                  <el-tooltip :disabled="!isSelf(row)" content="不能删除自己" placement="top">
+                    <span class="tip-wrap">
+                      <el-button link type="danger" :disabled="isSelf(row)" @click="removeUser(row)">
+                        删除
+                      </el-button>
+                    </span>
+                  </el-tooltip>
+                </template>
               </template>
             </el-table-column>
             <template #empty>

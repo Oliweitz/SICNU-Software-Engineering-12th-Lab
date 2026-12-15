@@ -47,7 +47,7 @@ class RbacSeedConsistencyTest {
     }
 
     @Test
-    @DisplayName("角色-权限授权数量：STUDENT 7 / TEACHER 10 / ADMIN 21")
+    @DisplayName("角色-权限授权数量：STUDENT 8 / TEACHER 10 / ADMIN 21（合计 39）")
     void rolePermissionCounts() throws IOException {
         String sql = readInitSql();
         int start = sql.indexOf("INSERT INTO sys_role_permission");
@@ -60,9 +60,13 @@ class RbacSeedConsistencyTest {
             counts.merge(matcher.group(1), 1, Integer::sum);
         }
 
-        assertEquals(7, counts.getOrDefault("1", 0), "STUDENT 权限数应为 7");
+        assertEquals(8, counts.getOrDefault("1", 0), "STUDENT 权限数应为 8（含 clazz:read）");
         assertEquals(10, counts.getOrDefault("2", 0), "TEACHER 权限数应为 10");
         assertEquals(21, counts.getOrDefault("3", 0), "ADMIN 应持有全部 21 个权限点");
+        assertEquals(
+                39,
+                counts.values().stream().mapToInt(Integer::intValue).sum(),
+                "角色授权总数应为 39（8 + 10 + 21）");
     }
 
     @Test

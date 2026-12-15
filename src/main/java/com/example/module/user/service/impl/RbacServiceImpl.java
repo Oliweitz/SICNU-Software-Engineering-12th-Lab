@@ -270,18 +270,24 @@ public class RbacServiceImpl implements RbacService {
 
     @Override
     public PageResult<UserPermissionSummaryVO> pageUserAuthorities(
-            String keyword, long pageNum, long pageSize) {
-        LambdaQueryWrapper<SysUser> query =
-                Wrappers.<SysUser>lambdaQuery().orderByAsc(SysUser::getId);
-        if (StringUtils.hasText(keyword)) {
-            String value = keyword.trim();
-            query.and(
-                    w ->
-                            w.like(SysUser::getUsername, value)
-                                    .or()
-                                    .like(SysUser::getRealName, value));
+            String keyword, long pageNum, long pageSize, boolean includeDeleted) {
+        String value = StringUtils.hasText(keyword) ? keyword.trim() : null;
+        Page<SysUser> page;
+        if (includeDeleted) {
+            // 手写 SQL 不过滤 deleted：已删除账号同样展示（角色/权限摘要为空）
+            page = userMapper.selectPageIncludeDeleted(new Page<>(pageNum, pageSize), value);
+        } else {
+            LambdaQueryWrapper<SysUser> query =
+                    Wrappers.<SysUser>lambdaQuery().orderByAsc(SysUser::getId);
+            if (value != null) {
+                query.and(
+                        w ->
+                                w.like(SysUser::getUsername, value)
+                                        .or()
+                                        .like(SysUser::getRealName, value));
+            }
+            page = userMapper.selectPage(new Page<>(pageNum, pageSize), query);
         }
-        Page<SysUser> page = userMapper.selectPage(new Page<>(pageNum, pageSize), query);
         List<SysUser> users = page.getRecords();
         if (users.isEmpty()) {
             return new PageResult<>(page.getTotal(), List.of());
@@ -353,6 +359,9 @@ public class RbacServiceImpl implements RbacService {
                                                     countEffect(
                                                             overrides,
                                                             PermissionOverrideResolver.DENY))
+                                            .deleted(
+                                                    user.getDeleted() != null
+                                                            && user.getDeleted() != 0)
                                             .build();
                                 })
                         .toList();
