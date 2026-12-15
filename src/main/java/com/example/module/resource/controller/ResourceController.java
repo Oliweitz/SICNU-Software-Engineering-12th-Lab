@@ -4,19 +4,18 @@ import com.example.common.BizException;
 import com.example.common.PageResult;
 import com.example.common.Result;
 import com.example.common.ResultCode;
+import com.example.common.web.MediaStreamWriter;
 import com.example.module.resource.dto.ResourceFile;
 import com.example.module.resource.dto.ResourceQuery;
 import com.example.module.resource.dto.ResourceSaveRequest;
 import com.example.module.resource.dto.ResourceVO;
 import com.example.module.resource.service.ResourceService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import java.io.IOException;
-import java.nio.file.Files;
 import lombok.RequiredArgsConstructor;
-import org.springframework.core.io.FileSystemResource;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -41,6 +40,8 @@ import org.springframework.web.multipart.MultipartFile;
 public class ResourceController {
 
     private final ResourceService resourceService;
+
+    private final MediaStreamWriter mediaStreamWriter;
 
     @GetMapping
     @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).RESOURCE_READ)")
@@ -84,20 +85,23 @@ public class ResourceController {
         return Result.ok(resourceService.uploadFile(id, file));
     }
 
-    /** 下载资源附件（附件响应头，浏览器保存为文件） */
+    /**
+     * 下载资源附件（{@code attachment} 响应头，浏览器保存为文件）
+     *
+     * <p>同样支持 HTTP Range：断点续传依赖 206 与 {@code Content-Range}；文件名按 UTF-8 编码，中文名不再乱码。
+     *
+     * @param id 资源 id
+     * @param request 取 Range 头与 HEAD 方法
+     * @param response 由 {@link MediaStreamWriter} 直接写入
+     */
     @GetMapping("/{id}/file")
     @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).RESOURCE_READ)")
-    public ResponseEntity<org.springframework.core.io.Resource> downloadFile(@PathVariable Long id)
+    public void downloadFile(
+            @PathVariable Long id, HttpServletRequest request, HttpServletResponse response)
             throws IOException {
         ResourceFile file = resourceService.loadFile(id);
-        org.springframework.core.io.Resource body = new FileSystemResource(file.path());
-        return ResponseEntity.ok()
-                .contentType(MediaType.parseMediaType(file.contentType()))
-                .contentLength(Files.size(file.path()))
-                .header(
-                        HttpHeaders.CONTENT_DISPOSITION,
-                        "attachment; filename=\"" + file.fileName() + "\"")
-                .body(body);
+        mediaStreamWriter.write(
+                request, response, file.path(), file.contentType(), file.fileName(), false);
     }
 
     private void validatePage(long pageNum, long pageSize) {

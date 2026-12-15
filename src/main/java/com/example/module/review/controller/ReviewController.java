@@ -4,6 +4,7 @@ import com.example.common.BizException;
 import com.example.common.PageResult;
 import com.example.common.Result;
 import com.example.common.ResultCode;
+import com.example.common.web.MediaStreamWriter;
 import com.example.module.review.dto.ReviewAudioFile;
 import com.example.module.review.dto.ReviewCreateRequest;
 import com.example.module.review.dto.ReviewQuery;
@@ -11,15 +12,12 @@ import com.example.module.review.dto.ReviewVO;
 import com.example.module.review.service.ReviewService;
 import com.example.security.LoginUser;
 import com.example.security.UserContext;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import java.io.IOException;
-import java.nio.file.Files;
 import lombok.RequiredArgsConstructor;
-import org.springframework.core.io.FileSystemResource;
-import org.springframework.core.io.Resource;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -44,6 +42,8 @@ import org.springframework.web.multipart.MultipartFile;
 public class ReviewController {
 
     private final ReviewService reviewService;
+
+    private final MediaStreamWriter mediaStreamWriter;
 
     @PostMapping
     @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).REVIEW_MANAGE)")
@@ -76,19 +76,21 @@ public class ReviewController {
      * 播放语音点评
      *
      * <p>需要 {@code Authorization} 头，前端用 axios 取 blob 后播放；按试讲可见性校验权限。
+     *
+     * <p>支持 HTTP Range：{@code inline} 输出，206 支持音频拖动进度条，越界回 416。
+     *
+     * @param id 批阅 id
+     * @param request 取 Range 头与 HEAD 方法
+     * @param response 由 {@link MediaStreamWriter} 直接写入
      */
     @GetMapping("/{id}/audio")
     @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).TRIAL_READ)")
-    public ResponseEntity<Resource> audio(@PathVariable Long id) throws IOException {
+    public void audio(
+            @PathVariable Long id, HttpServletRequest request, HttpServletResponse response)
+            throws IOException {
         ReviewAudioFile audio = reviewService.loadAudio(id, currentUser());
-        Resource resource = new FileSystemResource(audio.path());
-        return ResponseEntity.ok()
-                .contentType(MediaType.parseMediaType(audio.contentType()))
-                .contentLength(Files.size(audio.path()))
-                .header(
-                        HttpHeaders.CONTENT_DISPOSITION,
-                        "inline; filename=\"" + audio.fileName() + "\"")
-                .body(resource);
+        mediaStreamWriter.write(
+                request, response, audio.path(), audio.contentType(), audio.fileName(), true);
     }
 
     private LoginUser currentUser() {
