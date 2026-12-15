@@ -192,6 +192,95 @@ export async function uploadTrialMedia(
 }
 
 /**
+ * 带上传进度的试讲音视频上传。
+ *
+ * axios 的 onUploadProgress 在浏览器端依赖 XHR，但项目里没有暴露进度回调，
+ * 因此这里直接用 XMLHttpRequest 实现，行为与 uploadTrialMedia 保持一致：
+ * - 路径 / 方法与 axios 实例共用 http.defaults.baseURL（/api/v1）；
+ * - 自带 Authorization: Bearer <token>（与 http 请求拦截器同一份 localStorage）；
+ * - 响应按 { code, message, data } 解包，code !== 0 视为失败；
+ * - 支持 AbortSignal 取消上传（浏览器端录制可能产生上百 MB 文件，必须可取消）。
+ */
+export function uploadTrialMediaWithProgress(
+  trialId: number,
+  kind: TrialMediaKind,
+  file: File,
+  onProgress?: (percent: number) => void,
+  signal?: AbortSignal,
+): Promise<TrialMedia> {
+  const baseURL = http.defaults.baseURL ?? ''
+  return new Promise<TrialMedia>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error('已取消上传'))
+      return
+    }
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', `${baseURL}/trials/${trialId}/media?kind=${encodeURIComponent(kind)}`)
+    const token = localStorage.getItem('auth_token')
+    if (token) {
+      xhr.setRequestHeader('Authorization', `Bearer ${token}`)
+    }
+    xhr.responseType = 'text'
+
+    const onAbort = () => xhr.abort()
+    signal?.addEventListener('abort', onAbort, { once: true })
+    const cleanup = () => signal?.removeEventListener('abort', onAbort)
+
+    // 上传进度最多推到 99%，服务端落盘成功后再置 100%（100% 留给 onload）
+    xhr.upload.onprogress = (event) => {
+      if (!onProgress || !event.lengthComputable || event.total <= 0) return
+      onProgress(Math.min(99, Math.round((event.loaded / event.total) * 100)))
+    }
+
+    xhr.onload = () => {
+      cleanup()
+      if (xhr.status === 401) {
+        reject(new Error('登录已过期，请重新登录后再上传'))
+        return
+      }
+      let body: ApiResult<TrialMedia> | null
+      try {
+        body = JSON.parse(xhr.responseText) as ApiResult<TrialMedia>
+      } catch {
+        body = null
+      }
+      if (!body) {
+        reject(
+          new Error(
+            xhr.status >= 200 && xhr.status < 300
+              ? '服务端返回格式异常，上传结果未知'
+              : `上传失败（HTTP ${xhr.status}）`,
+          ),
+        )
+        return
+      }
+      if (body.code !== 0) {
+        reject(new Error(body.message || '上传失败'))
+        return
+      }
+      onProgress?.(100)
+      resolve(body.data)
+    }
+    xhr.onerror = () => {
+      cleanup()
+      reject(new Error('网络异常，上传失败'))
+    }
+    xhr.onabort = () => {
+      cleanup()
+      reject(new Error('已取消上传'))
+    }
+    xhr.ontimeout = () => {
+      cleanup()
+      reject(new Error('上传超时，请重试'))
+    }
+
+    const formData = new FormData()
+    formData.append('file', file)
+    xhr.send(formData)
+  })
+}
+
+/**
  * 以二进制方式拉取试讲音视频。
  * 该接口需要 Authorization 头，因此不能把 URL 直接交给媒体元素，必须转成 blob URL 再播放。
  */
