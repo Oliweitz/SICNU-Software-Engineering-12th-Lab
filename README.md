@@ -232,6 +232,7 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 | **RuleEvaluator 规则评测** | ✅ 完成（内容 / 表达 / 互动 / 板书 / 时间五维规则，问题与建议可解释） |
 | **班级/课程管理**（迭代 1） | ✅ 完成（clazz 模块 + `Classes.vue`；建班、成员维护、按角色裁剪可见范围） |
 | **个人资料与字典接口**（迭代 1） | ✅ 完成（`UserController` / `DictController`；注册页专业/年级改为字典驱动） |
+| **后台管理：用户管理与字典维护**（迭代 3 补全，2026-12-15） | ✅ 完成（`GET/POST/PUT/DELETE /api/v1/users` 用户分页·新建·编辑·重置密码·改角色·删除，`user:read`/`user:manage`；`/api/v1/dicts` 类型与字典项增删改 + 启停，`dict:read`/`dict:manage`；前端 `UserManage.vue` / `DictManage.vue` 与 `/admin/users`、`/admin/dicts` 路由） |
 | **任务发布与领取**（迭代 2） | ✅ 完成（task 模块 + `Tasks.vue`；按班级发布、评分权重与知识点配置） |
 | **试讲提交与报告**（迭代 2） | ✅ 完成（trial/evaluate/report + `ReportDetail.vue` 维度雷达图；规则引擎产出五维，教姿教态由姿态管线或自评回退补齐） |
 | **系统日志中心**（横切） | ✅ 完成（`sys_log` + AOP + TraceId + `SystemLogs.vue`；`log:read` 查询 / `log:export` 导出；访问审计与实例标识） |
