@@ -8,6 +8,8 @@ import com.example.common.PageResult;
 import com.example.common.ResultCode;
 import com.example.common.enums.Role;
 import com.example.common.storage.MediaKind;
+import com.example.common.storage.MediaTranscodePaths;
+import com.example.common.storage.MediaTranscodeService;
 import com.example.common.storage.StorageService;
 import com.example.common.storage.StoredFile;
 import com.example.module.cert.service.CertificateService;
@@ -103,6 +105,8 @@ public class TrialServiceImpl implements TrialService {
     private final ObjectMapper objectMapper;
 
     private final StorageService storageService;
+
+    private final MediaTranscodeService mediaTranscodeService;
 
     private final TransactionTemplate transactionTemplate;
 
@@ -292,7 +296,10 @@ public class TrialServiceImpl implements TrialService {
             deleteQuietly(stored.relativePath());
             throw e;
         }
-        registerUploadCleanup(previous, stored.relativePath());
+        registerUploadCleanup(previous, stored.relativePath(), mediaKind);
+        // 异步转码：音频转 16kHz WAV（ASR/音量分析），视频转 MP4（跨浏览器回放）；
+        // 未安装 FFmpeg 时自动跳过，不影响上传结果
+        mediaTranscodeService.transcodeAsync(stored.relativePath(), mediaKind);
         log.info(
                 "试讲媒体上传成功：trialId={}, kind={}, size={}B",
                 trial.getId(),
@@ -321,6 +328,10 @@ public class TrialServiceImpl implements TrialService {
             throw new BizException(
                     ResultCode.NOT_FOUND,
                     mediaKind == MediaKind.AUDIO ? "该试讲还没有上传音频" : "该试讲还没有上传视频");
+        }
+        if (mediaKind == MediaKind.VIDEO) {
+            // 优先回放转码后的 MP4：Safari 等浏览器不能播放 WebM
+            relativePath = mediaTranscodeService.preferPlayableVideo(relativePath);
         }
         Path path = storageService.locate(relativePath);
         return new TrialMediaFile(path, contentTypeOf(relativePath, mediaKind), fileNameOf(path));
@@ -404,11 +415,11 @@ public class TrialServiceImpl implements TrialService {
     }
 
     /** 上传文件与事务一致：提交后才删除旧文件；事务回滚则清理新文件 */
-    private void registerUploadCleanup(String previous, String storedPath) {
+    private void registerUploadCleanup(String previous, String storedPath, MediaKind mediaKind) {
         boolean deletePrevious = StringUtils.hasText(previous) && !previous.equals(storedPath);
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             if (deletePrevious) {
-                deleteQuietly(previous);
+                deletePreviousWithDerived(previous, mediaKind);
             }
             return;
         }
@@ -418,13 +429,21 @@ public class TrialServiceImpl implements TrialService {
                     public void afterCompletion(int status) {
                         if (status == TransactionSynchronization.STATUS_COMMITTED) {
                             if (deletePrevious) {
-                                deleteQuietly(previous);
+                                deletePreviousWithDerived(previous, mediaKind);
                             }
                         } else {
                             deleteQuietly(storedPath);
                         }
                     }
                 });
+    }
+
+    /** 删除被替换的原始文件及其转码产物，避免对象存储残留 */
+    private void deletePreviousWithDerived(String previous, MediaKind mediaKind) {
+        deleteQuietly(previous);
+        if (MediaTranscodePaths.needsTranscode(mediaKind, previous)) {
+            deleteQuietly(MediaTranscodePaths.derivedPath(mediaKind, previous));
+        }
     }
 
     private void deleteQuietly(String relativePath) {
@@ -473,7 +492,7 @@ public class TrialServiceImpl implements TrialService {
                 .stageTimes(stageTimes)
                 .durationSeconds(resolveDurationSeconds(trial.getDurationActual(), stageTimes))
                 .selfAssessment(selfAssessment)
-                .audioPath(trial.getAudioPath())
+                .audioPath(mediaTranscodeService.preferDerivedAudio(trial.getAudioPath()))
                 .videoPath(trial.getVideoPath())
                 .build();
     }

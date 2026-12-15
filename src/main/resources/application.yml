@@ -148,9 +148,25 @@ evaluate:
 # 接口层为 common/storage/StorageService，换 MinIO/OSS 只需新增实现类
 # ------------------------------------------------------------
 storage:
-  type: local
+  # 存储实现：local（本地磁盘，课程演示默认）| minio（S3 兼容对象存储）
+  type: ${STORAGE_TYPE:local}
   local:
     base-dir: ${STORAGE_BASE_DIR:./uploads}
+  # storage.type=minio 时生效；对象键与本地相对路径规范一致，切换不需要迁移数据
+  minio:
+    endpoint: ${MINIO_ENDPOINT:http://127.0.0.1:9000}
+    access-key: ${MINIO_ACCESS_KEY:}
+    secret-key: ${MINIO_SECRET_KEY:}
+    bucket: ${MINIO_BUCKET:ai-trial}
+    region: ${MINIO_REGION:}
+    cache-dir: ${MINIO_CACHE_DIR:./uploads/.minio-cache}
+  # 上传后 FFmpeg 转码：音频 → 16kHz 单声道 WAV（ASR/音量分析），视频 → H.264/AAC MP4（跨浏览器回放）
+  transcode:
+    enabled: ${TRANSCODE_ENABLED:true}
+    ffmpeg-path: ${FFMPEG_PATH:ffmpeg}
+    timeout-seconds: ${TRANSCODE_TIMEOUT:300}
+    preset: ${TRANSCODE_PRESET:veryfast}
+    video-crf: ${TRANSCODE_CRF:23}
   limits:
     # 音频上限：16kHz 单声道 WAV 约 10 分钟
     max-audio-bytes: ${STORAGE_MAX_AUDIO_BYTES:20971520}

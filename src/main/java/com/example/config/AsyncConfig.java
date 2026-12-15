@@ -49,6 +49,23 @@ public class AsyncConfig {
         return executor;
     }
 
+    /** 媒体转码线程池：FFmpeg 是 CPU 密集型任务，限制并发并给足排队空间 */
+    @Bean("mediaTranscodeExecutor")
+    public Executor mediaTranscodeExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(2);
+        executor.setQueueCapacity(100);
+        executor.setThreadNamePrefix("media-transcode-");
+        executor.setTaskDecorator(new MdcTaskDecorator());
+        // 转码属于可丢弃的增强任务：队列满时直接拒绝，由调用方记录日志并跳过
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.AbortPolicy());
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(30);
+        executor.initialize();
+        return executor;
+    }
+
     /** 把提交任务的 MDC 上下文（TraceId）复制到执行线程，任务结束后恢复 */
     static class MdcTaskDecorator implements TaskDecorator {
 
