@@ -4,10 +4,18 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import AppHeader from '../components/AppHeader.vue'
 import PageHeader from '../components/PageHeader.vue'
+import TrialRecorder from '../components/TrialRecorder.vue'
 import { useAuthStore } from '../stores/auth'
 import { getTask, type Task } from '../api/task'
 import { reEvaluateTrial, submitTrial, uploadTrialMedia } from '../api/trial'
 import { listDictItems, toLabelMap, type DictItem } from '../api/dict'
+
+/** TrialRecorder 通过 defineExpose 暴露的方法（*.vue 模块声明在 tsc 下只有通用组件类型） */
+interface TrialRecorderHandle {
+  uploadPending: (trialId?: number) => Promise<boolean>
+  hasPendingRecording: () => boolean
+  isBusy: () => boolean
+}
 
 const route = useRoute()
 const router = useRouter()
@@ -18,6 +26,14 @@ const loading = ref(false)
 const submitting = ref(false)
 const audioFile = ref<File | null>(null)
 const videoFile = ref<File | null>(null)
+/** 媒体提供方式：默认保持「上传文件」，避免影响已有提交流程 */
+const mediaMode = ref<'upload' | 'record'>('upload')
+const recorderRef = ref<TrialRecorderHandle | null>(null)
+/** 录制组件占用中（录制/上传/待上传文件）：锁住媒体方式切换，避免丢失录制内容 */
+const recorderLocked = ref(false)
+/** 在线录制上传用的试讲 id：已有试讲时直接用，提交新试讲后填充 */
+const recordTrialId = ref<number | null>(null)
+const reevaluating = ref(false)
 const stageDict = ref<DictItem[]>([])
 const modeDict = ref<DictItem[]>([])
 const stageLabels = computed(() => toLabelMap(stageDict.value))
@@ -78,6 +94,7 @@ async function loadTask() {
   loading.value = true
   try {
     task.value = await getTask(Number(route.params.id))
+    recordTrialId.value = task.value.myTrialId ?? null
     if (task.value.myTrialId) {
       ElMessage.info('该任务已提交，可直接查看评测报告')
     }
@@ -90,6 +107,10 @@ async function submit() {
   if (!task.value) return
   if (!form.scriptText.trim()) {
     ElMessage.warning('请填写试讲稿')
+    return
+  }
+  if (mediaMode.value === 'record' && recorderRef.value?.isBusy()) {
+    ElMessage.warning('正在录制或上传，请先结束录制并等待上传完成后再提交')
     return
   }
   submitting.value = true
@@ -119,6 +140,19 @@ async function submit() {
         failed.push('视频')
       }
     }
+    // 在线录制：先把组件里待上传的录制文件传到本次试讲，再同步试讲 id 供后续重录上传
+    if (mediaMode.value === 'record' && recorderRef.value?.hasPendingRecording()) {
+      try {
+        if (await recorderRef.value.uploadPending(report.trialId)) {
+          uploaded = true
+        } else {
+          failed.push('录制视频')
+        }
+      } catch {
+        failed.push('录制视频')
+      }
+    }
+    recordTrialId.value = report.trialId
     if (uploaded) {
       try {
         // 上传本身只落文件；显式重评测把音视频（ASR/姿态）纳入报告
@@ -155,6 +189,29 @@ function onAudioPick(event: Event) {
 function onVideoPick(event: Event) {
   const input = event.target as HTMLInputElement
   videoFile.value = input.files?.[0] ?? null
+}
+
+/** 在线录制上传完成：只提示，不自动提交试讲 */
+function onRecorded() {
+  // 提交过程中的上传由 submit() 统一汇总提示，避免重复弹窗
+  if (submitting.value) return
+  ElMessage.success('录制视频已上传，可继续提交试讲；若已有报告可点击「重新评测」纳入评测')
+}
+
+/** 把已上传的录制视频纳入评测（仅当该任务已有试讲记录时可用） */
+async function reEvaluateUploaded() {
+  const trialId = recordTrialId.value
+  if (!trialId) return
+  reevaluating.value = true
+  try {
+    await reEvaluateTrial(trialId)
+    ElMessage.success('已重新评测，正在打开报告')
+    router.push(`/reports/${trialId}`)
+  } catch {
+    // 失败原因已由 http 拦截器统一提示
+  } finally {
+    reevaluating.value = false
+  }
 }
 
 onMounted(async () => {
@@ -279,24 +336,55 @@ onMounted(async () => {
               <h2>试讲音视频</h2>
               <span>可选</span>
             </div>
-            <div class="media-picker">
-              <label class="file-picker">
-                <input type="file" accept="audio/*" @change="onAudioPick" />
-                <span class="file-icon">音频</span>
-                <span class="file-name">{{ audioFile?.name || '选择音频文件' }}</span>
-              </label>
-              <label class="file-picker">
-                <input type="file" accept="video/*" @change="onVideoPick" />
-                <span class="file-icon">视频</span>
-                <span class="file-name">{{ videoFile?.name || '选择视频文件' }}</span>
-              </label>
-            </div>
-            <p class="hint">
-              语音识别仅支持 16kHz / 16bit / 单声道 WAV 音频，上传后会自动比对试讲稿并把普通话表现计入教学表达维度；MP3、M4A 等其他格式仅保存用于回放，不参与语音识别（报告页会提示原因）。
-            </p>
-            <p v-if="audioIsWav === false" class="hint warning-hint">
-              当前音频「{{ audioFile?.name }}」不是 WAV，将只保存回放、不做语音识别。
-            </p>
+            <el-radio-group
+              v-model="mediaMode"
+              size="small"
+              class="media-mode"
+              :disabled="recorderLocked"
+            >
+              <el-radio-button value="upload">上传文件</el-radio-button>
+              <el-radio-button value="record">在线录制</el-radio-button>
+            </el-radio-group>
+            <template v-if="mediaMode === 'upload'">
+              <div class="media-picker">
+                <label class="file-picker">
+                  <input type="file" accept="audio/*" @change="onAudioPick" />
+                  <span class="file-icon">音频</span>
+                  <span class="file-name">{{ audioFile?.name || '选择音频文件' }}</span>
+                </label>
+                <label class="file-picker">
+                  <input type="file" accept="video/*" @change="onVideoPick" />
+                  <span class="file-icon">视频</span>
+                  <span class="file-name">{{ videoFile?.name || '选择视频文件' }}</span>
+                </label>
+              </div>
+              <p class="hint">
+                语音识别仅支持 16kHz / 16bit / 单声道 WAV 音频，上传后会自动比对试讲稿并把普通话表现计入教学表达维度；MP3、M4A 等其他格式仅保存用于回放，不参与语音识别（报告页会提示原因）。
+              </p>
+              <p v-if="audioIsWav === false" class="hint warning-hint">
+                当前音频「{{ audioFile?.name }}」不是 WAV，将只保存回放、不做语音识别。
+              </p>
+            </template>
+            <template v-else>
+              <TrialRecorder
+                ref="recorderRef"
+                :trial-id="recordTrialId"
+                @recorded="onRecorded"
+                @lock="recorderLocked = $event"
+              />
+              <p class="hint">
+                在线录制需要授权摄像头 / 麦克风，请使用 https 或 localhost 打开；输出为 WebM 视频（Safari 可能无法回放，建议使用 Chrome / Edge）。未共享屏幕时以板书白板作为主画面。
+              </p>
+              <el-button
+                v-if="recordTrialId"
+                size="small"
+                class="reevaluate-button"
+                :loading="reevaluating"
+                @click="reEvaluateUploaded"
+              >
+                重新评测并查看报告
+              </el-button>
+            </template>
           </section>
 
           <el-button
@@ -429,6 +517,14 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.media-mode {
+  margin-bottom: 10px;
+}
+
+.reevaluate-button {
+  margin-top: 10px;
 }
 
 .file-picker {
