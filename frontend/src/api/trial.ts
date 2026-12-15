@@ -90,6 +90,20 @@ export interface VolumeSummary {
   score?: number
 }
 
+/** 逐句建议（写回 media_analysis_json.sentenceFeedback） */
+export interface SentenceFeedbackItem {
+  /** 句子序号（按讲稿顺序，从 1 开始） */
+  index: number
+  /** 讲稿原句（超长已截断） */
+  text: string
+  /** 该句字错率（0~1，未对齐时为 1.0） */
+  cer: number
+  /** GOOD 清晰 / WARN 有偏差 / BAD 差异过大或未识别 */
+  level: 'GOOD' | 'WARN' | 'BAD'
+  /** 面向学生的建议；清晰句为 null */
+  suggestion: string | null
+}
+
 export interface Report {
   id: number
   trialId: number
@@ -107,6 +121,8 @@ export interface Report {
   asrTranscript?: string | null
   asrCer?: number | null
   asrNote?: string | null
+  /** 逐句建议（讲稿分句 + 与 ASR 转写顺序对齐） */
+  sentenceFeedback?: SentenceFeedbackItem[] | null
   volume?: VolumeSummary | null
   liveEvaluation?: LiveEvaluationSummary | null
   classroomBehavior?: ClassroomBehaviorSummary | null

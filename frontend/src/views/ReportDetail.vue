@@ -199,6 +199,25 @@ const cerLabel = computed(() =>
   report.value?.asrCer != null ? `${(report.value.asrCer * 100).toFixed(1)}%` : '—',
 )
 
+/** 逐句建议列表（未做语音识别时为空） */
+const sentenceList = computed(() => report.value?.sentenceFeedback ?? [])
+
+/** 逐句建议的清晰句统计（总句数 / 清晰句数） */
+const sentenceStats = computed(() => ({
+  total: sentenceList.value.length,
+  good: sentenceList.value.filter((item) => item.level === 'GOOD').length,
+}))
+
+function sentenceTagType(level: string): 'success' | 'warning' | 'danger' {
+  if (level === 'GOOD') return 'success'
+  return level === 'WARN' ? 'warning' : 'danger'
+}
+
+function sentenceLevelLabel(level: string) {
+  if (level === 'GOOD') return '清晰'
+  return level === 'WARN' ? '有偏差' : '需重点练'
+}
+
 const behaviorLabels: Record<string, string> = {
   FOCUS: '专注',
   DISTRACT: '走神',
@@ -414,6 +433,36 @@ onBeforeUnmount(() => {
               <span v-if="(report.volume.clippingRatio ?? 0) > 0.01">
                 削波 <strong>{{ percentText(report.volume.clippingRatio) }}</strong>
               </span>
+            </div>
+          </div>
+        </section>
+
+        <section v-if="sentenceList.length" class="panel sentence-panel">
+          <div class="panel-head">
+            <h2>逐句建议</h2>
+            <span>{{ sentenceStats.good }} / {{ sentenceStats.total }} 句识别清晰</span>
+          </div>
+          <p class="sentence-hint">
+            按试讲稿顺序逐句与语音识别结果比对：偏差来自字音识别差异，可把「有偏差」的句子作为跟读训练重点。
+          </p>
+          <div class="sentence-list">
+            <div
+              v-for="item in sentenceList"
+              :key="item.index"
+              class="sentence-row"
+              :class="`is-${item.level.toLowerCase()}`"
+            >
+              <span class="sentence-index">#{{ item.index }}</span>
+              <div class="sentence-body">
+                <p class="sentence-text">{{ item.text }}</p>
+                <p class="sentence-meta">
+                  字错率 {{ (item.cer * 100).toFixed(1) }}%
+                  <template v-if="item.suggestion"> · {{ item.suggestion }}</template>
+                </p>
+              </div>
+              <el-tag :type="sentenceTagType(item.level)" size="small" effect="plain">
+                {{ sentenceLevelLabel(item.level) }}
+              </el-tag>
             </div>
           </div>
         </section>
@@ -861,6 +910,68 @@ onBeforeUnmount(() => {
 .volume-metrics strong {
   font-weight: 600;
   color: #35516b;
+}
+
+.sentence-panel {
+  margin-bottom: 16px;
+}
+
+.sentence-hint {
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #8aa0b3;
+}
+
+.sentence-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sentence-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  background: #f7fafc;
+  border: 1px solid #eef3f8;
+  border-left: 3px solid #cfdae4;
+  border-radius: 10px;
+}
+
+.sentence-row.is-warn {
+  border-left-color: #e6a23c;
+}
+
+.sentence-row.is-bad {
+  border-left-color: #d9534f;
+}
+
+.sentence-index {
+  flex: none;
+  font-family: 'JetBrains Mono', Consolas, monospace;
+  font-size: 12px;
+  color: #8aa0b3;
+}
+
+.sentence-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.sentence-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #35516b;
+}
+
+.sentence-meta {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #7d93a8;
 }
 
 .live-panel {

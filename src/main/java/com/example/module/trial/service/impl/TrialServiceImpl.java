@@ -658,6 +658,7 @@ public class TrialServiceImpl implements TrialService {
                 .asrTranscript(existingAsrText(report.getMediaAnalysisJson()))
                 .asrCer(existingAsrCer(report.getMediaAnalysisJson()))
                 .asrNote(existingAsrNote(report.getMediaAnalysisJson()))
+                .sentenceFeedback(nestedArray(report.getMediaAnalysisJson(), "sentenceFeedback"))
                 .volume(nestedObject(report.getMediaAnalysisJson(), "volume"))
                 .liveEvaluation(nestedObject(report.getMediaAnalysisJson(), "liveEvaluation"))
                 .classroomBehavior(nestedObject(report.getMediaAnalysisJson(), "classroomBehavior"))
@@ -667,6 +668,12 @@ public class TrialServiceImpl implements TrialService {
     private JsonNode nestedObject(String json, String key) {
         JsonNode node = readAnalysis(json).path(key);
         return node.isObject() ? node : null;
+    }
+
+    /** 读取 media_analysis_json 中的数组节点（如 {@code sentenceFeedback}），非数组时返回 null */
+    private JsonNode nestedArray(String json, String key) {
+        JsonNode node = readAnalysis(json).path(key);
+        return node.isArray() && !node.isEmpty() ? node : null;
     }
 
     /** 从 media_analysis_json 读取 ASR 识别文本（{@code AsrEvaluator} 写入的扁平结构） */

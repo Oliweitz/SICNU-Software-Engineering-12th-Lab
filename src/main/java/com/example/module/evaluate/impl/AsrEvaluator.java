@@ -13,6 +13,7 @@ import com.example.module.evaluate.IssueItem;
 import com.example.module.evaluate.IssueLevel;
 import com.example.module.evaluate.TrialContext;
 import com.example.module.evaluate.support.CerCalculator;
+import com.example.module.evaluate.support.SentenceFeedbackAnalyzer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -153,7 +154,10 @@ public class AsrEvaluator implements Evaluator {
                                 "language",
                                 transcript.language() == null
                                         ? asrProperties.getLanguage()
-                                        : transcript.language()))
+                                        : transcript.language(),
+                                // 逐句建议（技术方案 §2.5 5.5）：讲稿分句 + 与转写顺序对齐
+                                "sentenceFeedback",
+                                SentenceFeedbackAnalyzer.analyze(ctx.getScriptText(), recognized)))
                 .build();
     }
 
