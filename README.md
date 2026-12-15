@@ -246,6 +246,7 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 | **评测调用抽象 + 远程评测（微服务阶段 0/2）**（迭代 5，2026-12-08） | ✅ 完成（`EvaluationClient`：本地实现默认、`RemoteEvaluationClient` 远程调用 + 超时 + **失败自动回退本地规则评测**；`app.evaluate.remote.*` 开关；`HttpEvaluationTransport` 契约与解析单测） |
 | **试讲音视频上传与回放**（迭代 5，2026-12-08） | ✅ 完成（`POST /api/v1/trials/{id}/media` 上传、`GET .../media/{kind}` 鉴权播放；扩展名白名单 + 音频 20MB / 视频 200MB + 路径穿越防护；`Trials.vue` 音视频抽屉） |
 | **媒体下载与账号治理缺陷修复**（2026-12-16） | ✅ 完成（`MediaStreamWriter` + `HttpRangeSupport`：音视频/语音点评/资源附件统一下载出口，支持 200/206/416 与 `Accept-Ranges`，`Content-Disposition` 按 UTF-8 编码中文名并加 `nosniff`；新增 `POST /users/{id}/restore` 恢复逻辑删除用户、`includeDeleted` 分页；`clazz:read` 补授学生并由 `ClazzController` 真正校验（V18 增量脚本）；CORS 白名单抽为 `app.cors.allowed-origin-patterns` 可配） |
+| **端内录制 + 画中画合成**（迭代 5 补全，2026-12-16） | ✅ 完成（`TrialRecorder.vue`：摄像头 + 麦克风采集，canvas 合成「人像小窗 / 左右分屏 / 仅人像 / 仅屏幕」四布局，支持屏幕共享与板书白板，MediaRecorder 输出 WebM、10 分钟上限、上传进度与失败重试；`TrialSubmit.vue` 提供「上传文件 / 在线录制」双路径；需 HTTPS 或 localhost，Safari 请走文件上传） |
 | **普通话 ASR 评测链路**（迭代 5，2026-12-08） | ✅ 完成（上传 → SenseVoice 转写 → 字错率 CER → 教学表达维度权重 40 加权；`media_analysis_json` 留痕，`evaluator_type` 记 `ASR`/`HYBRID`） |
 | **慢评测决策：显式重评测接口**（迭代 5，2026-12-08） | ✅ 完成（`POST /api/v1/trials/{id}/re-evaluate`；提交接口仍只跑规则评测，ASR 由用户显式触发；见技术方案 §6.4） |
 | **教师语音点评**（迭代 5，2026-12-08） | ✅ 完成（`review.audio_path` + `POST /reviews/{id}/audio` 上传、`GET /reviews/{id}/audio` 鉴权播放；文字与语音点评并存；`Reviews.vue` 上传与播放） |
