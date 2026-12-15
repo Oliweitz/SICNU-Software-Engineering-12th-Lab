@@ -231,6 +231,44 @@ public class RbacServiceImpl implements RbacService {
     }
 
     @Override
+    @Transactional
+    public void replaceUserRoles(Long userId, List<Role> roles) {
+        List<Role> distinctRoles =
+                roles == null
+                        ? List.of()
+                        : new ArrayList<>(
+                                new LinkedHashSet<>(
+                                        roles.stream().filter(Objects::nonNull).toList()));
+
+        // 先整体校验角色存在，再删旧关系，避免非法角色码导致半套授权
+        Map<String, SysRole> roleByCode = new LinkedHashMap<>();
+        if (!distinctRoles.isEmpty()) {
+            roleMapper
+                    .selectList(
+                            Wrappers.<SysRole>lambdaQuery()
+                                    .in(
+                                            SysRole::getRoleCode,
+                                            distinctRoles.stream().map(Enum::name).toList()))
+                    .forEach(role -> roleByCode.put(role.getRoleCode(), role));
+        }
+        for (Role role : distinctRoles) {
+            if (!roleByCode.containsKey(role.name())) {
+                throw new BizException(ResultCode.BAD_REQUEST, "角色码不合法：" + role.name());
+            }
+        }
+
+        userRoleMapper.delete(
+                Wrappers.<SysUserRole>lambdaQuery().eq(SysUserRole::getUserId, userId));
+        for (Role role : distinctRoles) {
+            SysUserRole relation = new SysUserRole();
+            relation.setUserId(userId);
+            relation.setRoleId(roleByCode.get(role.name()).getId());
+            userRoleMapper.insert(relation);
+        }
+        log.info("用户角色已更新: userId={}, roles={}", userId, distinctRoles);
+    }
+
+    @Override
     public PageResult<UserPermissionSummaryVO> pageUserAuthorities(
             String keyword, long pageNum, long pageSize) {
         LambdaQueryWrapper<SysUser> query =

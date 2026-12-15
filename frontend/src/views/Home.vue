@@ -376,6 +376,24 @@ onMounted(async () => {
             <strong>权限管理</strong>
             <small>角色基线与用户级覆盖</small>
           </button>
+          <button
+            v-if="auth.hasPermission('user:manage')"
+            class="nav-card"
+            @click="router.push('/admin/users')"
+          >
+            <span class="nav-index">12</span>
+            <strong>用户管理</strong>
+            <small>账号、角色与密码维护</small>
+          </button>
+          <button
+            v-if="auth.hasPermission('dict:manage')"
+            class="nav-card"
+            @click="router.push('/admin/dicts')"
+          >
+            <span class="nav-index">13</span>
+            <strong>数据字典</strong>
+            <small>专业、年级等枚举维护</small>
+          </button>
         </div>
       </section>
 

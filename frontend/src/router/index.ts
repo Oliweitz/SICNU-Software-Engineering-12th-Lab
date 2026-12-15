@@ -48,6 +48,26 @@ const router = createRouter({
       },
     },
     {
+      path: '/admin/users',
+      name: 'admin-users',
+      component: () => import('../views/UserManage.vue'),
+      meta: {
+        requiresAuth: true,
+        permission: 'user:manage',
+        title: '用户管理',
+      },
+    },
+    {
+      path: '/admin/dicts',
+      name: 'admin-dicts',
+      component: () => import('../views/DictManage.vue'),
+      meta: {
+        requiresAuth: true,
+        permission: 'dict:manage',
+        title: '数据字典',
+      },
+    },
+    {
       path: '/classes',
       name: 'classes',
       component: () => import('../views/Classes.vue'),

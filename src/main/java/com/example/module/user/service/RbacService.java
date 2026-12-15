@@ -45,6 +45,13 @@ public interface RbacService {
     void assignRole(Long userId, Role role);
 
     /**
+     * 整体替换某用户的角色集合（管理员操作，事务内先删后插）
+     *
+     * <p>角色码去重后逐条写入；含未在 sys_role 登记的角色时抛参数错误，避免出现半套授权。
+     */
+    void replaceUserRoles(Long userId, List<Role> roles);
+
+    /**
      * 管理员分页查询用户及其授权摘要（角色、有效权限数、覆盖数）
      *
      * @param keyword 登录名 / 真实姓名模糊搜索，可为空

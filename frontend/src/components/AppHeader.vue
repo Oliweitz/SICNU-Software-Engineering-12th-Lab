@@ -12,6 +12,10 @@ defineProps<{
   showLogLink?: boolean
   /** 当前就在权限管理时隐藏自身入口 */
   showPermissionLink?: boolean
+  /** 当前就在用户管理时隐藏自身入口 */
+  showUserLink?: boolean
+  /** 当前就在数据字典时隐藏自身入口 */
+  showDictLink?: boolean
 }>()
 
 const router = useRouter()
@@ -60,6 +64,22 @@ function logout() {
         @click="router.push('/admin/user-permissions')"
       >
         权限管理
+      </el-button>
+      <el-button
+        v-if="showUserLink !== false && auth.hasPermission('user:manage')"
+        text
+        type="primary"
+        @click="router.push('/admin/users')"
+      >
+        用户管理
+      </el-button>
+      <el-button
+        v-if="showDictLink !== false && auth.hasPermission('dict:manage')"
+        text
+        type="primary"
+        @click="router.push('/admin/dicts')"
+      >
+        数据字典
       </el-button>
       <el-button
         v-if="showLogLink !== false && auth.hasPermission('log:read')"
