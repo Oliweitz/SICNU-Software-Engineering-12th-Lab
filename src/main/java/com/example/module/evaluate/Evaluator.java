@@ -33,9 +33,10 @@ public interface Evaluator {
      * <p>权重是**同一维度内部**的相对比例，不必求和为 100。示例：
      *
      * <ul>
-     *   <li>{@code RuleEvaluator} → {@code {CONTENT:100, EXPRESSION:60, INTERACTION:100, BOARD:100,
+     *   <li>{@code RuleEvaluator} → {@code {CONTENT:100, EXPRESSION:60, INTERACTION:100, BOARD:60,
      *       TIME:100}}
      *   <li>{@code AsrEvaluator} → {@code {EXPRESSION:40}}
+     *   <li>{@code BoardEvaluator} → {@code {BOARD:40}}
      * </ul>
      *
      * 则教学表达 = 文本分 × 60% + 普通话分 × 40%;若 ASR 未接入,自动回退为文本分 × 100%。

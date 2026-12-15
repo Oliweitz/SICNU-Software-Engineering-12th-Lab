@@ -1,7 +1,7 @@
 # 师范专业 AI 试讲台系统
 
 > 软件工程课程设计 · 2024 级 · 选题：**师范专业 AI 试讲台系统**
-> 当前工作区：迭代 0~3 核心业务闭环、迭代 4 达标证书/虚拟课堂/音视频上传回放、系统日志中心已落地 · 单元测试 **176/176** 通过（含接口契约共 191） · 日志可靠写入（Redis Streams）、本地 SenseVoice ASR 转写、**音视频上传/回放 + ASR 接入试讲评测 + 显式重评测**与 **LlmEvaluator 可选语义评测**已落地 · 迭代 4 已全部完成 · 迭代 5 小组训练、教姿教态客观分析管线、薄弱项推荐、教师语音点评、认证状态 Redis 缓存、直播观摩、令牌版本、远程评测客户端与 H5 响应式适配已落地 · 课堂讲解实时评测（实时语音 + MediaPipe 姿态）已落库并写回正式试讲报告，虚拟课堂行为汇总/薄弱项题库匹配/评分细则模板导入/资源附件上传下载已补齐
+> 当前工作区：迭代 0~3 核心业务闭环、迭代 4 达标证书/虚拟课堂/音视频上传回放、系统日志中心已落地 · 单元测试 **211/211** 通过 · 日志可靠写入（Redis Streams）、本地 SenseVoice ASR 转写、**音视频上传/回放 + ASR 接入试讲评测 + 显式重评测**与 **LlmEvaluator 可选语义评测**已落地 · 迭代 4 已全部完成 · 迭代 5 小组训练、教姿教态客观分析管线、薄弱项推荐、教师语音点评、认证状态 Redis 缓存、直播观摩、令牌版本、远程评测客户端与 H5 响应式适配已落地 · 课堂讲解实时评测（实时语音 + MediaPipe 姿态）已落库并写回正式试讲报告，虚拟课堂行为汇总/薄弱项题库匹配/评分细则模板导入/资源附件上传下载已补齐 · **板书字迹整洁度分析、逐句建议与语音示范、薄弱项站内推送已补齐**
 
 面向师范类专业学生的 AI 虚拟试讲训练与考核平台：用虚拟学生 + AI 多维度评测替代/辅助真实课堂试讲，
 覆盖课前磨课、技能训练、教学评价、达标认证全流程。适用场景：微格教学、教师资格证面试训练、
@@ -32,8 +32,8 @@
 | [技术方案.md](docs/技术方案.md) | 需求分析／架构／数据库摘要／评测引擎／接口／系统日志／迭代计划 | 需求与架构的**唯一权威源** |
 | [数据库设计规范.md](docs/数据库设计规范.md) | 命名／类型／索引／约束／字符集／注释／逻辑删除 / 变更流程 / **数据字典** | 数据库设计的**唯一权威源** |
 | [init.sql](docs/init.sql) | 建库建表 + 种子数据（含**数据字典**两表及其取值） | **表结构与枚举取值的唯一权威源** |
-| [migration/](docs/migration/) | 已有数据环境的增量变更脚本（V2 已合并至 `init.sql`；V3 RBAC；V4 认证字段；V5 用户级权限覆盖；V6 模拟 IdP 与身份绑定；V7 系统日志与 `log:read`；V8 虚拟课堂；V9 日志分区/实例/导出权限；V10 日志事件幂等键 `event_id`；V11 评测引擎类型 `HYBRID`；V12 小组训练 `clazz_group` / `task.group_id`；V13 语音点评 `review.audio_path`；V14 令牌版本 `token_version`；V15 评测引擎列注释同步；V16 试讲/批阅/证书唯一约束；V17 课堂讲解实时评测记录 `live_eval_record`） | 增量变更记录 |
-| [数据模型与ER图.md](docs/数据模型与ER图.md) | 24 张表总览、Mermaid ER 图、核心表字段与建模规范速览 | 数据模型可视化说明 |
+| [migration/](docs/migration/) | 已有数据环境的增量变更脚本（V2 已合并至 `init.sql`；V3 RBAC；V4 认证字段；V5 用户级权限覆盖；V6 模拟 IdP 与身份绑定；V7 系统日志与 `log:read`；V8 虚拟课堂；V9 日志分区/实例/导出权限；V10 日志事件幂等键 `event_id`；V11 评测引擎类型 `HYBRID`；V12 小组训练 `clazz_group` / `task.group_id`；V13 语音点评 `review.audio_path`；V14 令牌版本 `token_version`；V15 评测引擎列注释同步；V16 试讲/批阅/证书唯一约束；V17 课堂讲解实时评测记录 `live_eval_record`；V18 STUDENT 补授 `clazz:read`；V19 板书截图 `trial.board_path`、逐句建议 `evaluation_report.sentence_feedback_json`、站内通知 `user_notification`） | 增量变更记录 |
+| [数据模型与ER图.md](docs/数据模型与ER图.md) | 26 张表总览、Mermaid ER 图、核心表字段与建模规范速览 | 数据模型可视化说明 |
 | [数据库性能与同步调研.md](docs/数据库性能与同步调研.md) | 核心查询真实 EXPLAIN、InnoDB/MyISAM、B+树/聚簇/覆盖索引、binlog/Canal/DataX 同步方案 | 数据库性能与演进调研 |
 | [课堂讲解实时评测.md](docs/课堂讲解实时评测.md) | 浏览器实时语音分段识别 + MediaPipe 姿态关键点 → 复用 AsrClient/CER/PostureMetrics 的实时评测与汇总报告 | 课堂讲解实时评测说明 |
 | [postman/](postman/README.md)、[jmeter/](jmeter/README.md)、[api-tests/](api-tests/README.md) | Postman 集合、JMeter 核心链路脚本、pytest 接口冒烟与运行说明；dev 环境另提供 Swagger UI `/swagger-ui/index.html` | 接口测试工具链 |
@@ -136,7 +136,7 @@ npm run dev
 ## 常用命令
 
 ```bash
-mvn test                # 运行单元测试（当前 176/176；后端运行时含 15 条接口契约共 191）
+mvn test                # 运行单元测试（当前 211/211，含接口契约）
 cd frontend && npm run build   # 前端类型检查 + 生产构建
 mvn package             # 打包可执行 jar
 mvn spotless:apply      # 提交前格式化代码（必做）
@@ -247,6 +247,9 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 | **试讲音视频上传与回放**（迭代 5，2026-12-08） | ✅ 完成（`POST /api/v1/trials/{id}/media` 上传、`GET .../media/{kind}` 鉴权播放；扩展名白名单 + 音频 20MB / 视频 200MB + 路径穿越防护；`Trials.vue` 音视频抽屉） |
 | **媒体下载与账号治理缺陷修复**（2026-12-16） | ✅ 完成（`MediaStreamWriter` + `HttpRangeSupport`：音视频/语音点评/资源附件统一下载出口，支持 200/206/416 与 `Accept-Ranges`，`Content-Disposition` 按 UTF-8 编码中文名并加 `nosniff`；新增 `POST /users/{id}/restore` 恢复逻辑删除用户、`includeDeleted` 分页；`clazz:read` 补授学生并由 `ClazzController` 真正校验（V18 增量脚本）；CORS 白名单抽为 `app.cors.allowed-origin-patterns` 可配） |
 | **端内录制 + 画中画合成**（迭代 5 补全，2026-12-16） | ✅ 完成（`TrialRecorder.vue`：摄像头 + 麦克风采集，canvas 合成「人像小窗 / 左右分屏 / 仅人像 / 仅屏幕」四布局，支持屏幕共享与板书白板，MediaRecorder 输出 WebM、10 分钟上限、上传进度与失败重试；`TrialSubmit.vue` 提供「上传文件 / 在线录制」双路径；需 HTTPS 或 localhost，Safari 请走文件上传） |
+| **板书字迹整洁度客观分析**（迭代 5 补全，2026-12-15） | ✅ 完成（`POST /api/v1/trials/{id}/media?kind=board` 上传板书截图；`BoardImageAnalyzer` 计算清晰度 / 墨迹占比 / 行整齐度，`BoardEvaluator` 与规则分按 40:60 合成板书维度；报告页可补传截图并一键重评测） |
+| **逐句建议 + 语音示范片段**（迭代 5 补全，2026-12-15） | ✅ 完成（`SentenceFeedbackAnalyzer` 逐句检查口头禅 / 长句 / 转写偏差，落库 `evaluation_report.sentence_feedback_json`；报告页展示逐句建议与示范话术，并用浏览器语音合成朗读） |
+| **薄弱项主动推送**（迭代 5 补全，2026-12-15） | ✅ 完成（`user_notification` + `WeaknessNotificationFactory`：评测后低于 80 分的维度生成站内通知，顶栏红点与通知面板，按 `biz_key` 幂等不重复推送；V19 迁移） |
 | **普通话 ASR 评测链路**（迭代 5，2026-12-08） | ✅ 完成（上传 → SenseVoice 转写 → 字错率 CER → 教学表达维度权重 40 加权；`media_analysis_json` 留痕，`evaluator_type` 记 `ASR`/`HYBRID`） |
 | **慢评测决策：显式重评测接口**（迭代 5，2026-12-08） | ✅ 完成（`POST /api/v1/trials/{id}/re-evaluate`；提交接口仍只跑规则评测，ASR 由用户显式触发；见技术方案 §6.4） |
 | **教师语音点评**（迭代 5，2026-12-08） | ✅ 完成（`review.audio_path` + `POST /reviews/{id}/audio` 上传、`GET /reviews/{id}/audio` 鉴权播放；文字与语音点评并存；`Reviews.vue` 上传与播放） |
@@ -303,7 +306,7 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 >   `trial(task_id, student_id)`、`review(trial_id, teacher_id)`、`certificate(student_id, task_id, type)` 增加唯一键。
 >   增量脚本一律不含 `DROP DATABASE` / `DROP TABLE`、**可重复执行**，末尾带校验查询（**预期返回 0 行**；
 >   有输出说明库里存在字典外的旧取值，人工确认后补一条 `UPDATE` 再重跑）。
-> - **全新环境**：直接跑 `docs/init.sql`（已含 RBAC 五表、模拟 IdP 两表、日志表、虚拟课堂两表、认证字段、日志幂等键、`HYBRID` 字典、唯一约束与授权种子，**无需**再跑 V3~V16）。
+> - **全新环境**：直接跑 `docs/init.sql`（已含 RBAC 五表、模拟 IdP 两表、日志表、虚拟课堂两表、认证字段、日志幂等键、`HYBRID` 字典、唯一约束与授权种子，**无需**再跑 V3~V19）。
 >
 > 2026-09-22 的数据字典变更已按此流程落库：`ai_trial_platform` 由原 `V2__data_dict.sql`（现合并至 `init.sql`）收敛，
 > **12 张表 / 110 列的类型、可空、注释与全部索引均与 `init.sql` 逐项比对通过**，
@@ -368,7 +371,7 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
   + `LlmEvaluator` 8 项、`PostureEvaluator` 13 项、`PostureMetrics` 与 `WeaknessAdvisor` 11 项、
   `WeaknessQuestionMatcher` 3 项（薄弱维度题型映射、单维度限额与补足、空输入）；
   另加证书规则 3 项、虚拟课堂脚本 3 项、日志 13 项（分区/脱敏/编解码/导出冒烟等）、
-  存储 9 项（白名单/体积上限/路径穿越/资源附件白名单）、媒体存储 2 项（扩展名/Content-Type）、小组任务可见性 2 项、令牌版本校验 2 项、缓存 7 项、直播 3 项、远程评测客户端 5 项、语音点评媒体存储 1 项、日志异步管道 4 项与课堂讲解实时评测 5 项（含持久化幂等）等；全项目当前 **176 项单元测试**（含 15 条接口契约共 191 项）通过
+  存储 9 项（白名单/体积上限/路径穿越/资源附件白名单）、媒体存储 2 项（扩展名/Content-Type）、小组任务可见性 2 项、令牌版本校验 2 项、缓存 7 项、直播 3 项、远程评测客户端 5 项、语音点评媒体存储 1 项、日志异步管道 4 项、课堂讲解实时评测 5 项（含持久化幂等）、板书图像分析 3 项、板书评测器 4 项、逐句建议 5 项、薄弱项通知 2 项等；全项目当前 **211 项测试**通过
 
 > `RuleEvaluator`、`AsrEvaluator`、`LlmEvaluator` 已落地；`PostureEvaluator`
 > 已实现关键点客观分析管线，未配置关键点服务时按自评量表回退，视频关键点服务待部署。
@@ -408,7 +411,7 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 
 每个迭代执行：设计 → 编码 → JUnit 单测 → 演示记录（截图） → 合并 `develop` + 打 tag。
 
-**需求覆盖情况**：题目原文共 54 项要求（功能 41 + 技术要求 13），其中 ✅ 完整实现 36 项、🔶 降级实现 18 项，
+**需求覆盖情况**：题目原文共 54 项要求（功能 41 + 技术要求 13），其中 ✅ 完整实现 40 项、🔶 降级实现 14 项，
 **无未声明的遗漏**——逐条核对表见 [docs/技术方案.md](docs/技术方案.md) 第 2.5 节。
 
 详细设计见 [docs/技术方案.md](docs/技术方案.md) 第 9 节。

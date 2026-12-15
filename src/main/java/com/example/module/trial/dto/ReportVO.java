@@ -2,6 +2,7 @@ package com.example.module.trial.dto;
 
 import com.example.module.evaluate.DimensionScore;
 import com.example.module.evaluate.IssueItem;
+import com.example.module.evaluate.SentenceFeedback;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -35,6 +36,15 @@ public class ReportVO {
 
     /** 试讲视频回放地址（相对前端 baseURL，未上传时为 null） */
     private String videoUrl;
+
+    /** 板书截图地址（相对前端 baseURL，未上传时为 null） */
+    private String boardUrl;
+
+    /** 逐句建议（含示范话术，前端可用浏览器语音合成朗读） */
+    private List<SentenceFeedback> sentenceFeedbacks;
+
+    /** 板书截图客观指标（清晰度 / 墨迹占比 / 行整齐度），未上传时为 null */
+    private JsonNode boardAnalysis;
 
     /** 语音识别文本（未上传音频或 ASR 不可用时为 null） */
     private String asrTranscript;

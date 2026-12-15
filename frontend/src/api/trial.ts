@@ -38,6 +38,29 @@ export interface IssueItem {
   suggestion: string
 }
 
+/** 逐句建议（含示范话术，前端可用语音合成朗读） */
+export interface SentenceFeedback {
+  index: number
+  stage: string
+  text: string
+  level: 'INFO' | 'WARN' | 'ERROR'
+  issue: string
+  suggestion: string
+  demoText: string
+}
+
+/** 板书截图客观指标（media_analysis_json.board） */
+export interface BoardAnalysis {
+  sharpness?: number
+  inkRatio?: number
+  alignment?: number
+  bands?: number
+  sharpScore?: number
+  inkScore?: number
+  alignScore?: number
+  score?: number
+}
+
 /** 课堂讲解实时评测摘要（写回 media_analysis_json.liveEvaluation） */
 export interface LiveEvaluationSummary {
   sessionId?: number
@@ -90,6 +113,9 @@ export interface Report {
   createdAt: string
   audioUrl?: string | null
   videoUrl?: string | null
+  boardUrl?: string | null
+  sentenceFeedbacks?: SentenceFeedback[] | null
+  boardAnalysis?: BoardAnalysis | null
   asrTranscript?: string | null
   asrCer?: number | null
   asrNote?: string | null
@@ -105,7 +131,7 @@ export interface TrialDetail {
   videoAvailable?: boolean
 }
 
-export type TrialMediaKind = 'audio' | 'video'
+export type TrialMediaKind = 'audio' | 'video' | 'board'
 
 /** 试讲音视频元信息（POST /trials/{id}/media 返回） */
 export interface TrialMedia {

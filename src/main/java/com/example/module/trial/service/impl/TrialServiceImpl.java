@@ -21,8 +21,12 @@ import com.example.module.evaluate.Dimension;
 import com.example.module.evaluate.DimensionScore;
 import com.example.module.evaluate.EvaluationResult;
 import com.example.module.evaluate.IssueItem;
+import com.example.module.evaluate.SentenceFeedback;
 import com.example.module.evaluate.TrialContext;
 import com.example.module.evaluate.client.EvaluationClient;
+import com.example.module.evaluate.support.BoardImageAnalyzer;
+import com.example.module.evaluate.support.SentenceFeedbackAnalyzer;
+import com.example.module.notification.service.NotificationService;
 import com.example.module.review.entity.Review;
 import com.example.module.review.mapper.ReviewMapper;
 import com.example.module.task.entity.Task;
@@ -97,6 +101,8 @@ public class TrialServiceImpl implements TrialService {
     private final ReviewMapper reviewMapper;
 
     private final CertificateService certificateService;
+
+    private final NotificationService notificationService;
 
     private final EvaluationClient evaluationClient;
 
@@ -190,7 +196,7 @@ public class TrialServiceImpl implements TrialService {
 
         EvaluationReport report = new EvaluationReport();
         report.setTrialId(trial.getId());
-        fillReport(report, result);
+        fillReport(report, result, trial);
         try {
             transactionTemplate.executeWithoutResult(
                     status -> {
@@ -209,6 +215,14 @@ public class TrialServiceImpl implements TrialService {
         } catch (Exception e) {
             // 证书颁发失败不应回滚试讲与评测报告
             log.warn("证书自动颁发失败: trialId={}, studentId={}", trial.getId(), trial.getStudentId(), e);
+        }
+
+        try {
+            notificationService.pushWeakness(
+                    trial.getStudentId(), trial.getId(), result.getDimensions());
+        } catch (Exception e) {
+            // 通知失败不影响评测结果返回
+            log.warn("薄弱项通知推送失败: trialId={}, studentId={}", trial.getId(), trial.getStudentId(), e);
         }
 
         SysUser student = userMapper.selectById(current.getId());
@@ -279,12 +293,19 @@ public class TrialServiceImpl implements TrialService {
         ensureCanEditMedia(trial, current);
 
         StoredFile stored = storageService.store(mediaKind, "trial-media", file);
-        String previous =
-                mediaKind == MediaKind.AUDIO ? trial.getAudioPath() : trial.getVideoPath();
+        String previous;
         if (mediaKind == MediaKind.AUDIO) {
+            previous = trial.getAudioPath();
             trial.setAudioPath(stored.relativePath());
-        } else {
+        } else if (mediaKind == MediaKind.VIDEO) {
+            previous = trial.getVideoPath();
             trial.setVideoPath(stored.relativePath());
+        } else if (mediaKind == MediaKind.BOARD) {
+            previous = trial.getBoardPath();
+            trial.setBoardPath(stored.relativePath());
+        } else {
+            deleteQuietly(stored.relativePath());
+            throw new BizException(ResultCode.BAD_REQUEST, "该接口不支持教学资源附件");
         }
         try {
             trialMapper.updateById(trial);
@@ -316,11 +337,21 @@ public class TrialServiceImpl implements TrialService {
 
         MediaKind mediaKind = MediaKind.fromCode(kind);
         String relativePath =
-                mediaKind == MediaKind.AUDIO ? trial.getAudioPath() : trial.getVideoPath();
+                switch (mediaKind) {
+                    case AUDIO -> trial.getAudioPath();
+                    case VIDEO -> trial.getVideoPath();
+                    case BOARD -> trial.getBoardPath();
+                    case RESOURCE -> null;
+                };
         if (!StringUtils.hasText(relativePath)) {
-            throw new BizException(
-                    ResultCode.NOT_FOUND,
-                    mediaKind == MediaKind.AUDIO ? "该试讲还没有上传音频" : "该试讲还没有上传视频");
+            String message =
+                    switch (mediaKind) {
+                        case AUDIO -> "该试讲还没有上传音频";
+                        case VIDEO -> "该试讲还没有上传视频";
+                        case BOARD -> "该试讲还没有上传板书截图";
+                        case RESOURCE -> "该接口不支持教学资源附件";
+                    };
+            throw new BizException(ResultCode.NOT_FOUND, message);
         }
         Path path = storageService.locate(relativePath);
         return new TrialMediaFile(path, contentTypeOf(relativePath, mediaKind), fileNameOf(path));
@@ -347,6 +378,13 @@ public class TrialServiceImpl implements TrialService {
             log.warn("证书自动颁发失败: trialId={}, studentId={}", trial.getId(), trial.getStudentId(), e);
         }
 
+        try {
+            notificationService.pushWeakness(
+                    trial.getStudentId(), trial.getId(), result.getDimensions());
+        } catch (Exception e) {
+            log.warn("薄弱项通知推送失败: trialId={}, studentId={}", trial.getId(), trial.getStudentId(), e);
+        }
+
         log.info(
                 "试讲重新评测完成：trialId={}, evaluators={}, totalScore={}",
                 trial.getId(),
@@ -370,7 +408,7 @@ public class TrialServiceImpl implements TrialService {
                         if (insert) {
                             report.setTrialId(trial.getId());
                         }
-                        fillReport(report, result);
+                        fillReport(report, result, trial);
                         if (insert) {
                             reportMapper.insert(report);
                         } else {
@@ -390,7 +428,7 @@ public class TrialServiceImpl implements TrialService {
             if (existing == null) {
                 throw e;
             }
-            fillReport(existing, result);
+            fillReport(existing, result, trial);
             transactionTemplate.executeWithoutResult(
                     status -> {
                         reportMapper.updateById(existing);
@@ -436,15 +474,24 @@ public class TrialServiceImpl implements TrialService {
     }
 
     /** 统一填充报告字段，提交与重评测共用，避免两处规则漂移 */
-    private void fillReport(EvaluationReport report, EvaluationResult result) {
+    private void fillReport(EvaluationReport report, EvaluationResult result, Trial trial) {
         report.setTotalScore(
                 BigDecimal.valueOf(result.getTotalScore()).setScale(1, RoundingMode.HALF_UP));
         report.setDimensionScoresJson(toJson(result.getDimensions()));
         report.setIssuesJson(toJson(result.getIssues()));
         report.setSuggestionsJson(toJson(suggestions(result.getIssues())));
+        report.setSentenceFeedbackJson(toJson(sentenceFeedbacks(result, trial)));
         report.setEvaluatorType(evaluatorTypeOf(result));
         report.setMediaAnalysisJson(
                 mergeAnalysis(report.getMediaAnalysisJson(), result.getMediaAnalysis()));
+    }
+
+    /** 逐句建议：原文逐句检查，已做 ASR 时把识别文本一并传入用于偏差比对 */
+    private List<SentenceFeedback> sentenceFeedbacks(EvaluationResult result, Trial trial) {
+        Object asrText =
+                result.getMediaAnalysis() == null ? null : result.getMediaAnalysis().get("asrText");
+        return SentenceFeedbackAnalyzer.analyze(
+                trial.getScriptText(), asrText instanceof String text ? text : null);
     }
 
     /**
@@ -475,7 +522,24 @@ public class TrialServiceImpl implements TrialService {
                 .selfAssessment(selfAssessment)
                 .audioPath(trial.getAudioPath())
                 .videoPath(trial.getVideoPath())
+                .boardImagePath(trial.getBoardPath())
+                .boardMetrics(boardMetrics(trial.getBoardPath()))
                 .build();
+    }
+
+    /** 读取板书截图并计算整洁度指标；未上传或图片损坏时返回 null，板书维度回退规则分 */
+    private Map<String, Double> boardMetrics(String boardPath) {
+        if (!StringUtils.hasText(boardPath)) {
+            return null;
+        }
+        try {
+            Map<String, Double> metrics =
+                    BoardImageAnalyzer.analyze(storageService.read(boardPath));
+            return metrics.isEmpty() ? null : metrics;
+        } catch (Exception e) {
+            log.warn("板书截图分析失败，回退规则分：path={}, reason={}", boardPath, e.getMessage());
+            return null;
+        }
     }
 
     /** 解析 {@code {"导入":120,...}} 形式的 JSON 为有序整数 Map；非法或空返回空 Map */
@@ -499,7 +563,7 @@ public class TrialServiceImpl implements TrialService {
         if (isAdmin(current)) {
             return;
         }
-        throw new BizException(ResultCode.FORBIDDEN, "只有试讲本人可以上传音视频或重新评测");
+        throw new BizException(ResultCode.FORBIDDEN, "只有试讲本人可以上传音视频/板书或重新评测");
     }
 
     /** 由扩展名推断响应 Content-Type（下载 / 播放用） */
@@ -516,7 +580,15 @@ public class TrialServiceImpl implements TrialService {
             case "webm" -> "video/webm";
             case "mov" -> "video/quicktime";
             case "mkv" -> "video/x-matroska";
-            default -> kind == MediaKind.AUDIO ? "audio/*" : "video/*";
+            case "png" -> "image/png";
+            case "jpg", "jpeg" -> "image/jpeg";
+            default ->
+                    switch (kind) {
+                        case AUDIO -> "audio/*";
+                        case VIDEO -> "video/*";
+                        case BOARD -> "image/*";
+                        case RESOURCE -> "application/octet-stream";
+                    };
         };
     }
 
@@ -636,6 +708,12 @@ public class TrialServiceImpl implements TrialService {
                         StringUtils.hasText(trial.getVideoPath())
                                 ? "/api/v1/trials/" + trial.getId() + "/media/video"
                                 : null)
+                .boardUrl(
+                        StringUtils.hasText(trial.getBoardPath())
+                                ? "/api/v1/trials/" + trial.getId() + "/media/board"
+                                : null)
+                .sentenceFeedbacks(parseSentenceFeedbacks(report.getSentenceFeedbackJson()))
+                .boardAnalysis(nestedObject(report.getMediaAnalysisJson(), "board"))
                 .asrTranscript(existingAsrText(report.getMediaAnalysisJson()))
                 .asrCer(existingAsrCer(report.getMediaAnalysisJson()))
                 .asrNote(existingAsrNote(report.getMediaAnalysisJson()))
@@ -697,6 +775,18 @@ public class TrialServiceImpl implements TrialService {
         }
         try {
             return objectMapper.readValue(json, new TypeReference<List<IssueItem>>() {});
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
+
+    /** 解析逐句建议 JSON（旧报告没有该字段时返回空列表） */
+    private List<SentenceFeedback> parseSentenceFeedbacks(String json) {
+        if (!StringUtils.hasText(json)) {
+            return List.of();
+        }
+        try {
+            return objectMapper.readValue(json, new TypeReference<List<SentenceFeedback>>() {});
         } catch (Exception e) {
             return List.of();
         }

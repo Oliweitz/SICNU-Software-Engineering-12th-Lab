@@ -29,6 +29,9 @@ public class EvaluationReport {
     /** 改进建议 JSON */
     private String suggestionsJson;
 
+    /** 逐句建议 JSON（SentenceFeedback 列表，迭代 5 补全 5.5） */
+    private String sentenceFeedbackJson;
+
     /** 评测引擎类型（字典 evaluator_type） */
     private String evaluatorType;
 

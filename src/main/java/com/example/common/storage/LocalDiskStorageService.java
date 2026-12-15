@@ -58,6 +58,7 @@ public class LocalDiskStorageService implements StorageService {
                     switch (kind) {
                         case AUDIO -> "音频仅支持 " + kind.getExtensions() + " 格式";
                         case VIDEO -> "视频仅支持 " + kind.getExtensions() + " 格式";
+                        case BOARD -> "板书截图仅支持 " + kind.getExtensions() + " 格式";
                         case RESOURCE -> "附件仅支持 " + kind.getExtensions() + " 格式";
                     };
             throw new BizException(ResultCode.BAD_REQUEST, message);
@@ -69,6 +70,7 @@ public class LocalDiskStorageService implements StorageService {
                 switch (kind) {
                     case AUDIO -> properties.getLimits().getMaxAudioBytes();
                     case VIDEO -> properties.getLimits().getMaxVideoBytes();
+                    case BOARD -> properties.getLimits().getMaxImageBytes();
                     case RESOURCE -> properties.getLimits().getMaxResourceBytes();
                 };
         if (file.getSize() > limit) {

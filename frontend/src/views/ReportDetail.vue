@@ -10,9 +10,12 @@ import {
   fetchTrialMediaBlob,
   getReport,
   getTrialLive,
+  reEvaluateTrial,
+  uploadTrialMedia,
   type IssueItem,
   type LiveStream,
   type Report,
+  type SentenceFeedback,
 } from '../api/trial'
 import { listReviews, fetchReviewAudioBlob, type Review } from '../api/review'
 
@@ -27,6 +30,9 @@ const loading = ref(false)
 const mediaLoading = ref(false)
 const audioSrc = ref('')
 const videoSrc = ref('')
+const boardSrc = ref('')
+const boardUploading = ref(false)
+const boardInputRef = ref<HTMLInputElement | null>(null)
 const chartRef = ref<HTMLDivElement | null>(null)
 let chart: echarts.ECharts | null = null
 
@@ -163,6 +169,7 @@ async function copyLiveUrl(target: 'hls' | 'rtmp', url: string | null) {
 async function loadMedia() {
   const current = report.value
   if (!current) return
+  revokeMedia()
   mediaLoading.value = true
   try {
     if (current.audioUrl) {
@@ -183,6 +190,15 @@ async function loadMedia() {
         // 同上
       }
     }
+    if (current.boardUrl) {
+      try {
+        boardSrc.value = URL.createObjectURL(
+          await fetchTrialMediaBlob(current.trialId, 'board'),
+        )
+      } catch {
+        // 板书截图读取失败不影响其它内容
+      }
+    }
   } finally {
     mediaLoading.value = false
   }
@@ -191,8 +207,66 @@ async function loadMedia() {
 function revokeMedia() {
   if (audioSrc.value) URL.revokeObjectURL(audioSrc.value)
   if (videoSrc.value) URL.revokeObjectURL(videoSrc.value)
+  if (boardSrc.value) URL.revokeObjectURL(boardSrc.value)
   audioSrc.value = ''
   videoSrc.value = ''
+  boardSrc.value = ''
+}
+
+/** 只有试讲本人或管理员可以补传板书并触发重评测 */
+const canEditMedia = computed(() => {
+  const current = report.value
+  if (!current || !auth.user) return false
+  return (
+    auth.user.userId === current.studentId ||
+    (auth.user.roles ?? []).includes('ADMIN')
+  )
+})
+
+const boardMetricsText = computed(() => {
+  const analysis = report.value?.boardAnalysis
+  if (!analysis?.score) return ''
+  const ink = analysis.inkRatio != null ? (analysis.inkRatio * 100).toFixed(1) : '—'
+  return `整洁度 ${analysis.score} 分 · 清晰度 ${analysis.sharpScore ?? '—'} · 墨迹 ${ink}% · 行整齐度 ${analysis.alignScore ?? '—'}`
+})
+
+async function uploadBoard(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  const current = report.value
+  if (!file || !current) return
+  if (!/\.(png|jpe?g)$/i.test(file.name)) {
+    ElMessage.warning('板书截图仅支持 PNG / JPG')
+    return
+  }
+  boardUploading.value = true
+  try {
+    await uploadTrialMedia(current.trialId, 'board', file)
+    ElMessage.success('板书截图已上传，正在重新评测…')
+    report.value = await reEvaluateTrial(current.trialId)
+    await nextTick()
+    renderChart()
+    await loadMedia()
+    ElMessage.success('板书整洁度已纳入板书呈现维度')
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '板书截图上传或重评测失败')
+  } finally {
+    boardUploading.value = false
+  }
+}
+
+/** 用浏览器语音合成朗读示范话术（5.4 示范片段的音频落点） */
+function speakDemo(item: SentenceFeedback) {
+  if (!('speechSynthesis' in window)) {
+    ElMessage.warning('当前浏览器不支持语音合成，请阅读示范话术')
+    return
+  }
+  window.speechSynthesis.cancel()
+  const utterance = new SpeechSynthesisUtterance(item.demoText)
+  utterance.lang = 'zh-CN'
+  utterance.rate = 0.95
+  window.speechSynthesis.speak(utterance)
 }
 
 const cerLabel = computed(() =>
@@ -292,6 +366,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', onResize)
+  window.speechSynthesis?.cancel()
   revokeReviewAudios()
   revokeMedia()
   chart?.dispose()
@@ -383,8 +458,8 @@ onBeforeUnmount(() => {
           </div>
 
           <el-empty
-            v-if="!report.audioUrl && !report.videoUrl"
-            description="本次提交未上传音视频，可在提交试讲时选择录音或录像文件"
+            v-if="!report.audioUrl && !report.videoUrl && !report.boardUrl"
+            description="本次提交未上传音视频与板书截图，可在提交试讲时录音录像，或在本页补传板书截图"
           />
           <div v-else class="media-body">
             <video v-if="videoSrc" :src="videoSrc" class="media-player" controls />
@@ -403,6 +478,33 @@ onBeforeUnmount(() => {
               </header>
               <p>{{ report.asrTranscript }}</p>
             </div>
+            <div v-if="boardSrc" class="board-block">
+              <header>
+                <strong>板书截图</strong>
+                <span>{{ boardMetricsText || '已上传，等待评测' }}</span>
+              </header>
+              <img :src="boardSrc" class="board-image" alt="板书截图" />
+            </div>
+          </div>
+
+          <div v-if="canEditMedia" class="board-actions">
+            <el-button
+              size="small"
+              plain
+              type="primary"
+              :loading="boardUploading"
+              @click="boardInputRef?.click()"
+            >
+              {{ report.boardUrl ? '重新上传板书截图并重评测' : '上传板书截图并重评测' }}
+            </el-button>
+            <span>支持 PNG / JPG；上传后自动分析字迹整洁度并更新板书呈现分</span>
+            <input
+              ref="boardInputRef"
+              class="hidden-input"
+              type="file"
+              accept="image/png,image/jpeg"
+              @change="uploadBoard"
+            />
           </div>
         </section>
 
@@ -635,6 +737,38 @@ onBeforeUnmount(() => {
               </div>
             </section>
           </div>
+        </section>
+
+        <section v-if="report.sentenceFeedbacks?.length" class="panel sentence-panel">
+          <div class="panel-head">
+            <h2>逐句建议与示范</h2>
+            <span>{{ report.sentenceFeedbacks.length }} 句</span>
+          </div>
+          <el-alert
+            type="info"
+            :closable="false"
+            show-icon
+            title="逐句给出问题与改进话术，点击「语音示范」可用浏览器语音合成朗读改进后的表达"
+            class="sentence-tip"
+          />
+          <ol class="sentence-list">
+            <li v-for="item in report.sentenceFeedbacks" :key="item.index">
+              <div class="sentence-head">
+                <el-tag :type="issueTagType(item.level)" size="small" effect="plain">
+                  {{ item.stage }}
+                </el-tag>
+                <span class="sentence-text">{{ item.text }}</span>
+              </div>
+              <p v-if="item.issue" class="sentence-issue">{{ item.issue }}</p>
+              <p class="sentence-suggestion">建议：{{ item.suggestion }}</p>
+              <div class="sentence-demo">
+                <span>示范：{{ item.demoText }}</span>
+                <el-button link type="primary" size="small" @click="speakDemo(item)">
+                  语音示范
+                </el-button>
+              </div>
+            </li>
+          </ol>
         </section>
       </template>
 
@@ -1084,6 +1218,114 @@ onBeforeUnmount(() => {
 
 .issue-suggestion {
   color: #2f7d7d;
+}
+
+.hidden-input {
+  display: none;
+}
+
+.board-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  padding-top: 12px;
+  margin-top: 12px;
+  border-top: 1px dashed #e6eef5;
+}
+
+.board-actions span {
+  font-size: 12px;
+  color: #8aa0b3;
+}
+
+.board-block {
+  margin-top: 12px;
+}
+
+.board-block header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.board-block header strong {
+  font-size: 13px;
+  color: #1f3a52;
+}
+
+.board-block header span {
+  font-size: 12px;
+  color: #6a8095;
+}
+
+.board-image {
+  display: block;
+  width: 100%;
+  max-height: 460px;
+  object-fit: contain;
+  background: #0b1620;
+  border-radius: 10px;
+}
+
+.sentence-tip {
+  margin-bottom: 12px;
+}
+
+.sentence-list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.sentence-list li {
+  padding: 12px 0;
+  border-top: 1px dashed #e6eef5;
+}
+
+.sentence-list li:first-child {
+  border-top: none;
+}
+
+.sentence-head {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.sentence-text {
+  font-size: 13px;
+  line-height: 1.7;
+  color: #35516b;
+}
+
+.sentence-issue {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: #c47a2c;
+}
+
+.sentence-suggestion {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.65;
+  color: #6a8095;
+}
+
+.sentence-demo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: baseline;
+  padding: 8px 10px;
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.65;
+  color: #2f7d7d;
+  background: #f2fafa;
+  border-radius: 8px;
 }
 
 /* lg：报告主体与问题分组在 1200px 以下单列，给图表足够宽度 */

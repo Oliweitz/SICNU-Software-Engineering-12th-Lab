@@ -28,6 +28,9 @@ public enum MediaKind {
             Set.of("mp4", "webm", "mov", "mkv"),
             Set.of("video/mp4", "video/webm", "video/quicktime", "video/x-matroska")),
 
+    /** 板书截图：板书呈现维度的字迹整洁度分析 */
+    BOARD("board", Set.of("png", "jpg", "jpeg"), Set.of("image/png", "image/jpeg")),
+
     /** 教学资源附件：教案文档 / 课件 / 压缩包 / 图片 */
     RESOURCE(
             "resource",
@@ -94,6 +97,6 @@ public enum MediaKind {
             }
         }
         throw new com.example.common.BizException(
-                com.example.common.ResultCode.BAD_REQUEST, "kind 只能是 audio 或 video");
+                com.example.common.ResultCode.BAD_REQUEST, "kind 只能是 audio / video / board");
     }
 }

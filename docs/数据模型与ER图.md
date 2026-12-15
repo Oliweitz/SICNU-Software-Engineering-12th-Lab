@@ -1,7 +1,7 @@
 # 数据模型与 ER 图
 
 > 权威来源：`docs/init.sql`（全量建库脚本）与 `docs/migration/V*.sql`（增量迁移）。
-> 本文档与实库结构一致（2026-12-14 核对：25 张表、223 列、75 个索引 / 96 个索引列 0 差异），ER 图使用 Mermaid `erDiagram`，GitHub / IDEA / Typora 均可直接渲染。
+> 本文档与实库结构一致（2026-12-15 核对：26 张表，新增 `user_notification` 站内通知表与板书截图/逐句建议字段），ER 图使用 Mermaid `erDiagram`，GitHub / IDEA / Typora 均可直接渲染。
 
 ## 1. 统计口径
 
