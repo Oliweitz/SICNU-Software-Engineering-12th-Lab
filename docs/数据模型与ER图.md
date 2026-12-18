@@ -1,7 +1,7 @@
 # 数据模型与 ER 图
 
 > 权威来源：`docs/init.sql`（全量建库脚本）与 `docs/migration/V*.sql`（增量迁移）。
-> 本文档与实库结构一致（2026-12-15 核对：26 张表，新增 `user_notification` 站内通知表与板书截图/逐句建议字段），ER 图使用 Mermaid `erDiagram`，GitHub / IDEA / Typora 均可直接渲染。
+> 本文档与实库结构一致（2026-12-15 核对：26 张表，新增 `user_notification` 站内通知表与板书截图/逐句建议字段；2026-12-16 增量：`review.board_score` / `board_comment`（V20），未重新实库核对），ER 图使用 Mermaid `erDiagram`，GitHub / IDEA / Typora 均可直接渲染。
 
 ## 1. 统计口径
 
@@ -10,8 +10,9 @@
 | 字典与用户权限 | 7 | `sys_dict_type`、`sys_dict_item`、`sys_user`、`sys_role`、`sys_permission`、`sys_user_role`、`sys_role_permission` |
 | 用户级覆盖与身份绑定 | 3 | `sys_user_permission`、`sys_user_identity`、`mock_sso_account` |
 | 审计日志 | 1 | `sys_log`（按 `created_at` 月度分区） |
+| 站内通知 | 1 | `user_notification`（薄弱项主动推送，V19） |
 | 教学业务 | 14 | `clazz`、`clazz_student`、`clazz_group`、`clazz_group_student`、`task`、`trial`、`evaluation_report`、`question_bank`、`resource`、`review`、`certificate`、`classroom_session`、`student_behavior_event`、`live_eval_record` |
-| **合计** | **25** | 223 列 / 75 个索引（96 个索引列） |
+| **合计** | **26** | 223 列 / 75 个索引（96 个索引列） |
 
 ## 2. 总体 ER 图
 
@@ -265,6 +266,7 @@ erDiagram
 |---|---|---|
 | `sys_dict_type` / `sys_dict_item` | `dict_type`、`item_value` | 19 本字典；`evaluator_type` 含 `HYBRID`（V11） |
 | `sys_log` | `event_id`、`log_type`、`log_level`、`module`、`duration_ms`、`instance_id`、`created_at` | 按 `created_at` 月度分区；`(event_id, created_at)` 唯一键保障 Redis Streams 至少一次投递幂等（V10） |
+| `user_notification` | `user_id`、`type`、`title`、`content`、`link`、`biz_key`、`read_flag` | 站内通知（V19）；报告生成后推送薄弱项与训练建议，`biz_key` 保证同一试讲幂等不重复推送 |
 
 ## 4. 建模规范速览
 

@@ -25,6 +25,12 @@ public class ReviewVO {
     private BigDecimal score;
     private String comment;
 
+    /** 板书字迹评分（0~100，教师未单独评分时为 null；技术方案 §2.5 4.5） */
+    private BigDecimal boardScore;
+
+    /** 板书字迹评语（未填写时为 null） */
+    private String boardComment;
+
     /** 是否附有语音点评 */
     private Boolean hasAudio;
 

@@ -109,6 +109,26 @@ class LocalDiskStorageServiceTest {
     }
 
     @Test
+    @DisplayName("转码产物：exists 探测与 saveFile 写入服务端生成的文件")
+    void savesDerivedFileAndDetectsExistence() throws Exception {
+        Path generated = tempDir.resolve("transcoded-source.wav");
+        Files.write(generated, "pcm".getBytes(StandardCharsets.UTF_8));
+        try {
+            assertFalse(storageService.exists("trial-media/2026-12/a.wav"));
+
+            storageService.saveFile("trial-media/2026-12/a.wav", generated);
+
+            assertTrue(storageService.exists("trial-media/2026-12/a.wav"));
+            assertArrayEquals(
+                    "pcm".getBytes(StandardCharsets.UTF_8),
+                    storageService.read("trial-media/2026-12/a.wav"));
+            assertFalse(storageService.exists("../../etc/passwd"), "非法路径一律视为不存在");
+        } finally {
+            Files.deleteIfExists(generated);
+        }
+    }
+
+    @Test
     @DisplayName("分类目录非法（含路径分隔符）时拒绝写入")
     void rejectsIllegalCategory() {
         MockMultipartFile file =

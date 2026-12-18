@@ -55,6 +55,9 @@ public class ReportVO {
     /** 未进行语音识别时的原因说明（如音频非 WAV、ASR 服务不可用等） */
     private String asrNote;
 
+    /** 音量客观分析摘要（来自 media_analysis_json.volume，未上传音频或格式不支持时为 null） */
+    private JsonNode volume;
+
     /** 课堂讲解实时评测摘要（实时语音 + 姿态，来自 media_analysis_json.liveEvaluation） */
     private JsonNode liveEvaluation;
 

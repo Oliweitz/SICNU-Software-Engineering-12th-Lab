@@ -293,6 +293,10 @@ function numText(value: number | null | undefined, digits = 1) {
   return value == null ? '—' : value.toFixed(digits)
 }
 
+function percentText(value: number | null | undefined) {
+  return value == null ? '—' : `${(value * 100).toFixed(1)}%`
+}
+
 function renderChart() {
   if (!chartRef.value || !report.value) return
   if (!chart) {
@@ -484,6 +488,14 @@ onBeforeUnmount(() => {
                 <span>{{ boardMetricsText || '已上传，等待评测' }}</span>
               </header>
               <img :src="boardSrc" class="board-image" alt="板书截图" />
+            </div>
+            <div v-if="report.volume" class="volume-metrics">
+              <span>平均响度 <strong>{{ numText(report.volume.averageDb, 1) }}</strong> dBFS</span>
+              <span>音量起伏 <strong>{{ numText(report.volume.stabilityDb, 1) }}</strong> dB</span>
+              <span>停顿占比 <strong>{{ percentText(report.volume.silenceRatio) }}</strong></span>
+              <span v-if="(report.volume.clippingRatio ?? 0) > 0.01">
+                削波 <strong>{{ percentText(report.volume.clippingRatio) }}</strong>
+              </span>
             </div>
           </div>
 
@@ -700,9 +712,15 @@ onBeforeUnmount(() => {
               <header>
                 <strong>{{ review.teacherName }}</strong>
                 <el-tag type="success" size="small">{{ review.score.toFixed(1) }} 分</el-tag>
+                <el-tag v-if="review.boardScore != null" size="small" effect="plain">
+                  板书字迹 {{ review.boardScore.toFixed(1) }} 分
+                </el-tag>
                 <span>{{ review.createdAt }}</span>
               </header>
               <p>{{ review.comment || '教师未填写文字点评' }}</p>
+              <p v-if="review.boardComment" class="review-board">
+                板书字迹评语：{{ review.boardComment }}
+              </p>
               <audio
                 v-if="reviewAudioUrls[review.id]"
                 :src="reviewAudioUrls[review.id]"
@@ -1161,6 +1179,14 @@ onBeforeUnmount(() => {
   color: #6a8095;
 }
 
+.review-item p.review-board {
+  padding: 6px 10px;
+  color: #4a647b;
+  background: #f7fafc;
+  border-left: 3px solid #2fa5a5;
+  border-radius: 6px;
+}
+
 .issue-groups {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1222,6 +1248,23 @@ onBeforeUnmount(() => {
 
 .hidden-input {
   display: none;
+}
+
+.volume-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 10px 14px;
+  background: #f7fafc;
+  border: 1px solid #e6eef5;
+  border-radius: 10px;
+  font-size: 12px;
+  color: #6a8095;
+}
+
+.volume-metrics strong {
+  font-weight: 600;
+  color: #35516b;
 }
 
 .board-actions {

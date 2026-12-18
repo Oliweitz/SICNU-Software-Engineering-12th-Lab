@@ -29,7 +29,12 @@ const dialogLoading = ref(false)
 const saving = ref(false)
 const currentTrial = ref<Trial | null>(null)
 const trialReviews = ref<Review[]>([])
-const form = reactive({ score: 80, comment: '' })
+const form = reactive<{
+  score: number
+  comment: string
+  boardScore: number | null
+  boardComment: string
+}>({ score: 80, comment: '', boardScore: null, boardComment: '' })
 
 const AUDIO_ACCEPT = '.wav,.mp3,.m4a,.aac,.ogg,audio/wav,audio/mpeg,audio/mp4,audio/aac,audio/ogg'
 const AUDIO_EXTENSIONS = ['wav', 'mp3', 'm4a', 'aac', 'ogg']
@@ -243,6 +248,8 @@ async function openReview(trial: Trial) {
   clearAudioPicks()
   form.score = trial.latestReviewScore ?? 80
   form.comment = ''
+  form.boardScore = null
+  form.boardComment = ''
   try {
     const records = await fetchTrialReviews()
     if (currentTrial.value?.id !== trial.id) return
@@ -250,6 +257,8 @@ async function openReview(trial: Trial) {
     if (mine) {
       form.score = mine.score
       form.comment = mine.comment ?? ''
+      form.boardScore = mine.boardScore ?? null
+      form.boardComment = mine.boardComment ?? ''
     }
   } finally {
     if (currentTrial.value?.id === trial.id) {
@@ -266,6 +275,8 @@ async function submitReview() {
       trialId: currentTrial.value.id,
       score: form.score,
       comment: form.comment.trim() || null,
+      boardScore: form.boardScore,
+      boardComment: form.boardComment.trim() || null,
     })
     ElMessage.success('批阅已保存')
     dialogVisible.value = false
@@ -394,6 +405,12 @@ onBeforeUnmount(() => {
             <template #default="{ row }">
               <div class="comment-cell">
                 <span class="comment">{{ row.comment || '教师未填写文字点评' }}</span>
+                <div v-if="row.boardScore != null" class="board-line">
+                  <el-tag size="small" effect="plain">
+                    板书字迹 {{ row.boardScore.toFixed(1) }} 分
+                  </el-tag>
+                  <span v-if="row.boardComment" class="board-comment">{{ row.boardComment }}</span>
+                </div>
                 <div v-if="row.hasAudio" class="audio-box">
                   <span class="audio-label">语音点评</span>
                   <div v-if="listAudio[row.id]?.loading" class="audio-status">加载中…</div>
@@ -470,6 +487,23 @@ onBeforeUnmount(() => {
               placeholder="可从教学内容、表达、互动、板书、时间管理等方面给出具体建议"
             />
           </el-form-item>
+          <el-form-item label="板书字迹">
+            <el-input-number v-model="form.boardScore" :min="0" :max="100" :precision="1" />
+            <el-button v-if="form.boardScore != null" link type="primary" @click="form.boardScore = null">
+              不评
+            </el-button>
+            <span class="unit">分（0~100，可留空：板书字迹工整度只能由教师判定）</span>
+          </el-form-item>
+          <el-form-item label="板书评语">
+            <el-input
+              v-model="form.boardComment"
+              type="textarea"
+              :rows="2"
+              maxlength="500"
+              show-word-limit
+              placeholder="板书结构是否清晰、字迹是否工整（可留空）"
+            />
+          </el-form-item>
         </el-form>
 
         <section v-if="trialReviews.length" class="existing-reviews">
@@ -481,6 +515,12 @@ onBeforeUnmount(() => {
               <el-tag size="small" type="success">{{ item.score.toFixed(1) }} 分</el-tag>
             </div>
             <p>{{ item.comment || '未填写文字点评' }}</p>
+            <div v-if="item.boardScore != null" class="board-line">
+              <el-tag size="small" effect="plain">
+                板书字迹 {{ item.boardScore.toFixed(1) }} 分
+              </el-tag>
+              <span v-if="item.boardComment" class="board-comment">{{ item.boardComment }}</span>
+            </div>
 
             <div v-if="item.hasAudio" class="audio-box">
               <span class="audio-label">语音点评</span>
@@ -592,6 +632,19 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.board-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.board-comment {
+  font-size: 12px;
+  line-height: 1.6;
+  color: #6a8095;
 }
 
 .audio-box {

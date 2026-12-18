@@ -99,6 +99,20 @@ export interface ClassroomBehaviorSummary {
   behaviorCounts?: Record<string, number>
 }
 
+/** 音量客观分析摘要（写回 media_analysis_json.volume） */
+export interface VolumeSummary {
+  /** 有效人声的平均响度（dBFS，负数） */
+  averageDb?: number
+  /** 响度标准差（dB），越小越稳定 */
+  stabilityDb?: number
+  /** 静音帧占比（0~1） */
+  silenceRatio?: number
+  /** 削波采样占比（0~1） */
+  clippingRatio?: number
+  /** 音量分（0~100） */
+  score?: number
+}
+
 export interface Report {
   id: number
   trialId: number
@@ -119,6 +133,7 @@ export interface Report {
   asrTranscript?: string | null
   asrCer?: number | null
   asrNote?: string | null
+  volume?: VolumeSummary | null
   liveEvaluation?: LiveEvaluationSummary | null
   classroomBehavior?: ClassroomBehaviorSummary | null
 }

@@ -70,16 +70,16 @@ SET NAMES utf8mb4;
 --   | 管理员 | 用户与字典维护、题库/资源维护、评测与证书规则配置 |
 --
 -- 1.3 数据对象（实体）清单（26 张表）
---   系统类（11）：sys_user 用户、sys_role 角色、sys_permission 权限点、
+--   系统类（12）：sys_user 用户、sys_role 角色、sys_permission 权限点、
 --              sys_user_role 用户-角色、sys_role_permission 角色-权限、
 --              sys_user_permission 用户-权限覆盖、sys_user_identity 外部身份绑定、
 --              mock_sso_account 模拟学校账号（仅演示）、sys_log 系统日志、
---              sys_dict_type 字典类型、sys_dict_item 字典项
---   业务类（13）：clazz 班级、clazz_student 班级-学生、clazz_group 班级小组、
+--              sys_dict_type 字典类型、sys_dict_item 字典项、user_notification 站内通知
+--   业务类（14）：clazz 班级、clazz_student 班级-学生、clazz_group 班级小组、
 --           clazz_group_student 小组-学生、task 试讲任务、trial 试讲记录、
 --           evaluation_report 评测报告、review 教师批阅、certificate 达标证书、
 --           question_bank 题库、resource 资源、classroom_session 虚拟课堂会话、
---           student_behavior_event 虚拟学生行为事件
+--           student_behavior_event 虚拟学生行为事件、live_eval_record 课堂讲解实时评测记录
 --
 -- 1.4 数据量与性能假设（当前阶段）
 --   单校/单专业规模：用户 10^3 量级，任务 10^3，试讲与报告 10^4~10^5；
@@ -533,6 +533,8 @@ CREATE TABLE review (
     score      DECIMAL(5, 1) NOT NULL COMMENT '教师评分（0.0~100.0）',
     comment    TEXT          DEFAULT NULL COMMENT '文字点评',
     audio_path VARCHAR(255)  DEFAULT NULL COMMENT '语音点评音频相对路径（迭代 5，可空；NULL 表示仅文字点评）',
+    board_score   DECIMAL(5, 1) DEFAULT NULL COMMENT '板书字迹评分（0.0~100.0，可空表示教师未单独评分；技术方案 §2.5 4.5）',
+    board_comment VARCHAR(500)  DEFAULT NULL COMMENT '板书字迹评语（可空）',
     created_at DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '批阅时间',
     updated_at DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     deleted    TINYINT       NOT NULL DEFAULT 0 COMMENT '逻辑删除：0 正常 / 1 已删除',
