@@ -1,0 +1,26 @@
+# ============================================================
+# Nacos 2.3.2 注册中心 + 配置中心（微服务拆分阶段 3）
+#   启动：powershell -ExecutionPolicy Bypass -File scripts/start-nacos.ps1
+#   停止：powershell -ExecutionPolicy Bypass -File scripts/stop-nacos.ps1
+#   控制台：http://127.0.0.1:8848/nacos （单机模式，课程演示关闭鉴权）
+#
+# Docker Hub 不可达时用镜像源覆盖：
+#   $env:NACOS_IMAGE="docker.1ms.run/nacos/nacos-server:v2.3.2"
+# ============================================================
+name: ai-trial-nacos
+
+services:
+  nacos:
+    image: ${NACOS_IMAGE:-nacos/nacos-server:v2.3.2}
+    container_name: ai-trial-nacos
+    restart: unless-stopped
+    environment:
+      MODE: standalone
+      NACOS_AUTH_ENABLE: "false"
+      JVM_XMS: 256m
+      JVM_XMX: 512m
+      JVM_XMN: 128m
+    ports:
+      - "8848:8848"
+      - "9848:9848"
+      - "9849:9849"

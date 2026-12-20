@@ -10,5 +10,8 @@ public final class EvaluationServiceHeaders {
     /** 服务间调用令牌，值来自两侧的 {@code EVALUATE_SERVICE_TOKEN} */
     public static final String TOKEN = "X-Evaluation-Token";
 
+    /** 链路追踪标识（与单体 TraceIdFilter 的响应头 / MDC traceId 同名，跨服务透传，见微服务阶段 4） */
+    public static final String TRACE_ID = "X-Trace-Id";
+
     private EvaluationServiceHeaders() {}
 }

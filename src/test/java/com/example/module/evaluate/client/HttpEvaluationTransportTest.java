@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.slf4j.MDC;
 
 /** 远程评测响应的解析（契约见 docs/微服务拆分方案.md §3.2） */
 class HttpEvaluationTransportTest {
@@ -65,16 +66,20 @@ class HttpEvaluationTransportTest {
     }
 
     @Test
-    @DisplayName("真实 HTTP 调用：发送服务令牌，并按小写维度契约提交请求")
+    @DisplayName("真实 HTTP 调用：发送服务令牌与链路 TraceId，并按小写维度契约提交请求")
     void sendsTokenAndContractBody() throws Exception {
         AtomicReference<String> receivedToken = new AtomicReference<>();
         AtomicReference<String> receivedBody = new AtomicReference<>();
+        AtomicReference<String> receivedTraceId = new AtomicReference<>();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext(
                 "/api/v1/evaluations",
                 exchange -> {
                     receivedToken.set(
                             exchange.getRequestHeaders().getFirst(EvaluationServiceHeaders.TOKEN));
+                    receivedTraceId.set(
+                            exchange.getRequestHeaders()
+                                    .getFirst(EvaluationServiceHeaders.TRACE_ID));
                     receivedBody.set(
                             new String(
                                     exchange.getRequestBody().readAllBytes(),
@@ -90,6 +95,7 @@ class HttpEvaluationTransportTest {
                     exchange.close();
                 });
         server.start();
+        MDC.put("traceId", "trace-abc-123");
         try {
             EvaluateRemoteProperties properties = new EvaluateRemoteProperties();
             properties.setEnabled(true);
@@ -112,9 +118,11 @@ class HttpEvaluationTransportTest {
                                     .build());
 
             assertEquals("service-secret", receivedToken.get());
+            assertEquals("trace-abc-123", receivedTraceId.get());
             assertTrue(receivedBody.get().contains("\"content\":60"));
             assertEquals(88.0, result.getTotalScore(), 0.01);
         } finally {
+            MDC.remove("traceId");
             server.stop(0);
         }
     }

@@ -43,6 +43,11 @@
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-actuator</artifactId>
     </dependency>
+    <!-- 阶段 4 可观测性：暴露评测请求数与耗时指标（/actuator/prometheus） -->
+    <dependency>
+      <groupId>io.micrometer</groupId>
+      <artifactId>micrometer-registry-prometheus</artifactId>
+    </dependency>
     <!-- StorageService 的 MinIO 实现被复用；storage.type=local 时不会创建该 Bean -->
     <dependency>
       <groupId>io.minio</groupId>

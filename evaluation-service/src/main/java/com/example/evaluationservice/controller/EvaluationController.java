@@ -5,6 +5,8 @@ import com.example.common.ResultCode;
 import com.example.module.evaluate.EvaluationEngine;
 import com.example.module.evaluate.EvaluationResult;
 import com.example.module.evaluate.TrialContext;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -24,6 +26,8 @@ public class EvaluationController {
 
     private final EvaluationEngine evaluationEngine;
 
+    private final MeterRegistry meterRegistry;
+
     /**
      * 执行评测并直接返回评测结果
      *
@@ -34,6 +38,14 @@ public class EvaluationController {
         if (context == null) {
             throw new BizException(ResultCode.BAD_REQUEST, "评测请求体不能为空");
         }
-        return evaluationEngine.evaluate(context);
+        long start = System.nanoTime();
+        meterRegistry.counter("evaluation.service.requests").increment();
+        try {
+            return evaluationEngine.evaluate(context);
+        } finally {
+            meterRegistry
+                    .timer("evaluation.service.duration")
+                    .record(System.nanoTime() - start, TimeUnit.NANOSECONDS);
+        }
     }
 }
