@@ -8,7 +8,7 @@ import LiveLecturePanel from '../components/LiveLecturePanel.vue'
 import { useAuthStore } from '../stores/auth'
 import { getTask, type Task } from '../api/task'
 import { listResources, type Resource } from '../api/resource'
-import { listTrials, submitTrial, type Trial } from '../api/trial'
+import { getTrialLive, listTrials, submitTrial, type LiveStream, type Trial } from '../api/trial'
 import { listDictItems, toLabelMap, type DictItem } from '../api/dict'
 import {
   classroomWebSocketUrl,
@@ -28,9 +28,38 @@ interface Seat {
 interface FeedItem {
   key: number
   time: string
-  type: 'EVENT' | 'SYSTEM' | 'TEACHER'
+  type: 'EVENT' | 'SYSTEM' | 'TEACHER' | 'STUDENT'
   text: string
   behavior?: string
+}
+
+/** Web Speech API 最小类型（浏览器实验特性，TS DOM 库未覆盖） */
+interface SpeechRecognitionResultLike {
+  0: { transcript: string }
+  isFinal: boolean
+}
+
+interface SpeechRecognitionEventLike {
+  resultIndex: number
+  results: {
+    length: number
+    [index: number]: SpeechRecognitionResultLike
+  }
+}
+
+interface SpeechRecognitionLike {
+  lang: string
+  interimResults: boolean
+  continuous: boolean
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null
+  onerror: (() => void) | null
+  onend: (() => void) | null
+  start: () => void
+  stop: () => void
+}
+
+interface SpeechRecognitionCtor {
+  new (): SpeechRecognitionLike
 }
 
 const route = useRoute()
@@ -76,6 +105,242 @@ const selectedTrialId = ref<number | null>(null)
 const studentCount = ref(24)
 const mode = ref('FREE')
 
+// ---- 浏览器一键开播（WebRTC WHIP → SRS → HLS 观看页 / 录制归档）----
+type BroadcastState = 'idle' | 'connecting' | 'live' | 'error'
+const broadcastState = ref<BroadcastState>('idle')
+const broadcastError = ref('')
+const broadcastLiveInfo = ref<LiveStream | null>(null)
+const broadcastStartedAt = ref(0)
+const broadcastElapsed = ref(0)
+const previewVideoRef = ref<HTMLVideoElement | null>(null)
+let broadcastStream: MediaStream | null = null
+let broadcastPc: RTCPeerConnection | null = null
+let broadcastTimer: number | null = null
+let broadcastAttempt = 0
+
+const broadcastTagType = computed(() => {
+  switch (broadcastState.value) {
+    case 'live':
+      return 'danger' as const
+    case 'connecting':
+      return 'warning' as const
+    case 'error':
+      return 'danger' as const
+    default:
+      return 'info' as const
+  }
+})
+
+const broadcastTagText = computed(() => {
+  switch (broadcastState.value) {
+    case 'live':
+      return `直播中 ${formatElapsed(broadcastElapsed.value)}`
+    case 'connecting':
+      return '正在连接…'
+    case 'error':
+      return '开播失败'
+    default:
+      return '未开播'
+  }
+})
+
+/** 观看页地址：优先后端下发的 watchUrl（含公网前缀）；未开播时按当前主机的 8088 推导 */
+const broadcastWatchUrl = computed(() => {
+  if (broadcastLiveInfo.value?.watchUrl) return broadcastLiveInfo.value.watchUrl
+  if (!selectedTrialId.value) return ''
+  const host = window.location.hostname || 'localhost'
+  return `${window.location.protocol}//${host}:8088/watch/index.html?stream=trial-${selectedTrialId.value}`
+})
+
+function formatElapsed(seconds: number): string {
+  const m = Math.floor(seconds / 60)
+  const s = seconds % 60
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+}
+
+function clearBroadcastTimer() {
+  if (broadcastTimer !== null) {
+    window.clearInterval(broadcastTimer)
+    broadcastTimer = null
+  }
+}
+
+/** 释放推流资源（不动状态字段，由调用方决定后续状态） */
+function releaseBroadcastResources() {
+  clearBroadcastTimer()
+  if (broadcastPc) {
+    broadcastPc.onconnectionstatechange = null
+    try {
+      broadcastPc.close()
+    } catch {
+      // 忽略关闭异常
+    }
+    broadcastPc = null
+  }
+  if (broadcastStream) {
+    broadcastStream.getTracks().forEach((track) => track.stop())
+    broadcastStream = null
+  }
+  if (previewVideoRef.value) {
+    previewVideoRef.value.srcObject = null
+  }
+  broadcastStartedAt.value = 0
+  broadcastElapsed.value = 0
+}
+
+function stopBroadcast(reason?: string) {
+  broadcastAttempt += 1
+  releaseBroadcastResources()
+  if (reason) {
+    broadcastState.value = 'error'
+    broadcastError.value = reason
+    ElMessage.warning(reason)
+  } else {
+    broadcastState.value = 'idle'
+    broadcastError.value = ''
+  }
+}
+
+async function copyBroadcastUrl(url: string) {
+  if (!url) return
+  try {
+    await navigator.clipboard.writeText(url)
+    ElMessage.success('观看页地址已复制')
+  } catch {
+    ElMessage.warning('复制失败，请手动选中地址复制')
+  }
+}
+
+/** 浏览器一键开播：getUserMedia → WHIP POST SDP 到 SRS → 建立 WebRTC 推流（SRS 转封装为 RTMP/HLS） */
+async function startBroadcast() {
+  if (broadcastState.value === 'connecting' || broadcastState.value === 'live') return
+  if (!selectedTrialId.value) {
+    ElMessage.warning('请先选择要直播的试讲')
+    return
+  }
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+    ElMessage.warning(
+      '浏览器要求 HTTPS 或 localhost 才能使用摄像头/麦克风，请使用 http://localhost:5173 打开',
+    )
+    return
+  }
+  broadcastError.value = ''
+  broadcastState.value = 'connecting'
+  const attempt = ++broadcastAttempt
+  try {
+    const liveInfo = await getTrialLive(selectedTrialId.value)
+    if (attempt !== broadcastAttempt) return
+    broadcastLiveInfo.value = liveInfo
+    if (!liveInfo.available) {
+      throw new Error(liveInfo.note || '直播服务未启用（未部署 SRS 或 app.live.enabled=false）')
+    }
+    if (!liveInfo.whipUrl) {
+      throw new Error('只有该试讲的提交学生可以开启直播')
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 15, max: 20 } },
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    })
+    if (attempt !== broadcastAttempt) {
+      stream.getTracks().forEach((track) => track.stop())
+      return
+    }
+    broadcastStream = stream
+    if (previewVideoRef.value) {
+      previewVideoRef.value.srcObject = stream
+      void previewVideoRef.value.play().catch(() => undefined)
+    }
+    const pc = new RTCPeerConnection({ iceServers: [] })
+    broadcastPc = pc
+    pc.onconnectionstatechange = () => {
+      if (broadcastPc !== pc) return
+      if (pc.connectionState === 'connected') {
+        broadcastState.value = 'live'
+        broadcastError.value = ''
+      } else if (
+        pc.connectionState === 'failed' ||
+        pc.connectionState === 'closed' ||
+        (pc.connectionState === 'disconnected' && broadcastState.value === 'live')
+      ) {
+        if (broadcastState.value !== 'error') {
+          stopBroadcast('直播连接已断开，请检查流媒体服务后重试')
+        }
+      }
+    }
+    stream.getTracks().forEach((track) => pc.addTrack(track, stream))
+    const offer = await pc.createOffer()
+    await pc.setLocalDescription(offer)
+    const offerSdp = pc.localDescription?.sdp || offer.sdp
+    if (!offerSdp) {
+      throw new Error('无法生成本地 WebRTC SDP')
+    }
+    if (attempt !== broadcastAttempt || broadcastPc !== pc) return
+    const response = await fetch(liveInfo.whipUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/sdp' },
+      body: offerSdp,
+    })
+    if (attempt !== broadcastAttempt || broadcastPc !== pc) return
+    if (response.status !== 200 && response.status !== 201) {
+      let detail = ''
+      try {
+        detail = (await response.text()).slice(0, 120)
+      } catch {
+        // 忽略读取响应失败
+      }
+      if (response.status === 403 || response.status === 401) {
+        throw new Error('推流鉴权未通过（请确认试讲有效且流媒体服务正常）')
+      }
+      throw new Error(`推流连接失败（HTTP ${response.status}）${detail ? `：${detail}` : ''}`)
+    }
+    const answerSdp = await response.text()
+    if (attempt !== broadcastAttempt || broadcastPc !== pc) return
+    if (!answerSdp || answerSdp.includes('"code"')) {
+      throw new Error('流媒体服务未返回有效 SDP 应答，请确认 SRS 已开启 WebRTC（rtc_server）')
+    }
+    await pc.setRemoteDescription({ type: 'answer', sdp: answerSdp })
+    broadcastStartedAt.value = Date.now()
+    broadcastElapsed.value = 0
+    clearBroadcastTimer()
+    broadcastTimer = window.setInterval(() => {
+      if (broadcastStartedAt.value > 0) {
+        broadcastElapsed.value = Math.floor((Date.now() - broadcastStartedAt.value) / 1000)
+      }
+    }, 1000)
+    if (pc.connectionState === 'connected') {
+      broadcastState.value = 'live'
+    }
+    ElMessage.success('已开始直播：老师打开观看页即可看到画面（约 5~15 秒后出现）')
+  } catch (error) {
+    if (attempt !== broadcastAttempt) return
+    releaseBroadcastResources()
+    broadcastState.value = 'error'
+    const message =
+      error instanceof DOMException
+        ? error.name === 'NotAllowedError' || error.name === 'SecurityError'
+          ? '摄像头/麦克风权限被拒绝（请在浏览器地址栏允许后重试）'
+          : error.name === 'NotFoundError'
+            ? '未检测到摄像头或麦克风设备'
+            : error.name === 'NotReadableError'
+              ? '摄像头或麦克风被其他程序占用（如同时开启了下方讲解评测）'
+              : `${error.name}: ${error.message}`
+        : error instanceof Error
+          ? error.message
+          : '开播失败'
+    broadcastError.value = message
+    ElMessage.error(message)
+  }
+}
+
+watch(selectedTrialId, (next, previous) => {
+  if (next === previous) return
+  if (broadcastState.value !== 'idle') {
+    stopBroadcast()
+  }
+  broadcastLiveInfo.value = null
+  broadcastError.value = ''
+})
+
 // ---- 任务绑定的课堂上下文（从试讲任务「去试讲」进入）----
 const boundTaskId = computed(() => {
   const value = Number(route.query.taskId)
@@ -117,6 +382,218 @@ let reconnectAttempts = 0
 let manualClose = false
 let connectedOnce = false
 const seenEventKeys = new Set<string>()
+
+// ---- 2D 课堂场景（讲台视角 / 黑板 / 板书区 / PPT 展示区）----
+const boardText = ref('')
+const boardEditing = ref(false)
+const pptIndex = ref(0)
+const currentStageIndex = ref(0)
+
+// ---- 实时互动与语音（请回答 / 纪律提醒 / 语音播报 / 语音输入）----
+const selectedSeatNo = ref<number | null>(null)
+const voiceEnabled = ref(true)
+const speechListening = ref(false)
+const lastAnswer = ref<{ studentNo: number; content: string } | null>(null)
+let recognition: SpeechRecognitionLike | null = null
+
+const selectedTrial = computed(
+  () => trials.value.find((item) => item.id === selectedTrialId.value) ?? null,
+)
+const sceneTitle = computed(
+  () => taskContext.value?.title ?? selectedTrial.value?.taskTitle ?? '本次试讲',
+)
+const sceneSubtitle = computed(() => {
+  const parts: string[] = []
+  if (taskContext.value?.clazzName) parts.push(taskContext.value.clazzName)
+  if (taskContext.value?.stage) {
+    parts.push(stageLabels.value[taskContext.value.stage] ?? taskContext.value.stage)
+  }
+  const currentMode = taskContext.value?.mode ?? mode.value
+  if (currentMode) parts.push(modeLabels.value[currentMode] ?? currentMode)
+  if (selectedTrial.value?.studentName) parts.push(`主讲：${selectedTrial.value.studentName}`)
+  return parts.filter(Boolean).join(' · ') || '虚拟课堂 · 2D 讲台视角'
+})
+const sceneKnowledgePoints = computed<string[]>(() => {
+  const points = taskContext.value?.rubric?.knowledgePoints ?? []
+  if (points.length) return points
+  const matches = Array.from(lessonScript.value.matchAll(/\[板书\]([^\n]*)/g))
+    .map((match) => match[1].trim())
+    .filter(Boolean)
+  if (matches.length) return matches
+  return ['结合试讲稿梳理本课重点（教师可在黑板「编辑板书」中补充）']
+})
+
+const KNOWN_STAGES = ['导入', '新授', '练习', '小结', '作业']
+const sceneStages = computed<string[]>(() => {
+  const fromScript = Array.from(lessonScript.value.matchAll(/\[([^\]]{1,10})\]/g))
+    .map((match) => match[1].trim())
+    .filter((stage) => KNOWN_STAGES.includes(stage))
+  return fromScript.length ? Array.from(new Set(fromScript)) : ['导入', '新授', '练习', '小结', '作业']
+})
+const scenePptSlides = [
+  { kind: 'cover' as const, label: '封面' },
+  { kind: 'points' as const, label: '本课知识点' },
+  { kind: 'stages' as const, label: '课堂环节' },
+]
+const scenePptSlide = computed(
+  () => scenePptSlides[Math.min(pptIndex.value, scenePptSlides.length - 1)],
+)
+const boardStorageKey = computed(() => `ai-trial-classroom-board:${selectedTrialId.value ?? 'none'}`)
+
+function loadBoardText() {
+  const saved = selectedTrialId.value
+    ? window.localStorage.getItem(boardStorageKey.value)
+    : null
+  boardText.value = saved ?? sceneKnowledgePoints.value.join(' · ')
+}
+
+function toggleBoardEdit() {
+  boardEditing.value = !boardEditing.value
+  if (!boardEditing.value && selectedTrialId.value) {
+    window.localStorage.setItem(boardStorageKey.value, boardText.value.trim())
+    ElMessage.success('板书已保存到本机（同一试讲下次进入自动恢复）')
+  }
+}
+
+function prevPpt() {
+  pptIndex.value = (pptIndex.value - 1 + scenePptSlides.length) % scenePptSlides.length
+}
+
+function nextPpt() {
+  pptIndex.value = (pptIndex.value + 1) % scenePptSlides.length
+}
+
+watch(
+  selectedTrialId,
+  () => {
+    loadBoardText()
+    selectedSeatNo.value = null
+    pptIndex.value = 0
+    currentStageIndex.value = 0
+  },
+  { immediate: true },
+)
+
+watch(sceneKnowledgePoints, (points) => {
+  if (!boardText.value.trim()) {
+    boardText.value = points.join(' · ')
+  }
+})
+
+const raisedHands = computed(() =>
+  seats.value
+    .filter((seat) => seat.behavior === 'RAISE_HAND' || seat.behavior === 'ASK')
+    .map((seat) => seat.no),
+)
+const selectedSeat = computed(
+  () => seats.value.find((seat) => seat.no === selectedSeatNo.value) ?? null,
+)
+
+function onSeatClick(seat: Seat) {
+  if (!canSendMessage.value || !session.value || session.value.status !== 'RUNNING') return
+  selectedSeatNo.value = selectedSeatNo.value === seat.no ? null : seat.no
+}
+
+function callOnStudent(studentNo: number) {
+  if (!socket || socket.readyState !== WebSocket.OPEN) {
+    ElMessage.warning('WebSocket 尚未连接')
+    return
+  }
+  const question = teacherMessage.value.trim()
+  socket.send(
+    JSON.stringify({ type: 'CALL_ON_STUDENT', studentNo, question: question || undefined }),
+  )
+  selectedSeatNo.value = null
+}
+
+function disciplineStudent(studentNo: number) {
+  if (!socket || socket.readyState !== WebSocket.OPEN) {
+    ElMessage.warning('WebSocket 尚未连接')
+    return
+  }
+  socket.send(JSON.stringify({ type: 'DISCIPLINE', studentNo }))
+  selectedSeatNo.value = null
+}
+
+function speakAnswer(text: string) {
+  if (!voiceEnabled.value || !text) return
+  if (!('speechSynthesis' in window)) return
+  window.speechSynthesis.cancel()
+  const utterance = new SpeechSynthesisUtterance(text)
+  utterance.lang = 'zh-CN'
+  utterance.rate = 1
+  window.speechSynthesis.speak(utterance)
+}
+
+function replayLastAnswer() {
+  if (lastAnswer.value) {
+    speakAnswer(`${lastAnswer.value.studentNo} 号同学回答：${lastAnswer.value.content}`)
+  }
+}
+
+function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
+  const speechWindow = window as unknown as {
+    SpeechRecognition?: SpeechRecognitionCtor
+    webkitSpeechRecognition?: SpeechRecognitionCtor
+  }
+  return speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition ?? null
+}
+
+const speechInputSupported = typeof window !== 'undefined' && getSpeechRecognitionCtor() !== null
+
+function stopVoiceInput() {
+  try {
+    recognition?.stop()
+  } catch {
+    // 忽略停止异常
+  }
+  recognition = null
+  speechListening.value = false
+}
+
+function toggleVoiceInput() {
+  if (!speechInputSupported) {
+    ElMessage.warning('当前浏览器不支持语音识别（建议 Chrome / Edge 最新版），请直接输入文字')
+    return
+  }
+  if (speechListening.value) {
+    stopVoiceInput()
+    return
+  }
+  const Ctor = getSpeechRecognitionCtor()
+  if (!Ctor) return
+  const rec = new Ctor()
+  rec.lang = 'zh-CN'
+  rec.interimResults = true
+  rec.continuous = false
+  let finalText = ''
+  rec.onresult = (event) => {
+    let interim = ''
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const result = event.results[i]
+      const text = result[0]?.transcript ?? ''
+      if (result.isFinal) finalText += text
+      else interim += text
+    }
+    teacherMessage.value = (finalText + interim).slice(0, 200)
+  }
+  rec.onerror = () => {
+    speechListening.value = false
+    recognition = null
+  }
+  rec.onend = () => {
+    speechListening.value = false
+    recognition = null
+  }
+  recognition = rec
+  speechListening.value = true
+  try {
+    rec.start()
+  } catch {
+    stopVoiceInput()
+    ElMessage.warning('语音识别启动失败，请检查麦克风权限后重试')
+  }
+}
 
 function pushFeed(item: Omit<FeedItem, 'key'>) {
   feed.value.unshift({ ...item, key: ++feedKey })
@@ -356,6 +833,21 @@ function connectWebSocket(sessionId: number) {
           type: 'TEACHER',
           text: `教师：${message.content ?? ''}`,
         })
+      } else if (message.type === 'STUDENT_ANSWER' && message.studentNo) {
+        const content = message.content ?? ''
+        lastAnswer.value = { studentNo: message.studentNo, content }
+        pushFeed({
+          time: message.occurredAt ?? '',
+          type: 'STUDENT',
+          text: `${message.studentNo} 号学生回答：${content}`,
+        })
+        speakAnswer(`${message.studentNo} 号同学回答：${content}`)
+      } else if (message.type === 'DISCIPLINE' && message.studentNo) {
+        pushFeed({
+          time: message.occurredAt ?? '',
+          type: 'SYSTEM',
+          text: message.content || `教师提醒 ${message.studentNo} 号学生注意听讲`,
+        })
       } else if (message.type === 'CLASSROOM_END') {
         if (session.value) {
           session.value = { ...session.value, status: 'ENDED' }
@@ -365,6 +857,8 @@ function connectWebSocket(sessionId: number) {
         clearReconnectTimer()
         reconnecting.value = false
         connected.value = false
+        stopVoiceInput()
+        window.speechSynthesis?.cancel()
         closeSocketSilently()
       }
     } catch {
@@ -444,6 +938,10 @@ async function start() {
     reconnectAttempts = 0
     connectedOnce = false
     seenEventKeys.clear()
+    selectedSeatNo.value = null
+    lastAnswer.value = null
+    pptIndex.value = 0
+    currentStageIndex.value = 0
     await nextTick()
     connectWebSocket(created.id)
     ElMessage.success('虚拟课堂已创建')
@@ -533,7 +1031,10 @@ watch(boundTaskId, async (taskId, previous) => {
 onBeforeUnmount(() => {
   manualClose = true
   clearReconnectTimer()
+  stopVoiceInput()
+  window.speechSynthesis?.cancel()
   closeSocketSilently()
+  releaseBroadcastResources()
   disposeAmbient()
 })
 </script>
@@ -774,6 +1275,82 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
+      <section class="panel broadcast-panel">
+        <div class="broadcast-head">
+          <div>
+            <h2>课堂直播（浏览器一键开播）</h2>
+            <p>
+              直接使用本机摄像头与麦克风开播：画面经 WebRTC（WHIP）推给流媒体服务器并转封装为 HLS，外网老师打开观看页即可实时观看；停止直播后自动归档回放。
+            </p>
+          </div>
+          <div class="broadcast-actions">
+            <el-tag :type="broadcastTagType" effect="plain">{{ broadcastTagText }}</el-tag>
+            <el-button
+              v-if="broadcastState !== 'live' && broadcastState !== 'connecting'"
+              type="danger"
+              :disabled="!selectedTrialId"
+              @click="startBroadcast"
+            >
+              开启直播
+            </el-button>
+            <el-button v-else type="warning" @click="stopBroadcast()">
+              {{ broadcastState === 'connecting' ? '取消开播' : '停止直播' }}
+            </el-button>
+          </div>
+        </div>
+
+        <el-alert
+          v-if="broadcastError"
+          type="warning"
+          :closable="false"
+          show-icon
+          :title="broadcastError"
+          class="broadcast-alert"
+        />
+
+        <div class="broadcast-body">
+          <div class="broadcast-preview-wrap" :class="{ 'is-live': broadcastState === 'live' }">
+            <video
+              ref="previewVideoRef"
+              class="broadcast-preview"
+              muted
+              autoplay
+              playsinline
+            ></video>
+            <span v-if="broadcastState === 'live'" class="broadcast-live-badge">LIVE</span>
+            <div v-if="broadcastState !== 'live'" class="broadcast-placeholder">
+              {{
+                broadcastState === 'connecting'
+                  ? '正在连接摄像头与直播服务器…'
+                  : '开启直播后在此显示本地摄像头预览'
+              }}
+            </div>
+          </div>
+          <div class="broadcast-info">
+            <p v-if="selectedTrialId" class="broadcast-stream-line">
+              当前直播流：<code>trial-{{ selectedTrialId }}</code>（对应试讲 #{{ selectedTrialId }}）
+            </p>
+            <p v-else class="hint">请先在上方选择一次试讲</p>
+            <template v-if="broadcastWatchUrl">
+              <p class="broadcast-link-label">观看页地址（发给老师，任何网络浏览器直接打开即可）：</p>
+              <div class="broadcast-link-row">
+                <el-input :model-value="broadcastWatchUrl" readonly aria-label="直播观看页地址" />
+                <el-button @click="copyBroadcastUrl(broadcastWatchUrl)">复制</el-button>
+              </div>
+            </template>
+            <p v-if="broadcastState === 'live'" class="hint">
+              直播中：老师打开观看页约 5~15 秒后出现画面；保持本页面打开，讲解结束请点「停止直播」，下播后会自动归档回放。
+            </p>
+            <p v-else-if="broadcastState === 'connecting'" class="hint">
+              正在请求摄像头/麦克风并建立 WebRTC 连接…
+            </p>
+            <p v-else class="hint">
+              点「开启直播」会请求摄像头与麦克风权限（浏览器需 localhost 或 HTTPS）；若同时开启下方「讲解评测」，摄像头可能被占用，建议只开其一。
+            </p>
+          </div>
+        </div>
+      </section>
+
       <section id="live-eval-section" class="live-eval-section">
         <div class="live-eval-heading">
           <h2>师范生讲解评测（实时语音识别 + 姿态识别）</h2>
@@ -797,29 +1374,167 @@ onBeforeUnmount(() => {
         </template>
       </el-alert>
 
+      <section v-if="session" class="panel scene-panel">
+        <div class="panel-head">
+          <h2>2D 课堂场景 · 讲台视角</h2>
+          <span>黑板 · PPT 展示区 · 板书区 · 讲台</span>
+        </div>
+        <div class="scene-stage">
+          <div class="scene-wall">
+            <div class="scene-board-area">
+              <div class="scene-board-head">
+                <span>黑板 · 板书区</span>
+                <el-button
+                  v-if="canSendMessage && session.status === 'RUNNING'"
+                  link
+                  type="primary"
+                  size="small"
+                  @click="toggleBoardEdit"
+                >
+                  {{ boardEditing ? '完成编辑' : '编辑板书' }}
+                </el-button>
+              </div>
+              <el-input
+                v-if="boardEditing"
+                v-model="boardText"
+                type="textarea"
+                :rows="4"
+                maxlength="300"
+                show-word-limit
+                placeholder="输入本课板书要点（保存后同一试讲下次进入自动恢复）"
+                class="board-editor"
+              />
+              <pre v-else class="board-content">{{
+                boardText || '（暂无板书，教师可点击「编辑板书」添加本课要点）'
+              }}</pre>
+            </div>
+
+            <div class="scene-ppt-area">
+              <div class="scene-ppt-frame">
+                <div class="scene-ppt-slide">
+                  <template v-if="scenePptSlide.kind === 'cover'">
+                    <p class="ppt-eyebrow">师范专业 AI 试讲台</p>
+                    <h3>{{ sceneTitle }}</h3>
+                    <p class="ppt-sub">{{ sceneSubtitle }}</p>
+                  </template>
+                  <template v-else-if="scenePptSlide.kind === 'points'">
+                    <h4>本课知识点</h4>
+                    <ul class="ppt-points">
+                      <li v-for="point in sceneKnowledgePoints" :key="point">{{ point }}</li>
+                    </ul>
+                  </template>
+                  <template v-else>
+                    <h4>课堂环节</h4>
+                    <div class="ppt-stages">
+                      <button
+                        v-for="(stage, index) in sceneStages"
+                        :key="stage"
+                        type="button"
+                        class="ppt-stage"
+                        :class="{ active: index === currentStageIndex }"
+                        @click="currentStageIndex = index"
+                      >
+                        {{ stage }}
+                      </button>
+                    </div>
+                    <p class="ppt-sub">点击环节切换「当前环节」，讲台同步显示</p>
+                  </template>
+                </div>
+                <div class="scene-ppt-footer">
+                  <el-button size="small" text @click="prevPpt">上一页</el-button>
+                  <span>{{ pptIndex + 1 }} / {{ scenePptSlides.length }} · {{ scenePptSlide.label }}</span>
+                  <el-button size="small" text @click="nextPpt">下一页</el-button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="scene-podium">
+            <div class="scene-lectern">
+              <span class="lectern-avatar" aria-hidden="true">🧑‍🏫</span>
+              <div class="lectern-copy">
+                <strong>讲台 · {{ auth.user?.realName || '主讲人' }}</strong>
+                <small>
+                  讲台视角（面向虚拟学生） · 当前环节：{{
+                    sceneStages[currentStageIndex] || '导入'
+                  }}
+                </small>
+              </div>
+            </div>
+            <div class="scene-stage-floor">
+              <button
+                v-for="(stage, index) in sceneStages"
+                :key="stage"
+                type="button"
+                class="floor-stage"
+                :class="{ active: index === currentStageIndex }"
+                @click="currentStageIndex = index"
+              >
+                {{ stage }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <div v-if="session" class="classroom-grid">
         <section class="panel seats-panel">
           <div class="panel-head">
             <h2>{{ session.taskTitle }}</h2>
-            <span>{{
-              session.status === 'ENDED'
-                ? '课堂已结束'
-                : connected
-                  ? '实时连接中'
-                  : reconnecting
-                    ? '连接中断，正在重连…'
-                    : '连接已断开'
-            }}</span>
+            <div class="seat-head-right">
+              <span>{{
+                session.status === 'ENDED'
+                  ? '课堂已结束'
+                  : connected
+                    ? '实时连接中'
+                    : reconnecting
+                      ? '连接中断，正在重连…'
+                      : '连接已断开'
+              }}</span>
+              <el-switch
+                v-model="voiceEnabled"
+                size="small"
+                active-text="语音播报"
+                aria-label="虚拟学生回答语音播报开关"
+              />
+            </div>
           </div>
-          <div class="seat-grid" :style="{ '--cols': Math.min(8, Math.max(4, Math.ceil(Math.sqrt(seats.length)))) }">
+          <div
+            v-if="canSendMessage && session.status === 'RUNNING' && raisedHands.length"
+            class="raised-hand-bar"
+          >
+            <span>举手/提问：</span>
+            <el-button
+              v-for="no in raisedHands"
+              :key="no"
+              size="small"
+              type="primary"
+              plain
+              round
+              @click="callOnStudent(no)"
+            >
+              {{ no }} 号 请回答
+            </el-button>
+          </div>
+          <div
+            class="seat-grid"
+            :style="{ '--cols': Math.min(8, Math.max(4, Math.ceil(Math.sqrt(seats.length)))) }"
+          >
             <div
               v-for="seat in seats"
               :key="seat.no"
               class="seat"
-              :class="behaviorClass(seat.behavior)"
+              :class="[
+                behaviorClass(seat.behavior),
+                {
+                  selected: selectedSeatNo === seat.no,
+                  selectable: canSendMessage && session.status === 'RUNNING',
+                },
+              ]"
               :title="`${seat.no} 号 · ${behaviorLabels[seat.behavior] ?? seat.behavior}${
                 seat.content ? ' · ' + seat.content : ''
-              }`"
+              }${canSendMessage && session.status === 'RUNNING' ? '（点击选择学生）' : ''}`"
+              @click="onSeatClick(seat)"
             >
               <span class="seat-no">{{ seat.no }}</span>
               <span class="seat-face">
@@ -837,6 +1552,29 @@ onBeforeUnmount(() => {
               </span>
               <span class="seat-label">{{ behaviorLabels[seat.behavior] ?? seat.behavior }}</span>
             </div>
+          </div>
+          <div
+            v-if="canSendMessage && session.status === 'RUNNING' && selectedSeat"
+            class="seat-action-bar"
+          >
+            <span>
+              已选 <strong>{{ selectedSeat.no }} 号</strong>（{{
+                behaviorLabels[selectedSeat.behavior] ?? selectedSeat.behavior
+              }}）
+            </span>
+            <el-button size="small" type="primary" @click="callOnStudent(selectedSeat.no)">
+              请回答
+            </el-button>
+            <el-button size="small" type="warning" @click="disciplineStudent(selectedSeat.no)">
+              纪律提醒
+            </el-button>
+            <el-button size="small" text @click="selectedSeatNo = null">取消</el-button>
+          </div>
+          <div v-if="lastAnswer" class="last-answer">
+            <div>
+              <strong>{{ lastAnswer.studentNo }} 号学生回答：</strong>{{ lastAnswer.content }}
+            </div>
+            <el-button size="small" text type="primary" @click="replayLastAnswer">朗读</el-button>
           </div>
           <div class="legend">
             <span v-for="(label, key) in behaviorLabels" :key="key" class="legend-item">
@@ -861,6 +1599,9 @@ onBeforeUnmount(() => {
               >
                 {{ behaviorLabels[item.behavior ?? ''] ?? item.behavior }}
               </el-tag>
+              <el-tag v-else-if="item.type === 'STUDENT'" size="small" effect="plain" type="primary">
+                回答
+              </el-tag>
               <span class="feed-text">{{ item.text }}</span>
             </div>
             <el-empty v-if="feed.length === 0" description="等待课堂事件…" :image-size="60" />
@@ -868,12 +1609,29 @@ onBeforeUnmount(() => {
           <div v-if="canSendMessage && session.status === 'RUNNING'" class="message-bar">
             <el-input
               v-model="teacherMessage"
-              placeholder="教师提醒，如：请同学们看黑板"
-              maxlength="100"
+              :placeholder="
+                speechListening ? '正在聆听，请说话…（可点选座位请学生回答）' : '教师提醒 / 提问，如：请同学们看黑板'
+              "
+              maxlength="200"
               @keyup.enter="sendMessage"
             />
+            <el-button
+              :type="speechListening ? 'danger' : 'default'"
+              :disabled="!speechInputSupported"
+              :title="
+                speechInputSupported
+                  ? '用语音输入教师提醒 / 提问'
+                  : '当前浏览器不支持语音识别（建议 Chrome / Edge）'
+              "
+              @click="toggleVoiceInput"
+            >
+              {{ speechListening ? '停止聆听' : '语音输入' }}
+            </el-button>
             <el-button type="primary" @click="sendMessage">发送</el-button>
           </div>
+          <p v-if="canSendMessage" class="interaction-hint">
+            互动：点击座位（或举手快捷按钮）请学生回答，虚拟学生会语音播报回答；对走神 / 小声说话的学生可发「纪律提醒」。
+          </p>
         </section>
       </div>
     </main>
@@ -901,6 +1659,444 @@ onBeforeUnmount(() => {
 .live-eval-section {
   margin: 16px 0;
   scroll-margin-top: 16px;
+}
+
+/* ---- 2D 课堂场景（讲台视角 / 黑板 / 板书区 / PPT 展示区）---- */
+.scene-panel {
+  padding: 18px 20px;
+  margin-bottom: 16px;
+}
+
+.scene-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.scene-wall {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(220px, 0.85fr);
+  gap: 14px;
+  padding: 14px;
+  background:
+    linear-gradient(180deg, #f6efe3 0%, #efe4d3 62%, #e6d8c3 100%);
+  border: 1px solid #e3d6c2;
+  border-radius: 14px;
+}
+
+.scene-board-area {
+  display: flex;
+  flex-direction: column;
+  min-height: 190px;
+  padding: 12px 14px;
+  background: #1f3b32;
+  border: 6px solid #8a6a45;
+  border-radius: 10px;
+  box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.35);
+}
+
+.scene-board-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 12px;
+  letter-spacing: 1px;
+  color: #cfe6d8;
+}
+
+.scene-board-head :deep(.el-button) {
+  color: #e8f5ee;
+}
+
+.board-content {
+  flex: 1;
+  margin: 0;
+  overflow: auto;
+  font-family: 'KaiTi', 'STKaiti', 'Comic Sans MS', cursive;
+  font-size: 16px;
+  line-height: 1.9;
+  color: #f2f8ee;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.board-editor :deep(.el-textarea__inner) {
+  font-size: 14px;
+  line-height: 1.7;
+  color: #1f3a52;
+  background: #fbfdf9;
+}
+
+.scene-ppt-area {
+  display: flex;
+  align-items: stretch;
+}
+
+.scene-ppt-frame {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+  background: #fff;
+  border: 1px solid #d7e3ee;
+  border-radius: 12px;
+  box-shadow: 0 8px 18px rgba(35, 62, 88, 0.12);
+}
+
+.scene-ppt-slide {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  min-height: 150px;
+  padding: 16px 18px;
+  background: linear-gradient(160deg, #f7fbff 0%, #eaf4fb 100%);
+}
+
+.ppt-eyebrow {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 2px;
+  color: #2fa5a5;
+}
+
+.scene-ppt-slide h3 {
+  margin: 0;
+  font-size: 18px;
+  color: #14506f;
+}
+
+.scene-ppt-slide h4 {
+  margin: 0;
+  font-size: 14px;
+  color: #14506f;
+}
+
+.ppt-sub {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #6a8095;
+}
+
+.ppt-points {
+  padding-left: 18px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.8;
+  color: #1f3a52;
+}
+
+.ppt-stages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ppt-stage,
+.floor-stage {
+  padding: 4px 10px;
+  font-size: 12px;
+  color: #35516b;
+  cursor: pointer;
+  background: #fff;
+  border: 1px solid #cfe0ee;
+  border-radius: 999px;
+}
+
+.ppt-stage.active,
+.floor-stage.active {
+  color: #fff;
+  background: #2fa5a5;
+  border-color: #2fa5a5;
+}
+
+.scene-ppt-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: #8aa0b3;
+  border-top: 1px solid #eef3f8;
+}
+
+.scene-podium {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  background: linear-gradient(180deg, #c99a63 0%, #a97a45 100%);
+  border-radius: 12px;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.25);
+}
+
+.scene-lectern {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.lectern-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  font-size: 20px;
+  background: rgba(255, 255, 255, 0.85);
+  border-radius: 50%;
+}
+
+.lectern-copy {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.4;
+  color: #2f2010;
+}
+
+.lectern-copy strong {
+  font-size: 14px;
+}
+
+.lectern-copy small {
+  font-size: 12px;
+  color: #4d3620;
+}
+
+.scene-stage-floor {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+@media (max-width: 900px) {
+  .scene-wall {
+    grid-template-columns: 1fr;
+  }
+}
+
+.seat-head-right {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.raised-hand-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: #35516b;
+  background: #eef6fd;
+  border: 1px solid #d4e6f6;
+  border-radius: 10px;
+}
+
+.seat-action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 10px;
+  margin-top: 12px;
+  font-size: 12px;
+  color: #35516b;
+  background: #f7fbfd;
+  border: 1px solid #dce8f1;
+  border-radius: 10px;
+}
+
+.seat.selectable {
+  cursor: pointer;
+}
+
+.seat.selectable:hover {
+  border-color: #8fb8da;
+  transform: translateY(-1px);
+}
+
+.seat.selected {
+  box-shadow: 0 0 0 2px #14506f inset;
+}
+
+.last-answer {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 10px 12px;
+  margin-top: 12px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #1f3a52;
+  background: #f4f8ff;
+  border: 1px solid #d4e2f5;
+  border-left: 3px solid #4078c0;
+  border-radius: 10px;
+}
+
+.interaction-hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #8aa0b3;
+}
+
+.feed-item.student .feed-text {
+  color: #1f4f8a;
+}
+
+.feed-item.student {
+  background: #f6faff;
+}
+
+.broadcast-panel {
+  padding: 16px 18px;
+  margin-bottom: 16px;
+}
+
+.broadcast-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.broadcast-head h2 {
+  margin: 0 0 4px;
+  font-size: 16px;
+  color: #14506f;
+}
+
+.broadcast-head p {
+  max-width: 760px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #8aa0b3;
+}
+
+.broadcast-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.broadcast-alert {
+  margin-top: 10px;
+}
+
+.broadcast-body {
+  display: grid;
+  grid-template-columns: minmax(240px, 360px) minmax(0, 1fr);
+  gap: 16px;
+  margin-top: 12px;
+}
+
+.broadcast-preview-wrap {
+  position: relative;
+  overflow: hidden;
+  background: #0f1c26;
+  border: 1px solid #dbe8f2;
+  border-radius: 12px;
+  aspect-ratio: 16 / 9;
+}
+
+.broadcast-preview-wrap.is-live {
+  border-color: #e04848;
+  box-shadow: 0 0 0 2px rgba(224, 72, 72, 0.15);
+}
+
+.broadcast-preview {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+
+.broadcast-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  font-size: 12px;
+  color: #9ab3c7;
+  text-align: center;
+}
+
+.broadcast-live-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  letter-spacing: 1px;
+  background: #e04848;
+  border-radius: 999px;
+}
+
+.broadcast-info {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.broadcast-stream-line {
+  margin: 0;
+  font-size: 13px;
+  color: #1f3a52;
+}
+
+.broadcast-stream-line code,
+.broadcast-info code {
+  padding: 1px 6px;
+  font-family: 'JetBrains Mono', Consolas, monospace;
+  font-size: 12px;
+  color: #14506f;
+  background: #eef5fa;
+  border-radius: 6px;
+}
+
+.broadcast-link-label {
+  margin: 0;
+  font-size: 12px;
+  color: #6a8095;
+}
+
+.broadcast-link-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.broadcast-link-row .el-input {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (max-width: 900px) {
+  .broadcast-body {
+    grid-template-columns: 1fr;
+  }
 }
 
 .task-context-panel {

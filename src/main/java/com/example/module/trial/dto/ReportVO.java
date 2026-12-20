@@ -58,6 +58,9 @@ public class ReportVO {
     /** 音量客观分析摘要（来自 media_analysis_json.volume，未上传音频或格式不支持时为 null） */
     private JsonNode volume;
 
+    /** 教姿教态客观分析摘要（来自 media_analysis_json.posture，未做视频姿态分析时为 null） */
+    private JsonNode posture;
+
     /** 课堂讲解实时评测摘要（实时语音 + 姿态，来自 media_analysis_json.liveEvaluation） */
     private JsonNode liveEvaluation;
 

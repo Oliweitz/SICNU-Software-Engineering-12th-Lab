@@ -27,12 +27,15 @@ import com.example.module.evaluate.SentenceFeedback;
 import com.example.module.evaluate.TrialContext;
 import com.example.module.evaluate.client.EvaluationClient;
 import com.example.module.evaluate.support.BoardImageAnalyzer;
+import com.example.module.evaluate.support.PoseFrame;
+import com.example.module.evaluate.support.PosePoint;
 import com.example.module.evaluate.support.SentenceFeedbackAnalyzer;
 import com.example.module.notification.service.NotificationService;
 import com.example.module.review.entity.Review;
 import com.example.module.review.mapper.ReviewMapper;
 import com.example.module.task.entity.Task;
 import com.example.module.task.mapper.TaskMapper;
+import com.example.module.trial.dto.PostureFramesRequest;
 import com.example.module.trial.dto.ReportVO;
 import com.example.module.trial.dto.TrialDetailVO;
 import com.example.module.trial.dto.TrialMediaFile;
@@ -61,6 +64,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -85,6 +89,20 @@ public class TrialServiceImpl implements TrialService {
     private static final String TRIAL_SUBMITTED = "SUBMITTED";
 
     private static final String TRIAL_EVALUATED = "EVALUATED";
+
+    /** 浏览器端上报的视频姿态关键点帧上限（约覆盖 10 分钟视频每 1 秒一帧） */
+    private static final int MAX_POSTURE_FRAMES = 600;
+
+    /** 参与教姿教态计算的 7 个关键点（与 PostureMetrics 常量一致，其余字段一律丢弃） */
+    private static final Set<String> POSE_POINT_NAMES =
+            Set.of(
+                    "nose",
+                    "left_shoulder",
+                    "right_shoulder",
+                    "left_wrist",
+                    "right_wrist",
+                    "left_hip",
+                    "right_hip");
 
     private final TrialMapper trialMapper;
 
@@ -403,6 +421,77 @@ public class TrialServiceImpl implements TrialService {
         return toReportVO(report, trial, task, student);
     }
 
+    @Override
+    public ReportVO submitPostureFrames(
+            Long trialId, PostureFramesRequest request, LoginUser current) {
+        Trial trial = findTrial(trialId);
+        ensureCanEditMedia(trial, current);
+        if (request == null || request.getFrames() == null) {
+            throw new BizException(ResultCode.BAD_REQUEST, "缺少姿态关键点帧");
+        }
+        if (request.getFrames().size() > MAX_POSTURE_FRAMES) {
+            throw new BizException(
+                    ResultCode.BAD_REQUEST, "姿态关键点帧过多，最多 " + MAX_POSTURE_FRAMES + " 帧");
+        }
+        List<PoseFrame> frames = normalizePoseFrames(request);
+        if (frames.size() < 2) {
+            throw new BizException(ResultCode.BAD_REQUEST, "有效姿态关键点帧不足 2 帧，请确认视频中有完整人像");
+        }
+        trial.setPoseFramesJson(toJson(frames));
+        trialMapper.updateById(trial);
+        log.info("保存浏览器姿态关键点帧：trialId={}, frames={}", trialId, frames.size());
+        // 合并进重新评测：PostureEvaluator 读取 ctx.poseFrames 产出教姿教态维度
+        return reEvaluate(trialId, current);
+    }
+
+    /** 过滤未知关键点与非有限坐标，转成评测引擎的 PoseFrame 列表 */
+    private List<PoseFrame> normalizePoseFrames(PostureFramesRequest request) {
+        List<PoseFrame> frames = new ArrayList<>();
+        for (PostureFramesRequest.Frame frame : request.getFrames()) {
+            if (frame == null || frame.getPoints() == null) {
+                continue;
+            }
+            Map<String, PosePoint> points = new LinkedHashMap<>();
+            for (Map.Entry<String, PostureFramesRequest.Point> entry :
+                    frame.getPoints().entrySet()) {
+                PostureFramesRequest.Point point = entry.getValue();
+                if (point == null
+                        || !POSE_POINT_NAMES.contains(entry.getKey())
+                        || !Double.isFinite(point.getX())
+                        || !Double.isFinite(point.getY())) {
+                    continue;
+                }
+                double score = Double.isFinite(point.getScore()) ? point.getScore() : 0.0;
+                points.put(
+                        entry.getKey(),
+                        new PosePoint(point.getX(), point.getY(), clamp(score, 0.0, 1.0)));
+            }
+            if (!points.isEmpty()) {
+                frames.add(new PoseFrame(Math.max(0, frame.getTimestampMs()), points));
+            }
+        }
+        return frames;
+    }
+
+    private static double clamp(double value, double min, double max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    /** 读取 trial.pose_frames_json；为空或解析失败时返回 null（PostureEvaluator 回退自评） */
+    private List<PoseFrame> parsePoseFrames(String json) {
+        if (!StringUtils.hasText(json)) {
+            return null;
+        }
+        try {
+            List<PoseFrame> frames =
+                    objectMapper.readValue(json, new TypeReference<List<PoseFrame>>() {});
+            return frames == null || frames.isEmpty() ? null : frames;
+        } catch (Exception e) {
+            log.warn("解析姿态关键点帧失败，忽略：{}", e.getMessage());
+            return null;
+        }
+    }
+
     /** 重评测落报告（短事务）：已有报告则更新，否则插入；并发插入冲突时回退为更新 */
     private EvaluationReport saveReport(Trial trial, EvaluationResult result) {
         try {
@@ -541,6 +630,7 @@ public class TrialServiceImpl implements TrialService {
                 .videoPath(trial.getVideoPath())
                 .boardImagePath(trial.getBoardPath())
                 .boardMetrics(boardMetrics(trial.getBoardPath()))
+                .poseFrames(parsePoseFrames(trial.getPoseFramesJson()))
                 .build();
     }
 
@@ -735,6 +825,7 @@ public class TrialServiceImpl implements TrialService {
                 .asrCer(existingAsrCer(report.getMediaAnalysisJson()))
                 .asrNote(existingAsrNote(report.getMediaAnalysisJson()))
                 .volume(nestedObject(report.getMediaAnalysisJson(), "volume"))
+                .posture(nestedObject(report.getMediaAnalysisJson(), "posture"))
                 .liveEvaluation(nestedObject(report.getMediaAnalysisJson(), "liveEvaluation"))
                 .classroomBehavior(nestedObject(report.getMediaAnalysisJson(), "classroomBehavior"))
                 .build();

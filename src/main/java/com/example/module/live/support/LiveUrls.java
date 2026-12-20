@@ -27,6 +27,15 @@ public final class LiveUrls {
         return "trial-" + trialId;
     }
 
+    /** RTMP 应用名（rtmp-base-url 路径最后一段，如 {@code rtmp://host:1935/live} → {@code live}） */
+    public static String rtmpApp(LiveProperties properties) {
+        String base = trimSlash(properties == null ? null : properties.getRtmpBaseUrl());
+        int scheme = base.indexOf("://");
+        int slash = base.indexOf('/', Math.max(0, scheme + 3));
+        String app = slash < 0 ? "" : base.substring(slash + 1);
+        return app.matches("[A-Za-z0-9_-]{1,40}") ? app : "live";
+    }
+
     /** 学生端推流地址（OBS / ffmpeg） */
     public static String rtmpPushUrl(LiveProperties properties, Long trialId) {
         return trimSlash(properties.getRtmpBaseUrl()) + "/" + streamName(trialId);
@@ -35,6 +44,48 @@ public final class LiveUrls {
     /** 教师端观看地址（HLS） */
     public static String hlsUrl(LiveProperties properties, Long trialId) {
         return trimSlash(properties.getHlsBaseUrl()) + "/" + streamName(trialId) + ".m3u8";
+    }
+
+    /**
+     * 浏览器 WHIP 推流地址（WebRTC 一键开播 → SRS）
+     *
+     * <p>形如 {@code http://127.0.0.1:1985/rtc/v1/whip/?app=live&stream=trial-12&exp=..&token=..}；
+     * 令牌查询串与 RTMP 推流地址共用同一套 HMAC 规则，SRS 的 on_publish hook 校验逻辑无需改动。
+     *
+     * @param query 令牌查询串（不含前导 {@code ?}），可为空
+     */
+    public static String whipUrl(LiveProperties properties, Long trialId, String query) {
+        String base = trimSlash(properties.getSrsApiBaseUrl()) + "/rtc/v1/whip/";
+        String url = base + "?app=" + rtmpApp(properties) + "&stream=" + streamName(trialId);
+        return StringUtils.hasText(query) ? url + "&" + query : url;
+    }
+
+    /**
+     * 观看页地址：配置了公网观看前缀时用配置，否则由 HLS 地址同源主机拼接
+     *
+     * <p>页面本体由 SRS 文档根 {@code /watch/index.html} 提供（deploy/srs/www/index.html）。
+     */
+    public static String watchUrl(LiveProperties properties, Long trialId) {
+        String base = trimSlash(properties.getPublicWatchBaseUrl());
+        if (!StringUtils.hasText(base)) {
+            base = originOf(trimSlash(properties.getHlsBaseUrl()));
+        }
+        if (!StringUtils.hasText(base)) {
+            return null;
+        }
+        return base + "/watch/index.html?stream=" + streamName(trialId);
+    }
+
+    private static String originOf(String url) {
+        if (url == null) {
+            return "";
+        }
+        int scheme = url.indexOf("://");
+        if (scheme <= 0) {
+            return "";
+        }
+        int slash = url.indexOf('/', scheme + 3);
+        return slash < 0 ? url : url.substring(0, slash);
     }
 
     private static String trimSlash(String value) {

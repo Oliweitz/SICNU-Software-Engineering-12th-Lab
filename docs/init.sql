@@ -44,6 +44,13 @@
 --  11. V10（日志可靠写入，2026-12-08）：sys_log 新增 event_id（日志事件唯一标识），
 --      唯一键 (event_id, created_at) 配合 Redis Streams 消费重试实现幂等落库；
 --      存量环境执行 docs/migration/V10__log_reliable.sql。
+--  12. V11~V21（2026-12-08 ~ 2026-12-20）：评测引擎类型 HYBRID（V11）、小组训练（V12）、
+--      语音点评（V13）、令牌版本（V14）、评测引擎列注释（V15）、唯一约束（V16）、
+--      课堂讲解实时评测 live_eval_record（V17）、学生补授 clazz:read（V18）、
+--      板书截图/逐句建议/站内通知（V19）、板书字迹教师评分（V20）、
+--      直播回放 trial.live_recording_path / 视频姿态关键点 trial.pose_frames_json /
+--      跟读训练 shadowing_record（V21）；本文件已同步全部结构，
+--      存量环境按 docs/migration/ 顺序执行对应增量脚本。
 --
 -- ⚠️ 本脚本含 DROP DATABASE，会清空同名库的全部数据！
 --    仅用于全新环境初始化；已有数据的环境请勿执行，改用 docs/migration/ 的增量脚本。
@@ -69,17 +76,18 @@ SET NAMES utf8mb4;
 --   | 教师   | 建班、管理学生、发布任务（含评分标准）、批阅试讲、查看班级统计 |
 --   | 管理员 | 用户与字典维护、题库/资源维护、评测与证书规则配置 |
 --
--- 1.3 数据对象（实体）清单（26 张表）
+-- 1.3 数据对象（实体）清单（27 张表）
 --   系统类（12）：sys_user 用户、sys_role 角色、sys_permission 权限点、
 --              sys_user_role 用户-角色、sys_role_permission 角色-权限、
 --              sys_user_permission 用户-权限覆盖、sys_user_identity 外部身份绑定、
 --              mock_sso_account 模拟学校账号（仅演示）、sys_log 系统日志、
 --              sys_dict_type 字典类型、sys_dict_item 字典项、user_notification 站内通知
---   业务类（14）：clazz 班级、clazz_student 班级-学生、clazz_group 班级小组、
+--   业务类（15）：clazz 班级、clazz_student 班级-学生、clazz_group 班级小组、
 --           clazz_group_student 小组-学生、task 试讲任务、trial 试讲记录、
 --           evaluation_report 评测报告、review 教师批阅、certificate 达标证书、
 --           question_bank 题库、resource 资源、classroom_session 虚拟课堂会话、
---           student_behavior_event 虚拟学生行为事件、live_eval_record 课堂讲解实时评测记录
+--           student_behavior_event 虚拟学生行为事件、live_eval_record 课堂讲解实时评测记录、
+--           shadowing_record 跟读训练记录
 --
 -- 1.4 数据量与性能假设（当前阶段）
 --   单校/单专业规模：用户 10^3 量级，任务 10^3，试讲与报告 10^4~10^5；
@@ -459,7 +467,6 @@ CREATE TABLE trial (
     script_text          MEDIUMTEXT   NOT NULL COMMENT '试讲稿（含 [环节]、[板书] 标记）',
     audio_path           VARCHAR(255) DEFAULT NULL COMMENT '音频文件路径（可选，迭代 4）',
     video_path           VARCHAR(255) DEFAULT NULL COMMENT '视频文件路径（可选，迭代 4）',
-    board_path           VARCHAR(255) DEFAULT NULL COMMENT '板书截图路径（可选，板书字迹整洁度分析用）',
     self_assessment_json JSON         DEFAULT NULL COMMENT '自评量表 JSON（10 项自评；普通话/教姿教态保底方案的数据来源，提交试讲时录入）',
     duration_actual      INT          DEFAULT NULL COMMENT '实际时长（分钟，>= 0；未录入时为 NULL）',
     stage_times_json     JSON         DEFAULT NULL COMMENT '各环节实测时长 JSON（key 为环节名，value 为秒）',
@@ -467,6 +474,10 @@ CREATE TABLE trial (
     created_at           DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '提交时间',
     updated_at           DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     deleted              TINYINT      NOT NULL DEFAULT 0 COMMENT '逻辑删除：0 正常 / 1 已删除',
+    -- 以下三列按 V19/V21 增量迁移的实际落列顺序追加（旧库与全新建库结构保持一致）
+    board_path           VARCHAR(255) DEFAULT NULL COMMENT '板书截图路径（可选，板书字迹整洁度分析用）',
+    live_recording_path  VARCHAR(255) DEFAULT NULL COMMENT '直播回放文件路径（可选，SRS DVR 归档，直播观摩回放用）',
+    pose_frames_json     JSON         DEFAULT NULL COMMENT '浏览器端视频姿态关键点帧 JSON（教姿教态客观分析的输入，帧数组：timestampMs + points）',
     PRIMARY KEY (id),
     -- 服务约束：同一任务同一学生仅一次试讲（防并发重复提交）
     UNIQUE KEY uk_task_student (task_id, student_id),
@@ -806,6 +817,29 @@ CREATE TABLE user_notification (
     -- 服务查询：顶栏未读数与通知列表
     KEY idx_user_read (user_id, read_flag, created_at)
 ) ENGINE = InnoDB COMMENT ='站内通知表';
+
+-- 25. 跟读训练记录表：入门模式（题目需求 7.1 跟读训练、语音语调纠正）
+CREATE TABLE shadowing_record (
+    id                  BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+    user_id             BIGINT       NOT NULL COMMENT '学生 id（sys_user.id）',
+    reference_text      VARCHAR(1000) NOT NULL COMMENT '跟读原文',
+    transcript          VARCHAR(2000) DEFAULT NULL COMMENT '语音识别文本',
+    cer                 DECIMAL(6, 4) DEFAULT NULL COMMENT '字错率 CER（0~1；识别文本与原文比较）',
+    pronunciation_score DECIMAL(5, 1) DEFAULT NULL COMMENT '普通话准确度得分（0~100，按 CER 档位）',
+    volume_score        DECIMAL(5, 1) DEFAULT NULL COMMENT '音量得分（0~100；无有效人声为空）',
+    intonation_score    DECIMAL(5, 1) DEFAULT NULL COMMENT '语调得分（0~100；按音高起伏与稳定性）',
+    fluency_score       DECIMAL(5, 1) DEFAULT NULL COMMENT '语速/流利度得分（0~100）',
+    total_score         DECIMAL(5, 1) NOT NULL DEFAULT 0 COMMENT '综合得分（0~100，按有效项权重归一化）',
+    char_count          INT          NOT NULL DEFAULT 0 COMMENT '识别有效字数（不含标点空白）',
+    chars_per_minute    DECIMAL(6, 1) NOT NULL DEFAULT 0 COMMENT '语速（字/分钟）',
+    audio_seconds       DECIMAL(8, 2) NOT NULL DEFAULT 0 COMMENT '音频时长（秒）',
+    feedback_json       JSON         DEFAULT NULL COMMENT '反馈明细 JSON（逐句对比 / 音量指标 / 语调指标 / 改进建议）',
+    created_at          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '训练时间',
+    updated_at          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    PRIMARY KEY (id),
+    -- 服务查询：某学生的跟读训练历史
+    KEY idx_user_created (user_id, created_at)
+) ENGINE = InnoDB COMMENT ='跟读训练记录表（入门：跟读训练、语音语调纠正）';
 
 -- ------------------------------------------------------------
 -- 5.4 种子数据（演示用，迭代 2 起逐步补充）

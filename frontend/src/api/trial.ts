@@ -113,6 +113,15 @@ export interface VolumeSummary {
   score?: number
 }
 
+/** 教姿教态客观分析摘要（写回 media_analysis_json.posture，视频姿态分析后出现） */
+export interface PostureSummary {
+  upright?: number | null
+  walking?: number | null
+  gesture?: number | null
+  facing?: number | null
+  frames?: number
+}
+
 export interface Report {
   id: number
   trialId: number
@@ -134,6 +143,7 @@ export interface Report {
   asrCer?: number | null
   asrNote?: string | null
   volume?: VolumeSummary | null
+  posture?: PostureSummary | null
   liveEvaluation?: LiveEvaluationSummary | null
   classroomBehavior?: ClassroomBehaviorSummary | null
 }
@@ -164,10 +174,24 @@ export interface LiveStream {
   available: boolean
   /** 教师端 HLS 观看地址，未部署时为 null */
   hlsUrl: string | null
-  /** 学生本人推流地址（仅本人可见），未部署或非本人时为 null */
+  /** 学生本人推流地址（带临时令牌，仅本人可见），未部署或非本人时为 null */
   rtmpPushUrl: string | null
+  /** 浏览器 WHIP 一键开播推流地址（WebRTC，带临时令牌，仅本人可见） */
+  whipUrl?: string | null
+  /** 观看页地址（/watch/index.html?stream=trial-{id}；公网前缀未配置时为 HLS 同源地址） */
+  watchUrl?: string | null
   /** 面向用户的说明（未部署时为兜底提示） */
   note: string
+  /** 当前是否有活跃直播流（SRS API 查询结果） */
+  streaming?: boolean
+  /** 直播录制回放地址（SRS DVR 归档后可播，无归档时为 null） */
+  recordingUrl?: string | null
+}
+
+/** 浏览器提取的一帧姿态关键点（与后端 PostureFramesRequest 对应） */
+export interface PostureFramePayload {
+  timestampMs: number
+  points: Record<string, { x: number; y: number; score: number }>
 }
 
 export interface TrialSubmitRequest {
@@ -341,5 +365,30 @@ export async function reEvaluateTrial(trialId: number): Promise<Report> {
   const response = await http.post<ApiResult<Report>>(`/trials/${trialId}/re-evaluate`, null, {
     timeout: MEDIA_TIMEOUT,
   })
+  return response.data.data
+}
+
+/** 以二进制方式拉取直播录制回放（鉴权接口，不能直接作为 video src） */
+export async function fetchLiveRecordingBlob(trialId: number): Promise<Blob> {
+  const response = await http.get<Blob>(`/trials/${trialId}/live-recording`, {
+    responseType: 'blob',
+    timeout: MEDIA_TIMEOUT,
+  })
+  return response.data
+}
+
+/**
+ * 上报浏览器提取的视频姿态关键点帧并重新评测（教姿教态客观分析，仅试讲本人或管理员）。
+ * 后端落库 trial.pose_frames_json 后由 PostureEvaluator 计算直立度 / 走动 / 手势 / 朝向。
+ */
+export async function submitPostureFrames(
+  trialId: number,
+  frames: PostureFramePayload[],
+): Promise<Report> {
+  const response = await http.post<ApiResult<Report>>(
+    `/trials/${trialId}/posture-frames`,
+    { frames },
+    { timeout: MEDIA_TIMEOUT },
+  )
   return response.data.data
 }

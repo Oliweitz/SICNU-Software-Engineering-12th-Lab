@@ -325,8 +325,13 @@ onMounted(async () => {
             <strong>试讲记录</strong>
             <small>提交记录与历史成绩</small>
           </button>
-          <button class="nav-card" @click="router.push('/reviews')">
+          <button class="nav-card" @click="router.push('/shadowing')">
             <span class="nav-index">05</span>
+            <strong>跟读训练</strong>
+            <small>入门模式：跟读纠音与语音语调</small>
+          </button>
+          <button class="nav-card" @click="router.push('/reviews')">
+            <span class="nav-index">06</span>
             <strong>
               {{ auth.hasPermission('review:manage') ? '教师批阅' : '我的点评' }}
             </strong>
@@ -339,22 +344,22 @@ onMounted(async () => {
             </small>
           </button>
           <button class="nav-card" @click="router.push('/stats')">
-            <span class="nav-index">06</span>
+            <span class="nav-index">07</span>
             <strong>统计分析</strong>
             <small>班级看板 / 排行 / 进步曲线</small>
           </button>
           <button class="nav-card" @click="router.push('/certs')">
-            <span class="nav-index">07</span>
+            <span class="nav-index">08</span>
             <strong>达标证书</strong>
             <small>技能达标认证与证书下载</small>
           </button>
           <button class="nav-card" @click="router.push('/classroom')">
-            <span class="nav-index">08</span>
+            <span class="nav-index">09</span>
             <strong>虚拟课堂</strong>
             <small>虚拟学生行为与实时互动</small>
           </button>
           <button class="nav-card" @click="router.push('/profile')">
-            <span class="nav-index">09</span>
+            <span class="nav-index">10</span>
             <strong>个人资料</strong>
             <small>专业、年级与账号信息</small>
           </button>
@@ -363,7 +368,7 @@ onMounted(async () => {
             class="nav-card"
             @click="router.push('/admin/logs')"
           >
-            <span class="nav-index">10</span>
+            <span class="nav-index">11</span>
             <strong>系统日志</strong>
             <small>全项目接口审计与排障</small>
           </button>
@@ -372,7 +377,7 @@ onMounted(async () => {
             class="nav-card"
             @click="router.push('/admin/user-permissions')"
           >
-            <span class="nav-index">11</span>
+            <span class="nav-index">12</span>
             <strong>权限管理</strong>
             <small>角色基线与用户级覆盖</small>
           </button>
@@ -381,7 +386,7 @@ onMounted(async () => {
             class="nav-card"
             @click="router.push('/admin/users')"
           >
-            <span class="nav-index">12</span>
+            <span class="nav-index">13</span>
             <strong>用户管理</strong>
             <small>账号、角色与密码维护</small>
           </button>
@@ -390,7 +395,7 @@ onMounted(async () => {
             class="nav-card"
             @click="router.push('/admin/dicts')"
           >
-            <span class="nav-index">13</span>
+            <span class="nav-index">14</span>
             <strong>数据字典</strong>
             <small>专业、年级等枚举维护</small>
           </button>

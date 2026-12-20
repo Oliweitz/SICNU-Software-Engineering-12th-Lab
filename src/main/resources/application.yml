@@ -176,6 +176,12 @@ app:
   # memory = 进程内（默认，单机开发）；redis = 多实例共享，重启不丢
   cache:
     type: ${CACHE_TYPE:memory}
+  # Nacos 服务注册（微服务拆分阶段 3）：默认关闭；启用网关 + Nacos 联调时置 NACOS_ENABLED=true
+  nacos:
+    enabled: ${NACOS_ENABLED:false}
+    server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+    service-name: ${NACOS_SERVICE_NAME:monolith-service}
+    instance-ip: ${NACOS_INSTANCE_IP:127.0.0.1}
   # 远程评测服务（微服务拆分阶段 1/2）：默认关闭，单体进程内计算；
   # 部署独立 evaluation-service 后置 enabled=true，远程失败自动回退本地规则评测。
   # 注意：此前该配置被误放在顶层 evaluate.remote，与 @ConfigurationProperties("app.evaluate.remote") 不匹配，
@@ -244,6 +250,14 @@ app:
     rtmp-base-url: ${LIVE_RTMP_BASE_URL:}
     hls-base-url: ${LIVE_HLS_BASE_URL:}
     hls-ttl: ${LIVE_HLS_TTL:4h}
+    # 推流令牌签名密钥（HMAC-SHA256，SRS on_publish 回调校验）；生产务必单独设置
+    push-token-secret: ${LIVE_PUSH_SECRET:${JWT_SECRET:software-engineering-course-design-secret-key-2026}}
+    push-token-ttl: ${LIVE_PUSH_TOKEN_TTL:4h}
+    # SRS HTTP API（直播状态查询，默认 1985）与 DVR 录制目录（宿主机路径，compose 挂载）
+    srs-api-base-url: ${LIVE_SRS_API_BASE_URL:http://127.0.0.1:1985}
+    recordings-dir: ${LIVE_RECORDINGS_DIR:./uploads/live-recordings}
+    # 公网观看页前缀（可选，如内网穿透域名 https://xxxx.tunnelmole.net）；留空则用 HLS 同源地址
+    public-watch-base-url: ${LIVE_PUBLIC_WATCH_BASE:}
   asr:
     enabled: ${ASR_ENABLED:true}
     base-url: ${ASR_BASE_URL:http://127.0.0.1:8765}

@@ -78,6 +78,13 @@ public class PostureEvaluator implements Evaluator {
 
     /** 视频关键点客观分析；无法产出时返回 {@code null}，由自评量表回退 */
     private EvaluationResult evaluateByPose(TrialContext ctx) {
+        // 浏览器端 MediaPipe 已提取的视频关键点帧优先（不依赖外部关键点推理服务）
+        if (ctx != null && ctx.getPoseFrames() != null && ctx.getPoseFrames().size() >= 2) {
+            EvaluationResult fromBrowser = buildFromFrames(ctx, ctx.getPoseFrames());
+            if (fromBrowser != null) {
+                return fromBrowser;
+            }
+        }
         if (!properties.isEnabled()) {
             return null;
         }
@@ -107,6 +114,11 @@ public class PostureEvaluator implements Evaluator {
             log.warn("人体关键点识别失败，改按自评量表折算：taskId={}, reason={}", ctx.getTaskId(), e.getMessage());
             return null;
         }
+        return buildFromFrames(ctx, frames);
+    }
+
+    /** 由关键点帧序列计算教姿教态维度分；帧数不足或指标为空时返回 {@code null}（由自评回退） */
+    private EvaluationResult buildFromFrames(TrialContext ctx, List<PoseFrame> frames) {
         Optional<PostureMetrics.Result> metrics = PostureMetrics.evaluate(frames);
         if (metrics.isEmpty()) {
             log.info(

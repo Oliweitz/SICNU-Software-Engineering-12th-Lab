@@ -1,7 +1,7 @@
 # 数据模型与 ER 图
 
 > 权威来源：`docs/init.sql`（全量建库脚本）与 `docs/migration/V*.sql`（增量迁移）。
-> 本文档与实库结构一致（2026-12-15 核对：26 张表，新增 `user_notification` 站内通知表与板书截图/逐句建议字段；2026-12-16 增量：`review.board_score` / `board_comment`（V20），未重新实库核对），ER 图使用 Mermaid `erDiagram`，GitHub / IDEA / Typora 均可直接渲染。
+> 本文档与实库结构一致（2026-12-20 核对：27 张表 / 254 列 / 80 个索引（105 个索引列）；V21 新增 `trial.live_recording_path`、`trial.pose_frames_json` 与 `shadowing_record` 跟读训练记录表，V20 的 `review.board_score` / `board_comment` 已纳入核对；临时库从 `init.sql` 全新建库与实库结构 diff 0 差异），ER 图使用 Mermaid `erDiagram`，GitHub / IDEA / Typora 均可直接渲染。
 
 ## 1. 统计口径
 
@@ -11,8 +11,8 @@
 | 用户级覆盖与身份绑定 | 3 | `sys_user_permission`、`sys_user_identity`、`mock_sso_account` |
 | 审计日志 | 1 | `sys_log`（按 `created_at` 月度分区） |
 | 站内通知 | 1 | `user_notification`（薄弱项主动推送，V19） |
-| 教学业务 | 14 | `clazz`、`clazz_student`、`clazz_group`、`clazz_group_student`、`task`、`trial`、`evaluation_report`、`question_bank`、`resource`、`review`、`certificate`、`classroom_session`、`student_behavior_event`、`live_eval_record` |
-| **合计** | **26** | 223 列 / 75 个索引（96 个索引列） |
+| 教学业务 | 15 | `clazz`、`clazz_student`、`clazz_group`、`clazz_group_student`、`task`、`trial`、`evaluation_report`、`question_bank`、`resource`、`review`、`certificate`、`classroom_session`、`student_behavior_event`、`live_eval_record`、`shadowing_record`（跟读训练，V21） |
+| **合计** | **27** | 254 列 / 80 个索引（105 个索引列） |
 
 ## 2. 总体 ER 图
 
@@ -64,6 +64,9 @@ erDiagram
         MEDIUMTEXT script_text
         VARCHAR audio_path
         VARCHAR video_path
+        VARCHAR board_path
+        VARCHAR live_recording_path
+        JSON pose_frames_json
         VARCHAR status
         TINYINT deleted
     }
@@ -133,6 +136,20 @@ erDiagram
         DECIMAL total_score
         DECIMAL cer
         DATETIME finished_at
+    }
+    shadowing_record {
+        BIGINT id PK
+        BIGINT user_id FK
+        VARCHAR reference_text
+        VARCHAR transcript
+        DECIMAL cer
+        DECIMAL pronunciation_score
+        DECIMAL volume_score
+        DECIMAL intonation_score
+        DECIMAL fluency_score
+        DECIMAL total_score
+        DECIMAL chars_per_minute
+        DATETIME created_at
     }
     sys_role {
         BIGINT id PK
@@ -215,6 +232,7 @@ erDiagram
     classroom_session ||--o{ student_behavior_event : "session_id 行为事件"
     sys_user ||--o{ live_eval_record : "user_id 实时评测"
     trial |o--o{ live_eval_record : "trial_id 关联试讲(可空)"
+    sys_user ||--o{ shadowing_record : "user_id 跟读训练"
     sys_user ||--o{ sys_user_role : "user_id 授予"
     sys_role ||--o{ sys_user_role : "role_id 角色"
     sys_role ||--o{ sys_role_permission : "role_id 授权"
@@ -251,7 +269,7 @@ erDiagram
 | `clazz` / `clazz_student` | `teacher_id`、`(clazz_id, student_id)` 唯一 | 班级与班级学生关系 |
 | `clazz_group` / `clazz_group_student` | `clazz_id`、`(group_id, student_id)` 唯一 | 迭代 5 小组训练（V12）：班内建组，成员移出即物理删除 |
 | `task` | `clazz_id`、`group_id`（NULL=全班）、`rubric_json`、`status` | 任务发布；`group_id` 指定只发给某小组（V12） |
-| `trial` | `task_id`、`student_id`、`script_text`、`audio_path`、`video_path`、`status` | 一次试讲提交；音视频相对路径 |
+| `trial` | `task_id`、`student_id`、`script_text`、`audio_path`、`video_path`、`board_path`、`live_recording_path`、`pose_frames_json`、`status` | 一次试讲提交；音视频 / 板书截图 / 直播回放相对路径；`pose_frames_json` 为浏览器 MediaPipe 视频姿态关键点帧（V21） |
 | `evaluation_report` | `trial_id`（唯一）、`total_score`、五维 JSON、`evaluator_type` | 评测报告；`evaluator_type` 取值 `RULE/ASR/POSTURE/LLM/HYBRID`（V11/V15） |
 | `review` | `trial_id`、`teacher_id`、`score`、`comment`、`audio_path` | 教师文字/语音点评（V13） |
 | `certificate` | `student_id`、`task_id`、`type`、`file_path` | 达标证书 |
@@ -259,6 +277,7 @@ erDiagram
 | `classroom_session` | `trial_id`、`student_count`、`mode`、`script_json` | 虚拟课堂会话 |
 | `student_behavior_event` | `session_id`、`student_no`、`behavior`、`payload_json` | 虚拟学生行为事件（仅追加） |
 | `live_eval_record` | `user_id`、`trial_id`、`transcript`、`speech_score` / `posture_score` / `total_score`、`finished_at` | 课堂讲解实时评测历史（V17）；`trial_id` 非空时结果写回 `evaluation_report.media_analysis_json.liveEvaluation` |
+| `shadowing_record` | `user_id`、`reference_text`、`transcript`、`cer`、`pronunciation_score` / `volume_score` / `intonation_score` / `fluency_score` / `total_score`、`chars_per_minute`、`feedback_json` | 跟读训练历史（V21）：逐句对比 / 音量 / 语调 / 语速评分与建议 |
 
 ### 3.3 字典与日志
 
