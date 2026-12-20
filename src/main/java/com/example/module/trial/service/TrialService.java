@@ -58,4 +58,20 @@ public interface TrialService {
      * @return 重新生成的评测报告
      */
     ReportVO reEvaluate(Long trialId, LoginUser current);
+
+    /**
+     * 保存浏览器端提取的视频姿态关键点帧并重新评测（本人或管理员触发）
+     *
+     * <p>对应题目需求 4.3「教姿教态」：前端用 MediaPipe Pose 分析已上传试讲视频后上报关键点帧， 后端持久化到 {@code
+     * trial.pose_frames_json}，随后由 {@code PostureEvaluator} 计算直立度 / 走动 / 手势 / 朝向。
+     *
+     * @param trialId 试讲 id
+     * @param request 关键点帧序列（至少 2 帧、最多 600 帧）
+     * @param current 当前用户
+     * @return 重新生成的评测报告
+     */
+    ReportVO submitPostureFrames(
+            Long trialId,
+            com.example.module.trial.dto.PostureFramesRequest request,
+            LoginUser current);
 }

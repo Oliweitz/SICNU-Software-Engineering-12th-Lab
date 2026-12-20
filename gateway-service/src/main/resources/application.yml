@@ -1,0 +1,43 @@
+# ============================================================
+# API 网关（gateway-service）配置 —— 微服务拆分阶段 3
+#   GATEWAY_PORT           网关端口，默认 8089
+#   NACOS_SERVER_ADDR      Nacos 地址，默认 127.0.0.1:8848
+#   GATEWAY_CONFIG_DATA_ID Nacos 配置 dataId，默认 gateway-service.properties
+#   MONOLITH_URL / EVALUATION_SERVICE_URL  Nacos 无实例时的静态兜底地址
+# ============================================================
+server:
+  port: ${GATEWAY_PORT:8089}
+  shutdown: graceful
+
+spring:
+  application:
+    name: gateway-service
+  main:
+    web-application-type: reactive
+    banner-mode: "off"
+  lifecycle:
+    timeout-per-shutdown-phase: 15s
+
+app:
+  gateway:
+    nacos-server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+    config-data-id: ${GATEWAY_CONFIG_DATA_ID:gateway-service.properties}
+    config-group: ${GATEWAY_CONFIG_GROUP:DEFAULT_GROUP}
+    config-poll-ms: ${GATEWAY_CONFIG_POLL_MS:3000}
+    discovery-refresh-ms: ${GATEWAY_DISCOVERY_REFRESH_MS:2000}
+    default-targets:
+      monolith-service: ${MONOLITH_URL:http://127.0.0.1:8080}
+      evaluation-service: ${EVALUATION_SERVICE_URL:http://127.0.0.1:8081}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway
+  endpoint:
+    health:
+      show-details: never
+
+logging:
+  level:
+    com.example: info

@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>直播观摩 · 师范专业 AI 试讲台</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        min-height: 100vh;
+        padding: 24px 16px;
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+          'Microsoft YaHei', sans-serif;
+        color: #e6f0f8;
+        background: radial-gradient(circle at 20% 0%, #14324a 0%, #0b1824 55%, #071019 100%);
+      }
+      .card {
+        width: min(920px, 100%);
+      }
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: baseline;
+        justify-content: space-between;
+        margin-bottom: 14px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 20px;
+        font-weight: 600;
+        letter-spacing: 0.5px;
+      }
+      .meta {
+        font-size: 12px;
+        color: #8fb0c8;
+      }
+      .stage {
+        position: relative;
+        overflow: hidden;
+        background: #000;
+        border: 1px solid rgba(120, 180, 220, 0.25);
+        border-radius: 14px;
+        box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+        aspect-ratio: 16 / 9;
+      }
+      video {
+        display: block;
+        width: 100%;
+        height: 100%;
+        background: #000;
+        object-fit: contain;
+      }
+      .overlay {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+        text-align: center;
+        background: rgba(7, 16, 25, 0.72);
+        transition: opacity 0.2s;
+      }
+      .overlay.hidden {
+        pointer-events: none;
+        opacity: 0;
+      }
+      .dot {
+        width: 10px;
+        height: 10px;
+        background: #f0a020;
+        border-radius: 50%;
+        animation: pulse 1.2s infinite ease-in-out;
+      }
+      .overlay.live .dot {
+        background: #e04848;
+      }
+      @keyframes pulse {
+        0%,
+        100% {
+          opacity: 0.4;
+          transform: scale(0.9);
+        }
+        50% {
+          opacity: 1;
+          transform: scale(1.15);
+        }
+      }
+      .overlay strong {
+        font-size: 16px;
+        font-weight: 600;
+      }
+      .overlay p {
+        max-width: 520px;
+        margin: 0;
+        font-size: 13px;
+        line-height: 1.7;
+        color: #a9c3d6;
+      }
+      footer {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        justify-content: space-between;
+        margin-top: 12px;
+        font-size: 12px;
+        color: #7e9bb2;
+      }
+      code {
+        padding: 2px 6px;
+        font-family: Consolas, 'JetBrains Mono', monospace;
+        font-size: 12px;
+        color: #cfe6f7;
+        word-break: break-all;
+        background: rgba(255, 255, 255, 0.08);
+        border-radius: 6px;
+      }
+      button {
+        padding: 6px 14px;
+        font-size: 12px;
+        color: #d8ecfa;
+        cursor: pointer;
+        background: rgba(255, 255, 255, 0.1);
+        border: 1px solid rgba(140, 190, 225, 0.35);
+        border-radius: 8px;
+      }
+      button:hover {
+        background: rgba(255, 255, 255, 0.18);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <header>
+        <h1>直播观摩</h1>
+        <span class="meta" id="meta">师范专业 AI 试讲台 · 直播流加载中…</span>
+      </header>
+      <div class="stage">
+        <video id="video" controls autoplay muted playsinline></video>
+        <div id="overlay" class="overlay">
+          <span class="dot"></span>
+          <strong id="overlay-title">正在连接直播流…</strong>
+          <p id="overlay-desc">学生开始推流后会自动播放，请保持本页面打开。</p>
+        </div>
+      </div>
+      <footer>
+        <span>流：<code id="stream-name">trial-1</code> · 延迟约 5~15 秒 · 手机/电脑浏览器均可观看</span>
+        <button type="button" id="retry">重新连接</button>
+      </footer>
+    </div>
+
+    <!-- SRS 6 镜像自带 hls.js（/players/js/hls-1.4.14.min.js），同源加载无需外网依赖 -->
+    <script src="/players/js/hls-1.4.14.min.js"></script>
+    <script>
+      ;(function () {
+        var params = new URLSearchParams(window.location.search)
+        var rawStream = params.get('stream') || 'trial-1'
+        var stream = /^[A-Za-z0-9_-]{1,64}$/.test(rawStream) ? rawStream : 'trial-1'
+        var url = window.location.origin + '/live/' + stream + '.m3u8'
+
+        var video = document.getElementById('video')
+        var overlay = document.getElementById('overlay')
+        var overlayTitle = document.getElementById('overlay-title')
+        var overlayDesc = document.getElementById('overlay-desc')
+        var meta = document.getElementById('meta')
+        var retryBtn = document.getElementById('retry')
+        document.getElementById('stream-name').textContent = stream
+        document.title = '直播观摩 · ' + stream + ' · 师范专业 AI 试讲台'
+        meta.textContent = '师范专业 AI 试讲台 · 流 ' + stream
+
+        var hls = null
+        var retryTimer = null
+        var retryCount = 0
+        var connected = false
+
+        function showOverlay(title, desc, isLive) {
+          overlayTitle.textContent = title
+          overlayDesc.textContent = desc
+          overlay.classList.remove('hidden')
+          overlay.classList.toggle('live', Boolean(isLive))
+        }
+
+        function hideOverlay() {
+          overlay.classList.add('hidden')
+        }
+
+        function scheduleRetry() {
+          if (retryTimer) return
+          retryCount += 1
+          showOverlay(
+            '等待开播 / 重新连接中…',
+            '尚未检测到直播流（学生开播后会自动出现画面）；已尝试 ' +
+              retryCount +
+              ' 次，每 3 秒自动重试，也可以点击右下角「重新连接」。',
+            false,
+          )
+          retryTimer = window.setTimeout(function () {
+            retryTimer = null
+            start()
+          }, 3000)
+        }
+
+        function destroy() {
+          if (retryTimer) {
+            window.clearTimeout(retryTimer)
+            retryTimer = null
+          }
+          if (hls) {
+            try {
+              hls.destroy()
+            } catch (e) {
+              /* ignore */
+            }
+            hls = null
+          }
+          video.removeAttribute('src')
+          try {
+            video.load()
+          } catch (e) {
+            /* ignore */
+          }
+        }
+
+        function onPlaying() {
+          connected = true
+          retryCount = 0
+          meta.textContent = '师范专业 AI 试讲台 · 直播中（流 ' + stream + '）'
+          hideOverlay()
+          video.play().catch(function () {
+            /* 自动播放被拦截时用户点击播放即可 */
+          })
+        }
+
+        function start() {
+          destroy()
+          showOverlay('正在连接直播流…', '流地址：' + url, false)
+
+          // Safari / iOS 原生 HLS
+          var nativeHls = video.canPlayType('application/vnd.apple.mpegurl') !== ''
+          if (nativeHls && !(window.Hls && window.Hls.isSupported())) {
+            video.src = url
+            video.addEventListener('playing', onPlaying, { once: true })
+            video.addEventListener('error', scheduleRetry, { once: true })
+            video.play().catch(function () {})
+            return
+          }
+
+          if (!window.Hls || !window.Hls.isSupported()) {
+            showOverlay(
+              '当前浏览器无法播放 HLS',
+              '请使用 Chrome / Edge / Safari / Firefox 最新版打开本页面。',
+              false,
+            )
+            return
+          }
+
+          hls = new window.Hls({
+            lowLatencyMode: true,
+            liveSyncDurationCount: 2,
+            liveMaxLatencyDurationCount: 8,
+            maxBufferLength: 10,
+            manifestLoadingTimeOut: 5000,
+            manifestLoadingMaxRetry: 1,
+            levelLoadingMaxRetry: 1,
+            fragLoadingMaxRetry: 1,
+          })
+          hls.on(window.Hls.Events.MANIFEST_PARSED, function () {
+            video.play().catch(function () {})
+          })
+          hls.on(window.Hls.Events.ERROR, function (_event, data) {
+            if (!data || !data.fatal) return
+            scheduleRetry()
+          })
+          hls.on(window.Hls.Events.FRAG_BUFFERED, function () {
+            if (!connected) {
+              connected = true
+              retryCount = 0
+              meta.textContent = '师范专业 AI 试讲台 · 直播中（流 ' + stream + '）'
+              hideOverlay()
+            }
+          })
+          video.addEventListener('playing', onPlaying)
+          hls.loadSource(url)
+          hls.attachMedia(video)
+        }
+
+        retryBtn.addEventListener('click', function () {
+          connected = false
+          retryCount = 0
+          start()
+        })
+
+        start()
+      })()
+    </script>
+  </body>
+</html>

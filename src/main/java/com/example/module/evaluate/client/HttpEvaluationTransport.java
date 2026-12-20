@@ -12,6 +12,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -58,6 +59,11 @@ public class HttpEvaluationTransport implements RemoteEvaluationTransport {
                         .header("Content-Type", "application/json");
         if (StringUtils.hasText(properties.getToken())) {
             requestBuilder.header(EvaluationServiceHeaders.TOKEN, properties.getToken());
+        }
+        // 跨服务链路追踪：把当前请求的 traceId 透传给评测服务（阶段 4）
+        String traceId = MDC.get("traceId");
+        if (StringUtils.hasText(traceId)) {
+            requestBuilder.header(EvaluationServiceHeaders.TRACE_ID, traceId);
         }
         HttpRequest request =
                 requestBuilder

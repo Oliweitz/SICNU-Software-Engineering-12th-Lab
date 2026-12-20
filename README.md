@@ -1,7 +1,7 @@
 # 师范专业 AI 试讲台系统
 
 > 软件工程课程设计 · 2024 级 · 选题：**师范专业 AI 试讲台系统**
-> 当前工作区：迭代 0~3 核心业务闭环、迭代 4 达标证书/虚拟课堂/音视频上传回放、系统日志中心已落地 · 根工程单元测试 **232/232** + 独立评测服务 **4/4** 通过 · 日志可靠写入（Redis Streams）、本地 SenseVoice ASR 转写、**音视频上传/回放 + ASR 接入试讲评测 + 显式重评测**与 **LlmEvaluator 可选语义评测**已落地 · 迭代 4 已全部完成 · 迭代 5 小组训练、教姿教态客观分析管线、薄弱项推荐、教师语音点评、认证状态 Redis 缓存、直播观摩、令牌版本、远程评测客户端、**独立评测服务 evaluation-service** 与 H5 响应式适配已落地 · 课堂讲解实时评测（实时语音 + MediaPipe 姿态）已落库并写回正式试讲报告，虚拟课堂行为汇总/薄弱项题库匹配/评分细则模板导入/资源附件上传下载已补齐 · **板书字迹整洁度分析、逐句建议与语音示范、薄弱项站内推送已补齐**
+> 当前工作区：迭代 0~3 核心业务闭环、迭代 4 达标证书/虚拟课堂/音视频上传回放、系统日志中心已落地 · 根工程单元测试 **262/262**（后端在线时另含 15 项接口契约，共 **277 项**）+ 独立评测服务 **4/4** + 网关 **7/7** 通过 · 日志可靠写入（Redis Streams）、本地 SenseVoice ASR 转写、**音视频上传/回放 + ASR 接入试讲评测 + 显式重评测**与 **LlmEvaluator 可选语义评测**已落地 · 迭代 4 已全部完成 · 迭代 5 小组训练、教姿教态客观分析管线、薄弱项推荐、教师语音点评、认证状态 Redis 缓存、直播观摩、令牌版本、远程评测客户端、**独立评测服务 evaluation-service** 与 H5 响应式适配已落地 · 课堂讲解实时评测（实时语音 + MediaPipe 姿态）已落库并写回正式试讲报告，虚拟课堂行为汇总/薄弱项题库匹配/评分细则模板导入/资源附件上传下载已补齐 · **板书字迹整洁度分析、逐句建议与语音示范、薄弱项站内推送已补齐** · **直播观摩闭环（SRS 部署 + HMAC 推流鉴权 + 录制归档 + hls.js 播放）、视频姿态分析（浏览器 MediaPipe → 正式报告）与跟读训练（语音语调纠正）已补齐** · **2D 虚拟课堂场景（讲台视角/黑板/PPT/板书区）+ 语音实时互动、微服务阶段 3/4（Gateway + Nacos + TraceId + 扩容压测）已补齐，需求核对表 54/54 全部 ✅（3D 渲染不做）**
 
 面向师范类专业学生的 AI 虚拟试讲训练与考核平台：用虚拟学生 + AI 多维度评测替代/辅助真实课堂试讲，
 覆盖课前磨课、技能训练、教学评价、达标认证全流程。适用场景：微格教学、教师资格证面试训练、
@@ -32,8 +32,8 @@
 | [技术方案.md](docs/技术方案.md) | 需求分析／架构／数据库摘要／评测引擎／接口／系统日志／迭代计划 | 需求与架构的**唯一权威源** |
 | [数据库设计规范.md](docs/数据库设计规范.md) | 命名／类型／索引／约束／字符集／注释／逻辑删除 / 变更流程 / **数据字典** | 数据库设计的**唯一权威源** |
 | [init.sql](docs/init.sql) | 建库建表 + 种子数据（含**数据字典**两表及其取值） | **表结构与枚举取值的唯一权威源** |
-| [migration/](docs/migration/) | 已有数据环境的增量变更脚本（V2 已合并至 `init.sql`；V3 RBAC；V4 认证字段；V5 用户级权限覆盖；V6 模拟 IdP 与身份绑定；V7 系统日志与 `log:read`；V8 虚拟课堂；V9 日志分区/实例/导出权限；V10 日志事件幂等键 `event_id`；V11 评测引擎类型 `HYBRID`；V12 小组训练 `clazz_group` / `task.group_id`；V13 语音点评 `review.audio_path`；V14 令牌版本 `token_version`；V15 评测引擎列注释同步；V16 试讲/批阅/证书唯一约束；V17 课堂讲解实时评测记录 `live_eval_record`；V18 STUDENT 补授 `clazz:read`；V19 板书截图 `trial.board_path`、逐句建议 `evaluation_report.sentence_feedback_json`、站内通知 `user_notification`；V20 板书字迹教师评分 `review.board_score` / `board_comment`） | 增量变更记录 |
-| [数据模型与ER图.md](docs/数据模型与ER图.md) | 26 张表总览、Mermaid ER 图、核心表字段与建模规范速览 | 数据模型可视化说明 |
+| [migration/](docs/migration/) | 已有数据环境的增量变更脚本（V2 已合并至 `init.sql`；V3 RBAC；V4 认证字段；V5 用户级权限覆盖；V6 模拟 IdP 与身份绑定；V7 系统日志与 `log:read`；V8 虚拟课堂；V9 日志分区/实例/导出权限；V10 日志事件幂等键 `event_id`；V11 评测引擎类型 `HYBRID`；V12 小组训练 `clazz_group` / `task.group_id`；V13 语音点评 `review.audio_path`；V14 令牌版本 `token_version`；V15 评测引擎列注释同步；V16 试讲/批阅/证书唯一约束；V17 课堂讲解实时评测记录 `live_eval_record`；V18 STUDENT 补授 `clazz:read`；V19 板书截图 `trial.board_path`、逐句建议 `evaluation_report.sentence_feedback_json`、站内通知 `user_notification`；V20 板书字迹教师评分 `review.board_score` / `board_comment`；V21 直播回放 `trial.live_recording_path`、视频姿态关键点 `trial.pose_frames_json`、跟读训练记录 `shadowing_record`） | 增量变更记录 |
+| [数据模型与ER图.md](docs/数据模型与ER图.md) | 27 张表总览、Mermaid ER 图、核心表字段与建模规范速览 | 数据模型可视化说明 |
 | [数据库性能与同步调研.md](docs/数据库性能与同步调研.md) | 核心查询真实 EXPLAIN、InnoDB/MyISAM、B+树/聚簇/覆盖索引、binlog/Canal/DataX 同步方案 | 数据库性能与演进调研 |
 | [课堂讲解实时评测.md](docs/课堂讲解实时评测.md) | 浏览器实时语音分段识别 + MediaPipe 姿态关键点 → 复用 AsrClient/CER/PostureMetrics 的实时评测与汇总报告 | 课堂讲解实时评测说明 |
 | [postman/](postman/README.md)、[jmeter/](jmeter/README.md)、[api-tests/](api-tests/README.md) | Postman 集合、JMeter 核心链路脚本、pytest 接口冒烟与运行说明；dev 环境另提供 Swagger UI `/swagger-ui/index.html` | 接口测试工具链 |
@@ -142,7 +142,7 @@ npm run dev
 ## 常用命令
 
 ```bash
-mvn test                # 运行单元测试（根工程当前 232/232，含接口契约）
+mvn test                # 运行单元测试（根工程当前 262/262；后端在线时另含 15 项接口契约共 277 项）
 mvn -f evaluation-service/pom.xml verify   # 独立评测服务测试与打包
 mvn -f evaluation-service/pom.xml spotless:check   # 评测服务格式检查（CI 使用）
 cd frontend && npm run build   # 前端类型检查 + 生产构建
@@ -168,7 +168,7 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 │   ├── Git工作流与提交规范.md       # 分支模型/提交信息/评审流程
 │   ├── 微服务拆分方案.md            # 模块化单体的微服务演进路线（论证）
 │   ├── 认证与授权设计.md            # 四种登录方式/验证码/注册找回/独立模拟 IdP/RBAC
-│   ├── migration/                 # 增量变更（V3 RBAC；V4 手机/邮箱；V5 用户级权限；V6 模拟 IdP；V7 系统日志；V8 虚拟课堂；V9 日志分区；V10 日志幂等键；V11 评测引擎类型；V12 小组训练；V13 语音点评；V14 令牌版本；V15 列注释同步；V16 唯一约束）
+│   ├── migration/                 # 增量变更（V3 RBAC；V4 手机/邮箱；V5 用户级权限；V6 模拟 IdP；V7 系统日志；V8 虚拟课堂；V9 日志分区；V10 日志幂等键；V11 评测引擎类型；V12 小组训练；V13 语音点评；V14 令牌版本；V15 列注释同步；V16 唯一约束；V17 实时评测记录；V18 clazz:read；V19 板书/逐句/通知；V20 板书字迹评分；V21 直播回放/姿态帧/跟读记录）
 │   └── init.sql                   # 建库建表脚本 + 种子数据（表结构与枚举取值权威源）
 ├── docs/screenshots/              # 迭代演示记录归档（命名规范与 25 项清单见目录内 README）
 ├── reports/weekly/                # 实施周报（按 git 提交记录生成，见目录内 README）
@@ -178,10 +178,16 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 │   └── start-asr.ps1              # 启动 sidecar
 ├── evaluation-service/            # 独立评测服务（微服务拆分阶段 1，Spring Boot 8081，无业务库）
 │   ├── pom.xml                    # 独立 Maven 模块，复用根工程 evaluate/asr/storage 源码
-│   ├── src/main/java/com/example/evaluationservice/  # 评测 HTTP 接口、令牌过滤器、独立启动类
+│   ├── src/main/java/com/example/evaluationservice/  # 评测 HTTP 接口、令牌过滤器、TraceId 过滤器、Nacos 注册、独立启动类
 │   └── README.md                  # 启动、令牌与共享存储联调说明
+├── gateway-service/               # API 网关（微服务拆分阶段 3，Spring Cloud Gateway 8089）
+│   ├── src/main/java/com/example/gatewayservice/  # 路由表、Nacos 发现/配置客户端、TraceId+路由过滤、动态限流、/gateway/info
+│   └── README.md                  # 网关启动、路由、配置热更新与联调说明
 ├── deploy/redis/                  # 项目专用 Redis 6380 配置（AOF always）
-├── scripts/                       # start-redis.ps1 / stop-redis.ps1
+├── deploy/srs/                    # SRS 6 直播流媒体部署（srs.conf + docker-compose.yml：RTMP 1935 / API 1985 / HLS 8088；www/ 为公网观看页）
+├── deploy/nacos/                  # Nacos 2.3.2 单机部署（注册/发现 + 配置中心，8848）
+├── perf/evaluation-scale-bench.mjs  # 评测服务扩容基准（经网关 1 实例 vs 2 实例 P95/吞吐）
+├── scripts/                       # start-redis / start-srs / start-nacos / start-live-tunnel 及对应 stop 脚本
 ├── frontend/                      # Vue 3 前端（认证 + 班级/任务/试讲/报告/题库/批阅/统计 + 管理员日志）
 │   ├── src/api/                   # axios 实例 + 认证/权限/班级/任务/试讲/题库/批阅/统计/字典/日志接口
 │   ├── src/stores/auth.ts         # 登录态与权限（Pinia + localStorage）
@@ -189,29 +195,34 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 │   └── src/views/                 # Login / Register / ForgotPassword / SsoCallback / Home /
 │                                  # Classes / Tasks / TrialSubmit / Trials / ReportDetail /
 │                                  # Resources / Reviews / Stats / Certificates /
-│                                  # Classroom / Profile / UserPermissions / SystemLogs
+│                                  # Classroom / Profile / UserPermissions / SystemLogs /
+│                                  # LiveLectureEval / Shadowing
 ├── src/main/java/com/example/
 │   ├── Application.java           # 启动类
 │   ├── common/                    # 统一响应 Result / 异常 / 分页 / 错误码 / 脱敏工具 / 角色枚举
 │   │   └── storage/               # 文件存储抽象：StorageService + Local/MinIO 实现 + FFmpeg 转码
 │   ├── config/                    # Security / AuthProperties / DataInitializer / MyBatis-Plus / CORS / Async / Jackson
 │   ├── security/                  # JWT 工具 / 认证过滤器（加载 RBAC 权限）/ 登录用户上下文
-│   └── module/                    # 业务域分包，15 个模块
+│   └── module/                    # 业务域分包，19 个模块
 │       ├── asr/                   # 本地语音转写接口（SenseVoice sidecar 客户端）
 │       ├── dict/                  # 数据字典：全项目枚举取值的权威源（只读接口已实现）
 │       ├── user/                  # 用户与认证：登录/注册/验证码/CAS/RBAC/个人资料
 │       ├── clazz/                 # 班级、课程、成员关系（迭代 1，已实现）
 │       ├── task/                  # 试讲任务发布与领取（迭代 2，已实现）
-│       ├── trial/                 # 试讲提交 + 音视频上传/回放 + 重评测（迭代 2/5，已实现）
-│       ├── evaluate/              # ⭐ AI 评测引擎：契约 + 加权聚合 + Rule/Asr/Volume/Posture/Llm 评测器
+│       ├── trial/                 # 试讲提交 + 音视频上传/回放 + 重评测 + 视频姿态帧（迭代 2/5，已实现）
+│       ├── evaluate/              # ⭐ AI 评测引擎：契约 + 加权聚合 + Rule/Asr/Volume/Posture/Llm 评测器 + PitchMetrics
 │       ├── report/                # 评测报告查询（迭代 2，只读不计算）
 │       ├── log/                   # 系统日志：AOP 采集 + 管理员查询 / 导出 + TraceId
 │       ├── review/                # 教师批阅：评分、文字/语音点评、板书字迹评分（迭代 3/5，已实现）
 │       ├── notification/          # 站内通知：薄弱项主动推送与已读状态（迭代 5，已实现）
+│       ├── live/                  # 直播观摩：推流令牌鉴权、SRS hooks、直播状态、录制归档（迭代 5，已实现）
+│       ├── liveeval/              # 课堂讲解实时评测：实时语音 + MediaPipe 姿态（迭代 5，已实现）
+│       ├── shadowing/             # 跟读训练：ASR/CER/音量/语调/语速评分与历史（迭代 5，已实现）
 │       ├── resource/              # 题库、教案/板书/评分细则模板（迭代 3，已实现）
 │       ├── stats/                 # 班级看板、排行、进步曲线、成绩导出（迭代 3，已实现）
 │       ├── cert/                  # 达标证书：自动判定、HTML 生成与下载（迭代 4，已实现）
-│       └── classroom/             # 虚拟课堂：会话/行为事件 + WebSocket 实时流（迭代 4，已实现）
+│       ├── classroom/             # 虚拟课堂：会话/行为事件 + WebSocket 实时流（迭代 4，已实现）
+│       └── demo/                  # Kafka + Flink 实时学情演示（可选 profile，迭代 5）
 ├── src/main/resources/
 │   ├── application.yml            # 公共配置
 │   ├── application-dev.yml        # 开发环境（默认）
@@ -253,7 +264,9 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 | **日志可靠写入**（2026-12-08） | ✅ 完成（Redis Streams 消费组 + AOF always + `event_id` 幂等 + pending 重试/死信 + Redis 故障直写 DB 熔断；V10 迁移；见《日志与审计部署指南》） |
 | **本地 ASR 转写接口**（2026-12-08） | ✅ 完成（SenseVoice int8 sidecar，`POST /api/v1/asr/transcribe`；已接入试讲评测链路；见《本地ASR接入指南》） |
 | **认证状态可切 Redis**（迭代 5，2026-12-08） | ✅ 完成（`common/cache/CacheStore`：`memory` 默认 / `redis` 多实例共享，已接管图形验证码、短信邮箱验证码、登录失败计数；`CACHE_TYPE=redis` 切换；5 项缓存单测） |
-| **直播观摩接入点**（迭代 5，2026-12-08） | ✅ 完成（`GET /api/v1/trials/{id}/live`：SRS RTMP 推流地址仅本人、HLS 观看地址给教师；`app.live.enabled=false` 时返回 `available=false` 并降级为回放 + 文字点评；部署见《直播接入方案》） |
+| **直播观摩闭环 + 虚拟课堂一键开播**（迭代 5 补全，2026-12-20） | ✅ 完成（`GET /api/v1/trials/{id}/live` 返回 HLS 观看地址、直播中状态（SRS API）、录制回放地址、`whipUrl` 与 `watchUrl`，推流地址仅本人且带 HMAC 临时令牌；**虚拟课堂新增「课堂直播（浏览器一键开播）」面板**：`Classroom.vue` 用 WebRTC WHIP 直推摄像头/麦克风到 SRS（`rtc_to_rtmp` 转封装为 HLS/DVR，UDP+TCP 8000），无需 OBS/ffmpeg，面板含预览、计时、观看页地址复制与停止归档；SRS `on_publish` 回调校验令牌放行/拒绝，`on_dvr` 把 MP4 录制归档进存储并写回 `trial.live_recording_path`（V21），`GET /trials/{id}/live-recording` 支持 Range 回放；`deploy/srs/`（srs.conf + docker-compose + www 观看页）与 `scripts/start-srs.ps1` / `start-live-tunnel.ps1` 一键部署/公网访问；前端 Safari 原生 HLS / Chrome·Edge·Firefox 用 hls.js 播放；`app.live.enabled=false` 时仍降级为回放 + 文字点评；见《直播接入方案》） |
+| **虚拟课堂 2D 场景 + 语音实时互动**（迭代 5 补全，2026-12-20，需求 2.2/2.4/T11） | ✅ 完成（`Classroom.vue` 新增「2D 课堂场景 · 讲台视角」：黑板 + 可编辑板书区（本机持久化）、PPT 展示区（封面 / 知识点 / 课堂环节翻页）、教师讲台与当前环节；WebSocket 新增 `CALL_ON_STUDENT` / `DISCIPLINE` / `STUDENT_ANSWER`：举手快捷请答 / 点选座位请回答（规则模板生成虚拟学生回答，`ClassroomInteractionReplies`）+ 浏览器语音合成 TTS 播报 + 纪律提醒重置专注并落库 + 教师语音输入（Web Speech API）；不做 3D 渲染） |
+| **微服务阶段 3/4：Gateway + Nacos + TraceId + 扩容**（2026-12-20，技术要求 T1） | ✅ 完成（`gateway-service` Spring Cloud Gateway 8089：`/api/v1/evaluations/**`→评测服务、`/api/**` 与 `/ws/**`→单体；Nacos 2.3.2 注册/发现（单体与评测服务 `NACOS_ENABLED=true` 注册临时实例+4s 心跳，网关 2s 刷新轮询，无实例回退静态兜底）；配置中心 `gateway-service.properties` 3s 热更新 + `rateLimit.evaluation.qps` 动态限流 429；`X-Trace-Id`/`traceparent` 网关→单体→评测服务全链路透传；单体 `evaluation.remote.*` 与评测服务 `evaluation.service.*` Prometheus 指标；评测服务零业务库连接；`perf/evaluation-scale-bench.mjs` 实测 1→2 实例 P95 下降约 12%~20%、吞吐提升约 13%~16%；见《微服务拆分方案》§3.6/§3.7） |
 | **改密后旧令牌失效**（安全加固，2026-12-08） | ✅ 完成（`sys_user.token_version` + JWT claim `tv`，过滤器每请求比对，改密/重置密码即 401；V14 迁移） |
 | **H5 响应式适配**（迭代 5，2026-12-08） | ✅ 完成（统一 sm≤640 / md≤900 / lg≤1200；18/18 页面 + 关键组件适配，13 处表格滚动容器，弹窗/抽屉宽度兜底，窄屏 320/375/900 无横向溢出） |
 | **评测调用抽象 + 独立评测服务（微服务阶段 0/1/2）**（迭代 5，2026-12-20） | ✅ 完成（`EvaluationClient` 本地实现默认、`RemoteEvaluationClient` 远程调用 + 超时 + **失败自动回退本地规则评测**；`app.evaluate.remote.*` 开关；`evaluation-service` 独立模块暴露 `POST /api/v1/evaluations`，不连业务库、支持 `X-Evaluation-Token` 与 `/actuator/health`；修复 `app.evaluate.remote` YAML 前缀错位，新增真实 HTTP 令牌/小写维度契约测试） |
@@ -271,7 +284,8 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 | **教师语音点评**（迭代 5，2026-12-08） | ✅ 完成（`review.audio_path` + `POST /reviews/{id}/audio` 上传、`GET /reviews/{id}/audio` 鉴权播放；文字与语音点评并存；`Reviews.vue` 上传与播放） |
 | **课堂氛围音**（迭代 5，2026-12-08） | ✅ 完成（`useAmbientSound` 用 Web Audio 合成教室底噪：白噪声循环 + 低通 + 低频层，可开关/调音量，无外部素材；`Classroom.vue` 工具栏接入） |
 | **大模型语义评测（可选）**（2026-12-08） | ✅ 完成（`LlmEvaluator` + `evaluate.llm.*` 开关；OpenAI 兼容接口，内容/表达/互动三维低权重加权，失败自动回退规则分） |
-| **教姿教态评测管线**（迭代 5，2026-12-08） | ✅ 算法与管线完成（`PostureMetrics` 直立度/走动/手势/朝向 + `PostureEvaluator` + `PoseEstimationClient` 可插拔）；未配置关键点服务或识别失败时，按 `selfAssessment.posture` 1~5 自评回退，未填自评则该维度不参与总分 |
+| **教姿教态评测管线 + 视频姿态分析**（迭代 5，2026-12-08 / 补全于 2026-12-20） | ✅ 完成（`PostureMetrics` 直立度/走动/手势/朝向 + `PostureEvaluator`；报告页新增「分析视频姿态」：浏览器用 MediaPipe Pose 对已上传试讲视频抽帧提取 7 个关键点，`POST /api/v1/trials/{id}/posture-frames` 持久化 `trial.pose_frames_json` 并重评测（V21），优先于自评；外部关键点服务 `PoseEstimationClient` 仍可插拔，均不可用时按 `selfAssessment.posture` 1~5 自评回退；无需部署外部关键点推理服务即可在正式报告中产出客观教姿教态分） |
+| **跟读训练 / 语音语调纠正**（迭代 5 补全，2026-12-20） | ✅ 完成（`shadowing` 模块 + `Shadowing.vue`（`/shadowing`）：浏览器录音为 16kHz WAV 或上传 WAV → SenseVoice 转写 → 与跟读原文算 CER / 普通话分、`VolumeMetrics` 音量分、新增 `PitchMetrics` 自相关基频分析（平均音高 / 音高起伏半音 / 稳定性 / 有声占比 → 语调分与「语调平直 / 起伏过大」建议）、语速分与 `SentenceFeedbackAnalyzer` 逐句对比 / 示范话术；综合分按有效项权重归一化；`shadowing_record` 落库历史（V21）） |
 | **薄弱项与推荐题库**（迭代 5，2026-12-08） | ✅ 完成（`WeaknessAdvisor` 挑出低于 80 分的薄弱维度；学生统计接口返回 `weakDimensions` + `recommendedQuestions`，`Stats.vue` 展示；2026-12-16 起同源话术另经 `user_notification` 主动推送，见「薄弱项主动推送」） |
 | **小组训练**（迭代 5，2026-12-08） | ✅ 完成（`clazz_group` / `clazz_group_student` 建组与成员维护；`task.group_id` 指定小组；学生端只看到「全班任务 + 本组任务」，提交试讲也校验小组归属；`Classes.vue` 小组抽屉 + `Tasks.vue` 指定小组） |
 | **CI 流水线**（横切，2026-12-08 / 更新于 2026-12-14） | ✅ 完成（`.github/workflows/ci.yml`：spotless + `mvn verify`（含 JaCoCo 覆盖率门禁）+ 前端 `npm run lint` + 构建 + Trivy 依赖扫描，HIGH 门禁、CRITICAL 报告；对应安全报告 §3.1 方案 C） |
@@ -280,7 +294,7 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 | **统计分析与成绩导出**（迭代 3） | ✅ 完成（班级看板、维度均分、排行榜、学生进步曲线、全局统计、Excel 导出 + `Stats.vue`） |
 | **达标证书**（迭代 4） | ✅ 完成（评测维度 ≥85 自动颁发；HTML 证书生成与下载；`Certificates.vue`） |
 | **虚拟课堂**（迭代 4） | ✅ 完成（`classroom_session` / `student_behavior_event` + WebSocket 事件流 + `Classroom.vue` 座位网格） |
-| 迭代 5 | 🔶 小组训练、音视频上传回放 + ASR 评测与显式重评测、教姿教态客观分析管线、薄弱项推荐与教师语音点评已完成（关键点服务待部署，未接入时按自评回退）；直播接入点已实现、微服务拆分蓝图与远程评测客户端已完成；**独立评测服务 evaluation-service 已完成并接入远程评测客户端**；SRS 部署、Gateway+Nacos 与数据库拆分待实施 |
+| 迭代 5 | ✅ 小组训练、音视频上传回放 + ASR 评测与显式重评测、教姿教态客观分析（含浏览器视频姿态分析）、薄弱项推荐、教师语音点评、**SRS 直播观摩闭环（推流鉴权 + 录制归档 + 虚拟课堂一键开播）**、**跟读训练**、**2D 虚拟课堂场景与语音实时互动**已完成；微服务拆分阶段 0~4（独立评测服务 + **Gateway/Nacos** + TraceId/指标/扩容验证）全部完成；需求核对表 54/54 完整实现（3D 渲染不做） |
 
 > 日志切面覆盖 `com.example.module..controller..` 下的全部接口，新增模块无需单独埋点；
 > 日志查询与导出共用同一套筛选条件，导出自动包含新模块产生的日志。
@@ -322,7 +336,7 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 >   `trial(task_id, student_id)`、`review(trial_id, teacher_id)`、`certificate(student_id, task_id, type)` 增加唯一键。
 >   增量脚本一律不含 `DROP DATABASE` / `DROP TABLE`、**可重复执行**，末尾带校验查询（**预期返回 0 行**；
 >   有输出说明库里存在字典外的旧取值，人工确认后补一条 `UPDATE` 再重跑）。
-> - **全新环境**：直接跑 `docs/init.sql`（已含 RBAC 五表、模拟 IdP 两表、日志表、虚拟课堂两表、认证字段、日志幂等键、`HYBRID` 字典、唯一约束与授权种子，**无需**再跑 V3~V20）。
+> - **全新环境**：直接跑 `docs/init.sql`（已含 RBAC 五表、模拟 IdP 两表、日志表、虚拟课堂两表、认证字段、日志幂等键、`HYBRID` 字典、唯一约束与授权种子，**无需**再跑 V3~V21）。
 >
 > 2026-09-22 的数据字典变更已按此流程落库：`ai_trial_platform` 由原 `V2__data_dict.sql`（现合并至 `init.sql`）收敛，
 > **12 张表 / 110 列的类型、可空、注释与全部索引均与 `init.sql` 逐项比对通过**，
@@ -367,6 +381,14 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 > pending 重试与死信流，Redis 故障时熔断并直写 MySQL。本地新增 SenseVoice ASR sidecar 与
 > `POST /api/v1/asr/transcribe`（转写文本已接入试讲评测）。实库为 **22 表 / 192 列**
 > （V10 已落库）；`mvn test` 88/88；接入说明见 [本地ASR接入指南.md](docs/本地ASR接入指南.md)。
+> 2026-12-20 的 **V21（`V21__live_pose_shadowing.sql`）** 为直播回放（`trial.live_recording_path`）、
+> 视频姿态关键点（`trial.pose_frames_json`）与跟读训练（新建 `shadowing_record`）落库，
+> 并在实库幂等执行两遍验证；实库为 **27 表 / 254 列 / 80 个索引（105 个索引列）**；
+> 用临时库从 `init.sql` 全新建库与实库做列 / 索引 / 注释逐项 diff：**0 差异**。
+> 同轮接口 E2E 已验证：SRS 推流令牌鉴权（合法放行 / 伪造拒绝）、ffmpeg 推流 → 直播中状态 →
+> HLS 播放列表 → 下播 DVR 自动归档 MP4 并可 Range 回放；浏览器视频姿态帧上报后教姿教态维度
+> 由自评 62.5 更新为客观 100（`HYBRID`）；跟读训练对 SenseVoice 样例音频返回 CER 0、
+> 语调 100（音高 205.1Hz / 起伏 9.4 半音）、音量 84、综合 95.1 并落库历史。
 > 当前开发库保留可演示数据：班级「2024级数学1班」、两套试讲任务、80.9 分报告、
 > 教师 89.0 分批阅、时间管理证书，以及虚拟课堂会话与行为事件；日志中心已有审计记录，
 > 可直接演示筛选、详情与 Excel 导出。迭代 3 的接口 E2E 额外验证了题库/资源 CRUD、
@@ -389,10 +411,11 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
   + `LlmEvaluator` 8 项、`PostureEvaluator` 13 项、`PostureMetrics` 与 `WeaknessAdvisor` 11 项、
   `WeaknessQuestionMatcher` 3 项（薄弱维度题型映射、单维度限额与补足、空输入）；
   另加证书规则 3 项、虚拟课堂脚本 3 项、日志 13 项（分区/脱敏/编解码/导出冒烟等）、
-  存储 9 项（白名单/体积上限/路径穿越/资源附件白名单）、存储转码 9 项（产物路径/降级/跳过条件/本地写入）、媒体存储 2 项（扩展名/Content-Type）、小组任务可见性 2 项、令牌版本校验 2 项、缓存 7 项、直播 3 项、远程评测客户端 6 项（含真实 HTTP 令牌/小写维度契约）、维度 JSON 契约 2 项、远程评测配置前缀 1 项、语音点评媒体存储 1 项、日志异步管道 4 项、课堂讲解实时评测 5 项（含持久化幂等）、板书图像分析 3 项、板书评测器 4 项、逐句建议 5 项、薄弱项通知 2 项等；根工程 **232 项** + 独立 `evaluation-service` **4 项**测试全部通过
+  存储 9 项（白名单/体积上限/路径穿越/资源附件白名单）、存储转码 9 项（产物路径/降级/跳过条件/本地写入）、媒体存储 2 项（扩展名/Content-Type）、小组任务可见性 2 项、令牌版本校验 2 项、缓存 7 项、直播 17 项（地址拼装 3 + WHIP/观看页地址 3 + 推流令牌 5 + SRS 状态解析 3 + Hook 鉴权/录制归档 3）、远程评测客户端 6 项（含真实 HTTP 令牌/TraceId/小写维度契约与指标断言）、维度 JSON 契约 2 项、远程评测配置前缀 1 项、语音点评媒体存储 1 项、日志异步管道 4 项、课堂讲解实时评测 5 项（含持久化幂等）、板书图像分析 3 项、板书评测器 4 项、逐句建议 5 项、薄弱项通知 2 项、音高/语调指标 6 项、跟读评分辅助 3 项、课堂实时互动回复 5 项（虚拟学生回答与纪律提醒模板）等；根工程 **262 项** + 独立 `evaluation-service` **4 项** + 网关 `gateway-service` **7 项**（TraceId/路由映射/限流器/Nacos 解析）测试全部通过
 
 > `RuleEvaluator`、`AsrEvaluator`、`VolumeEvaluator`、`LlmEvaluator` 已落地；`PostureEvaluator`
-> 已实现关键点客观分析管线，未配置关键点服务时按自评量表回退，视频关键点服务待部署。
+> 已实现关键点客观分析管线：报告页可用浏览器 MediaPipe 分析试讲视频并上报关键点帧（`/posture-frames`），
+> 也支持外部关键点服务（`app.posture.endpoint`）；均不可用时按自评量表回退。
 > 教学表达四要素（普通话 / 语速 / 口头禅 / 音量）均已具备客观或规则来源，自评量表只作兜底。
 
 ## 开发约定（摘要）
@@ -426,7 +449,7 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 | 迭代 2：核心闭环 | 任务发布、试讲提交、RuleEvaluator、评测报告 + 雷达图 | ✅ 已完成（2026-11-29；规则评测五维 + 报告雷达图） |
 | 迭代 3：支撑功能 | 题库资源、教师批阅、班级看板、Excel 导出、排行榜、进步曲线 | ✅ 已完成（2026-11-29；含日志导出） |
 | 迭代 4：增强（可选） | 虚拟课堂简版（WebSocket 事件流）、音视频上传、达标证书、LlmEvaluator 接入 | ✅ 已完成（达标证书 + 虚拟课堂 2026-11-29；音视频上传/回放 + ASR 评测、LlmEvaluator 2026-12-08） |
-| 迭代 5：AI 音视频评测与延后项（尽力） | 小组训练、音视频上传/回放 + ASR 评测、姿态分析、直播（SRS/HLS）、微服务最小拆分 | 🟡 **小组训练、音视频上传回放 + ASR 评测与显式重评测已完成（2026-12-08）**；教姿教态客观分析管线与薄弱项推荐已完成（关键点服务待接入，未接入时按自评回退）；直播接入点已实现、微服务拆分蓝图、远程评测客户端与**独立 evaluation-service（2026-12-20）**已完成；SRS 部署与网关/Nacos 待实施 |
+| 迭代 5：AI 音视频评测与延后项（尽力） | 小组训练、音视频上传/回放 + ASR 评测、姿态分析、直播（SRS/HLS）、微服务最小拆分 | ✅ **小组训练、音视频上传回放 + ASR 评测与显式重评测已完成（2026-12-08）**；教姿教态客观分析（含浏览器视频姿态分析）、薄弱项推荐、**SRS 直播观摩闭环（推流鉴权 + 录制归档 + 虚拟课堂一键开播）**、**跟读训练**、**2D 虚拟课堂场景与语音实时互动**已完成（2026-12-20）；微服务拆分阶段 0~4（独立 evaluation-service + **Gateway/Nacos** + TraceId/指标/扩容验证）全部完成（2026-12-20） |
 
 每个迭代执行：设计 → 编码 → JUnit 单测 → 演示记录（截图） → 合并 `develop` + 打 tag。
 

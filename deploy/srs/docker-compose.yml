@@ -1,0 +1,39 @@
+# ============================================================
+# SRS 6 直播流媒体（题目需求 3.3：教师在线观摩、实时指导）
+#   启动：docker compose -f deploy/srs/docker-compose.yml up -d
+#         或 powershell -ExecutionPolicy Bypass -File scripts/start-srs.ps1
+#   停止：docker compose -f deploy/srs/docker-compose.yml down
+#
+# 端口：
+#   1935  RTMP 推流（OBS / ffmpeg）
+#   1985  HTTP API（后端查询直播状态，避开后端 8080）
+#   8088  HLS / HTTP-FLV 观看（浏览器 hls.js / Safari 原生）
+#
+# Docker Hub 不可达时可用镜像源覆盖镜像（无需改文件）：
+#   PowerShell: $env:SRS_IMAGE="docker.1ms.run/ossrs/srs:6"; docker compose -f deploy/srs/docker-compose.yml up -d
+# ============================================================
+name: ai-trial-srs
+
+services:
+  srs:
+    image: ${SRS_IMAGE:-ossrs/srs:6}
+    container_name: ai-trial-srs
+    restart: unless-stopped
+    ports:
+      - "1935:1935"
+      - "1985:1985"
+      - "8088:8088"
+      # WebRTC（浏览器 WHIP 一键开播）：UDP + TCP 8000 媒体端口
+      - "8000:8000/udp"
+      - "8000:8000/tcp"
+    volumes:
+      - ./srs.conf:/usr/local/srs/conf/srs.conf:ro
+      # DVR 录制目录：宿主机 uploads/live-recordings ← 容器 /usr/local/srs/objs/nginx/html/dvr
+      # 后端 app.live.recordings-dir 默认 ./uploads/live-recordings，on_dvr 回调时从这里取文件归档
+      - ../../uploads/live-recordings:/usr/local/srs/objs/nginx/html/dvr
+      # 静态观看页（/watch/index.html?stream=trial-1）：配合 Cloudflare 临时隧道，跨网络老师打开网页即看
+      - ./www:/usr/local/srs/objs/nginx/html/watch:ro
+    extra_hosts:
+      # Linux 上让容器内 host.docker.internal 指向宿主机（Docker Desktop Windows/macOS 自带）
+      - "host.docker.internal:host-gateway"
+    command: ["./objs/srs", "-c", "conf/srs.conf"]

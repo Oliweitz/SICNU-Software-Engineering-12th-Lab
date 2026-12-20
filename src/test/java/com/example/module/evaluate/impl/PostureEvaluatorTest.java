@@ -190,6 +190,42 @@ class PostureEvaluatorTest {
         assertFalse(hasPosture(withoutPosture), "未填自评时教姿教态不应出现在报告中");
     }
 
+    @Test
+    @DisplayName("浏览器上报的关键点帧：即使未启用外部关键点服务也优先做客观分析")
+    void usesBrowserPoseFramesFirst() {
+        PostureEvaluator evaluator = evaluator(disabledProperties(), stubClient(false));
+        TrialContext ctx =
+                TrialContext.builder()
+                        .taskId(1L)
+                        .scriptText("同学们好，今天我们来学习分数的初步认识。")
+                        .selfAssessment(Map.of("posture", 1))
+                        .poseFrames(frames())
+                        .build();
+
+        EvaluationResult result = evaluator.evaluate(ctx);
+
+        assertTrue(hasPosture(result));
+        assertTrue(result.getMediaAnalysis().containsKey("posture"));
+        assertTrue(
+                result.getIssues().stream().noneMatch(issue -> issue.getTitle().contains("自评")),
+                "有浏览器关键点帧时不应回退自评");
+        assertTrue(postureScore(result) > 50.0);
+    }
+
+    @Test
+    @DisplayName("关键点帧不足 2 帧：忽略该帧序列，回退自评量表")
+    void ignoresInsufficientPoseFrames() {
+        PostureEvaluator evaluator = evaluator(disabledProperties(), stubClient(false));
+        TrialContext ctx =
+                TrialContext.builder()
+                        .taskId(1L)
+                        .selfAssessment(Map.of("posture", 4))
+                        .poseFrames(frames().subList(0, 1))
+                        .build();
+
+        assertEquals(87.5, scoreOf(evaluator.evaluate(ctx)));
+    }
+
     private PostureEvaluator evaluator(PostureProperties properties) {
         return evaluator(properties, stubClient(false));
     }

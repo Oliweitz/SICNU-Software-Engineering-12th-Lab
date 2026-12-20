@@ -116,6 +116,10 @@ public class SecurityConfig {
                                         .permitAll()
                                         .requestMatchers("/ws/**")
                                         .permitAll()
+                                        // SRS http_hooks 回调：由推流地址里的 HMAC 令牌鉴权
+                                        // （LiveHookService 校验，未通过返回 {"code":403} 拒绝推流）
+                                        .requestMatchers("/api/v1/live/hooks/**")
+                                        .permitAll()
                                         // 健康检查、Prometheus 指标与 OpenAPI/Swagger 仅允许本机访问
                                         // （供 systemd/脚本探活、抓取与开发期接口调试），避免向外部暴露
                                         // 服务存在性、运行指标与接口文档（见安全报告 3.3）

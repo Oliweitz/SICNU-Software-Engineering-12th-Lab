@@ -26,7 +26,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
   endpoint:
     health:
       show-details: never
@@ -36,6 +36,12 @@ management:
       enabled: true
 
 app:
+  # Nacos 服务注册（微服务阶段 3）：默认关闭；启用网关联调时置 NACOS_ENABLED=true
+  nacos:
+    enabled: ${NACOS_ENABLED:false}
+    server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+    service-name: ${NACOS_SERVICE_NAME:evaluation-service}
+    instance-ip: ${NACOS_INSTANCE_IP:127.0.0.1}
   evaluate:
     service:
       token: ${EVALUATE_SERVICE_TOKEN:}
@@ -82,3 +88,6 @@ evaluate:
 logging:
   level:
     com.example: info
+  pattern:
+    # 跨服务 TraceId 透传后在评测服务日志中同样打印（阶段 4）
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} %5p [evaluation-service,%X{traceId:-}] %-40.40logger{39} - %m%n"

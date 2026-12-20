@@ -29,6 +29,12 @@ public class Trial {
     /** 板书截图路径（板书字迹整洁度分析用） */
     private String boardPath;
 
+    /** 直播录制回放路径（SRS DVR 归档，可选） */
+    private String liveRecordingPath;
+
+    /** 浏览器端视频姿态关键点帧 JSON（教姿教态客观分析输入，可选） */
+    private String poseFramesJson;
+
     /** 自评量表 JSON */
     private String selfAssessmentJson;
 

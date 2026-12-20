@@ -5,6 +5,7 @@ import com.example.common.PageResult;
 import com.example.common.Result;
 import com.example.common.ResultCode;
 import com.example.common.web.MediaStreamWriter;
+import com.example.module.trial.dto.PostureFramesRequest;
 import com.example.module.trial.dto.ReportVO;
 import com.example.module.trial.dto.TrialDetailVO;
 import com.example.module.trial.dto.TrialMediaFile;
@@ -123,6 +124,18 @@ public class TrialController {
     @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).TRIAL_SUBMIT)")
     public Result<ReportVO> reEvaluate(@PathVariable Long id) {
         return Result.ok(trialService.reEvaluate(id, currentUser()));
+    }
+
+    /**
+     * 保存浏览器端视频姿态关键点帧并重新评测（教姿教态客观分析，需求 4.3）
+     *
+     * <p>前端用 MediaPipe Pose 分析已上传视频后上报帧序列；后端落库 trial.pose_frames_json 并重评测。
+     */
+    @PostMapping("/{id}/posture-frames")
+    @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).TRIAL_SUBMIT)")
+    public Result<ReportVO> submitPostureFrames(
+            @PathVariable Long id, @RequestBody PostureFramesRequest request) {
+        return Result.ok(trialService.submitPostureFrames(id, request, currentUser()));
     }
 
     private LoginUser currentUser() {

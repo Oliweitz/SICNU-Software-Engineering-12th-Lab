@@ -6,6 +6,7 @@ import com.example.module.classroom.dto.ClassroomScriptEvent;
 import com.example.module.classroom.entity.ClassroomSession;
 import com.example.module.classroom.event.ClassroomEndedEvent;
 import com.example.module.classroom.service.ClassroomService;
+import com.example.module.classroom.support.ClassroomInteractionReplies;
 import com.example.module.user.dto.UserAuthorityVO;
 import com.example.module.user.entity.SysUser;
 import com.example.module.user.service.RbacService;
@@ -139,6 +140,7 @@ public class ClassroomWebSocketHandler extends TextWebSocketHandler {
             ClassroomSession classroom = classroomService.sessionForWebSocket(sessionId, user);
 
             session.getAttributes().put("sessionId", sessionId);
+            session.getAttributes().put("studentCount", classroom.getStudentCount());
             session.getAttributes()
                     .put(
                             "canManageReview",
@@ -293,20 +295,25 @@ public class ClassroomWebSocketHandler extends TextWebSocketHandler {
             if (saved == null) {
                 return;
             }
-            Map<String, Object> message = new LinkedHashMap<>();
-            message.put("type", "EVENT");
-            message.put("id", saved.getId());
-            message.put("sessionId", sessionId);
-            message.put("studentNo", event.getStudentNo());
-            message.put("behavior", event.getBehavior());
-            message.put(
-                    "occurredAt",
-                    saved.getOccurredAt() == null ? null : saved.getOccurredAt().format(DATE_TIME));
-            message.put("payload", event.getPayload());
-            broadcast(sessionId, message);
+            broadcastRecordedEvent(sessionId, saved);
         } catch (Exception e) {
             log.warn("虚拟课堂事件推送失败: sessionId={}", sessionId, e);
         }
+    }
+
+    /** 广播一条已落库的行为事件（脚本事件与教师纪律提醒共用） */
+    private void broadcastRecordedEvent(Long sessionId, ClassroomEventVO saved) {
+        Map<String, Object> message = new LinkedHashMap<>();
+        message.put("type", "EVENT");
+        message.put("id", saved.getId());
+        message.put("sessionId", sessionId);
+        message.put("studentNo", saved.getStudentNo());
+        message.put("behavior", saved.getBehavior());
+        message.put(
+                "occurredAt",
+                saved.getOccurredAt() == null ? null : saved.getOccurredAt().format(DATE_TIME));
+        message.put("payload", saved.getPayload());
+        broadcast(sessionId, message);
     }
 
     @Override
@@ -321,28 +328,106 @@ public class ClassroomWebSocketHandler extends TextWebSocketHandler {
         }
         try {
             JsonNode node = objectMapper.readTree(message.getPayload());
-            if ("TEACHER_MESSAGE".equals(node.path("type").asText())) {
-                // 服务端鉴权：只有持有 review:manage 的连接可以发送教师提醒
-                if (!Boolean.TRUE.equals(session.getAttributes().get("canManageReview"))) {
-                    return;
-                }
-                if (!classroomService.isActive(sessionId)) {
-                    return;
-                }
-                String content = node.path("content").asText("").trim();
-                if (content.isEmpty() || content.length() > MAX_TEACHER_MESSAGE_LENGTH) {
-                    return;
-                }
-                Map<String, Object> reply = new LinkedHashMap<>();
-                reply.put("type", "TEACHER_MESSAGE");
-                reply.put("sessionId", sessionId);
-                reply.put("content", content);
-                reply.put("occurredAt", LocalDateTime.now().format(DATE_TIME));
-                broadcast(sessionId, reply);
+            String type = node.path("type").asText();
+            if ("TEACHER_MESSAGE".equals(type)) {
+                handleTeacherMessage(session, sessionId, node);
+            } else if ("CALL_ON_STUDENT".equals(type)) {
+                handleCallOnStudent(session, sessionId, node);
+            } else if ("DISCIPLINE".equals(type)) {
+                handleDiscipline(session, sessionId, node);
             }
         } catch (Exception e) {
             log.debug("忽略无法解析的 WebSocket 消息: {}", message.getPayload());
         }
+    }
+
+    /** 教师提醒：校验权限、课堂活跃与长度后广播 */
+    private void handleTeacherMessage(WebSocketSession session, Long sessionId, JsonNode node) {
+        // 服务端鉴权：只有持有 review:manage 的连接可以发送教师提醒 / 互动指令
+        if (!canInteract(session, sessionId)) {
+            return;
+        }
+        String content = node.path("content").asText("").trim();
+        if (content.isEmpty() || content.length() > MAX_TEACHER_MESSAGE_LENGTH) {
+            return;
+        }
+        Map<String, Object> reply = new LinkedHashMap<>();
+        reply.put("type", "TEACHER_MESSAGE");
+        reply.put("sessionId", sessionId);
+        reply.put("content", content);
+        reply.put("occurredAt", LocalDateTime.now().format(DATE_TIME));
+        broadcast(sessionId, reply);
+    }
+
+    /** 请学生回答：按教师提问（可选）生成虚拟学生回答并广播（前端做语音播报） */
+    private void handleCallOnStudent(WebSocketSession session, Long sessionId, JsonNode node) {
+        if (!canInteract(session, sessionId)) {
+            return;
+        }
+        Integer studentNo = validStudentNo(session, node.path("studentNo"));
+        if (studentNo == null) {
+            return;
+        }
+        String question = node.path("question").asText("").trim();
+        if (question.length() > MAX_TEACHER_MESSAGE_LENGTH) {
+            question = question.substring(0, MAX_TEACHER_MESSAGE_LENGTH);
+        }
+        Map<String, Object> reply = new LinkedHashMap<>();
+        reply.put("type", "STUDENT_ANSWER");
+        reply.put("sessionId", sessionId);
+        reply.put("studentNo", studentNo);
+        reply.put("content", ClassroomInteractionReplies.answerFor(studentNo, question));
+        reply.put("occurredAt", LocalDateTime.now().format(DATE_TIME));
+        broadcast(sessionId, reply);
+    }
+
+    /** 纪律提醒：把该生座位重置为 FOCUS（落库并广播 EVENT），再广播提醒文案 */
+    private void handleDiscipline(WebSocketSession session, Long sessionId, JsonNode node) {
+        if (!canInteract(session, sessionId)) {
+            return;
+        }
+        Integer studentNo = validStudentNo(session, node.path("studentNo"));
+        if (studentNo == null) {
+            return;
+        }
+        try {
+            ClassroomEventVO saved =
+                    classroomService.recordEvent(
+                            sessionId,
+                            studentNo,
+                            "FOCUS",
+                            objectMapper.writeValueAsString(
+                                    Map.of("source", "teacher-discipline")));
+            if (saved != null) {
+                broadcastRecordedEvent(sessionId, saved);
+            }
+        } catch (Exception e) {
+            log.debug("纪律提醒事件落库失败: {}", e.getMessage());
+        }
+        Map<String, Object> reply = new LinkedHashMap<>();
+        reply.put("type", "DISCIPLINE");
+        reply.put("sessionId", sessionId);
+        reply.put("studentNo", studentNo);
+        reply.put("content", ClassroomInteractionReplies.disciplineFor(studentNo));
+        reply.put("occurredAt", LocalDateTime.now().format(DATE_TIME));
+        broadcast(sessionId, reply);
+    }
+
+    /** 教师互动权限 + 课堂活跃校验 */
+    private boolean canInteract(WebSocketSession session, Long sessionId) {
+        return Boolean.TRUE.equals(session.getAttributes().get("canManageReview"))
+                && classroomService.isActive(sessionId);
+    }
+
+    /** 校验回调里的 studentNo 在 1..studentCount 范围内 */
+    private Integer validStudentNo(WebSocketSession session, JsonNode node) {
+        if (node == null || !node.isIntegralNumber()) {
+            return null;
+        }
+        int studentNo = node.asInt();
+        Object countAttr = session.getAttributes().get("studentCount");
+        int studentCount = countAttr instanceof Integer value ? value : 30;
+        return studentNo >= 1 && studentNo <= studentCount ? studentNo : null;
     }
 
     @Override

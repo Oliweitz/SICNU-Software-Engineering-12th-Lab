@@ -67,6 +67,14 @@ public class TrialContext {
     private String asrTranscript;
 
     /**
+     * 浏览器端视频姿态关键点帧（可选，来自 trial.pose_frames_json）
+     *
+     * <p>由前端用 MediaPipe Pose 在浏览器分析已上传试讲视频后上报；非空时 {@code PostureEvaluator}
+     * 优先使用该帧序列做客观分析，无需部署外部关键点推理服务。
+     */
+    private List<com.example.module.evaluate.support.PoseFrame> poseFrames;
+
+    /**
      * 自评量表结果（10 项自评，来自 trial.self_assessment_json）
      *
      * <p>用途：普通话 / 教姿教态维度的**保底数据来源**——ASR 服务不可用、未上传音视频或识别失败时，{@code AsrEvaluator} / {@code

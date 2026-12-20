@@ -138,6 +138,12 @@ const router = createRouter({
       meta: { requiresAuth: true, title: '课堂讲解评测' },
     },
     {
+      path: '/shadowing',
+      name: 'shadowing',
+      component: () => import('../views/Shadowing.vue'),
+      meta: { requiresAuth: true, title: '跟读训练' },
+    },
+    {
       path: '/reports/:trialId',
       name: 'report-detail',
       component: () => import('../views/ReportDetail.vue'),

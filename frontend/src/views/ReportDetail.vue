@@ -3,14 +3,17 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'v
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, type InputInstance } from 'element-plus'
 import * as echarts from 'echarts'
+import Hls from 'hls.js'
 import AppHeader from '../components/AppHeader.vue'
 import PageHeader from '../components/PageHeader.vue'
 import { useAuthStore } from '../stores/auth'
 import {
+  fetchLiveRecordingBlob,
   fetchTrialMediaBlob,
   getReport,
   getTrialLive,
   reEvaluateTrial,
+  submitPostureFrames,
   uploadTrialMedia,
   type IssueItem,
   type LiveStream,
@@ -18,6 +21,7 @@ import {
   type SentenceFeedback,
 } from '../api/trial'
 import { listReviews, fetchReviewAudioBlob, type Review } from '../api/review'
+import { extractPoseFramesFromVideo } from '../utils/poseVideo'
 
 const route = useRoute()
 const router = useRouter()
@@ -38,9 +42,14 @@ let chart: echarts.ECharts | null = null
 
 const live = ref<LiveStream | null>(null)
 const liveFailed = ref(false)
+const liveRefreshing = ref(false)
+const livePlayError = ref('')
+const liveVideoRef = ref<HTMLVideoElement | null>(null)
+const liveRecordingSrc = ref('')
 const hlsInputRef = ref<InputInstance>()
 const rtmpInputRef = ref<InputInstance>()
 const copyHints = reactive<Record<'hls' | 'rtmp', string>>({ hls: '', rtmp: '' })
+let hlsInstance: Hls | null = null
 
 /** 浏览器是否支持原生 HLS（Safari/iOS 返回 maybe/probably，Chrome 返回空串） */
 const nativeHlsSupported = (() => {
@@ -51,6 +60,13 @@ const nativeHlsSupported = (() => {
     return false
   }
 })()
+
+/** 非 Safari 浏览器用 hls.js 播放 HLS（Chrome / Edge / Firefox） */
+const hlsJsSupported = typeof Hls !== 'undefined' && Hls.isSupported()
+
+/** 视频姿态关键点分析（教姿教态客观分析，需求 4.3）状态 */
+const postureAnalyzing = ref(false)
+const postureProgress = reactive({ done: 0, total: 0 })
 
 const dimensionLabels: Record<string, string> = {
   content: '教学内容',
@@ -138,14 +154,91 @@ function revokeReviewAudios() {
   reviewAudioUrls.value = {}
 }
 
-async function loadLive() {
-  liveFailed.value = false
+async function loadLive(refresh = false) {
+  liveRefreshing.value = refresh
+  if (!refresh) liveFailed.value = false
   try {
     live.value = await getTrialLive(Number(route.params.trialId))
+    liveFailed.value = false
+    await setupLivePlayer()
+    await loadLiveRecording()
   } catch {
-    // 接口 404/403 或网络异常：不报错、不影响报告主体，只显示一行灰色提示
-    live.value = null
-    liveFailed.value = true
+    if (refresh) {
+      ElMessage.warning('刷新直播状态失败，请稍后重试')
+    } else {
+      // 接口 404/403 或网络异常：不报错、不影响报告主体，只显示一行灰色提示
+      live.value = null
+      liveFailed.value = true
+      teardownLivePlayer()
+    }
+  } finally {
+    liveRefreshing.value = false
+  }
+}
+
+/** 接入 HLS 播放器：Safari 原生 HLS；Chrome/Edge/Firefox 用 hls.js */
+async function setupLivePlayer() {
+  teardownLivePlayer()
+  const current = live.value
+  if (!current?.available || !current.hlsUrl) return
+  await nextTick()
+  const video = liveVideoRef.value
+  if (!video) return
+  if (nativeHlsSupported) {
+    video.src = current.hlsUrl
+    return
+  }
+  if (Hls.isSupported()) {
+    const hls = new Hls({ lowLatencyMode: true, liveSyncDurationCount: 2 })
+    hls.on(Hls.Events.ERROR, (_event, data) => {
+      if (data.fatal) {
+        livePlayError.value =
+          '直播流连接失败：可能尚未开播或学生已下播。推流后点击「刷新状态」，或改用回放与文字点评。'
+        hls.destroy()
+        if (hlsInstance === hls) hlsInstance = null
+      }
+    })
+    hls.loadSource(current.hlsUrl)
+    hls.attachMedia(video)
+    hlsInstance = hls
+    return
+  }
+  livePlayError.value =
+    '当前浏览器不支持 HLS 播放，请复制观看地址用 Safari / VLC 打开，或改用回放与文字点评。'
+}
+
+function teardownLivePlayer() {
+  if (hlsInstance) {
+    hlsInstance.destroy()
+    hlsInstance = null
+  }
+  const video = liveVideoRef.value
+  if (video) {
+    video.removeAttribute('src')
+    try {
+      video.load()
+    } catch {
+      // 忽略卸载时的解码器异常
+    }
+  }
+  if (liveRecordingSrc.value) {
+    URL.revokeObjectURL(liveRecordingSrc.value)
+    liveRecordingSrc.value = ''
+  }
+  livePlayError.value = ''
+}
+
+/** 拉取直播录制回放（SRS DVR 归档），需要 Authorization 头所以转 blob URL */
+async function loadLiveRecording() {
+  if (!live.value?.recordingUrl) return
+  try {
+    const blob = await fetchLiveRecordingBlob(Number(route.params.trialId))
+    if (blob.size > 0) {
+      if (liveRecordingSrc.value) URL.revokeObjectURL(liveRecordingSrc.value)
+      liveRecordingSrc.value = URL.createObjectURL(blob)
+    }
+  } catch {
+    // 直播回放加载失败不影响直播观摩与报告主体
   }
 }
 
@@ -253,6 +346,42 @@ async function uploadBoard(event: Event) {
     ElMessage.error(error instanceof Error ? error.message : '板书截图上传或重评测失败')
   } finally {
     boardUploading.value = false
+  }
+}
+
+/**
+ * 用浏览器 MediaPipe Pose 对已上传的试讲视频抽帧提取关键点，上报后端并重新评测。
+ * 后端把帧序列存入 trial.pose_frames_json，由 PostureEvaluator 计算教姿教态维度（需求 4.3）。
+ */
+async function analyzePosture() {
+  const current = report.value
+  if (!current) return
+  if (!videoSrc.value) {
+    ElMessage.warning('请先上传试讲视频后再分析教姿教态')
+    return
+  }
+  postureAnalyzing.value = true
+  postureProgress.done = 0
+  postureProgress.total = 0
+  try {
+    const frames = await extractPoseFramesFromVideo(videoSrc.value, (done, total) => {
+      postureProgress.done = done
+      postureProgress.total = total
+    })
+    if (frames.length < 2) {
+      ElMessage.warning('视频中未检测到足够的人体姿态，请确保全身入镜后重试')
+      return
+    }
+    ElMessage.info(`已提取 ${frames.length} 帧姿态关键点，正在重新评测…`)
+    report.value = await submitPostureFrames(current.trialId, frames)
+    await nextTick()
+    renderChart()
+    await loadMedia()
+    ElMessage.success(`教姿教态已按视频姿态分析更新（${frames.length} 帧）`)
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '视频姿态分析失败')
+  } finally {
+    postureAnalyzing.value = false
   }
 }
 
@@ -372,6 +501,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', onResize)
   window.speechSynthesis?.cancel()
   revokeReviewAudios()
+  teardownLivePlayer()
   revokeMedia()
   chart?.dispose()
   chart = null
@@ -497,6 +627,13 @@ onBeforeUnmount(() => {
                 削波 <strong>{{ percentText(report.volume.clippingRatio) }}</strong>
               </span>
             </div>
+            <div v-if="report.posture" class="volume-metrics posture-metrics">
+              <span>直立度 <strong>{{ numText(report.posture.upright, 1) }}</strong></span>
+              <span>走动 <strong>{{ numText(report.posture.walking, 1) }}</strong></span>
+              <span>手势 <strong>{{ numText(report.posture.gesture, 1) }}</strong></span>
+              <span>朝向 <strong>{{ numText(report.posture.facing, 1) }}</strong></span>
+              <span>姿态帧数 <strong>{{ report.posture.frames ?? 0 }}</strong></span>
+            </div>
           </div>
 
           <div v-if="canEditMedia" class="board-actions">
@@ -517,6 +654,24 @@ onBeforeUnmount(() => {
               accept="image/png,image/jpeg"
               @change="uploadBoard"
             />
+          </div>
+
+          <div v-if="canEditMedia && report.videoUrl" class="board-actions posture-actions">
+            <el-button
+              size="small"
+              plain
+              type="primary"
+              :loading="postureAnalyzing"
+              @click="analyzePosture"
+            >
+              {{ report.posture ? '重新分析视频姿态并重评测' : '分析视频姿态（MediaPipe）' }}
+            </el-button>
+            <span v-if="postureAnalyzing">
+              正在浏览器本地分析视频姿态 {{ postureProgress.done }} / {{ postureProgress.total }} 帧…
+            </span>
+            <span v-else>
+              在浏览器本地对试讲视频抽帧提取人体关键点，客观计算直立度 / 走动 / 手势 / 朝向并更新教姿教态维度
+            </span>
           </div>
         </section>
 
@@ -603,9 +758,27 @@ onBeforeUnmount(() => {
         <section v-if="live" class="panel live-panel">
           <div class="panel-head">
             <h2>直播观摩</h2>
-            <el-tag :type="live.available ? 'success' : 'info'" size="small" effect="plain">
-              {{ live.available ? '直播已接入' : '未部署直播' }}
-            </el-tag>
+            <div class="live-head-tags">
+              <el-tag
+                v-if="live.available"
+                :type="live.streaming ? 'danger' : 'info'"
+                size="small"
+                effect="plain"
+              >
+                {{ live.streaming ? '直播中' : '等待推流' }}
+              </el-tag>
+              <el-tag v-else type="info" size="small" effect="plain">未部署直播</el-tag>
+              <el-button
+                v-if="live.available"
+                size="small"
+                text
+                type="primary"
+                :loading="liveRefreshing"
+                @click="loadLive(true)"
+              >
+                刷新状态
+              </el-button>
+            </div>
           </div>
 
           <template v-if="!live.available">
@@ -631,36 +804,48 @@ onBeforeUnmount(() => {
 
           <template v-else>
             <div v-if="live.hlsUrl" class="live-body">
-              <video
-                v-if="nativeHlsSupported"
-                class="live-video"
-                :src="live.hlsUrl"
-                controls
-                playsinline
-                preload="metadata"
-                aria-label="试讲直播画面"
-              ></video>
+              <template v-if="nativeHlsSupported || hlsJsSupported">
+                <video
+                  ref="liveVideoRef"
+                  class="live-video"
+                  controls
+                  playsinline
+                  muted
+                  preload="metadata"
+                  aria-label="试讲直播画面"
+                ></video>
+                <p v-if="!live.streaming" class="live-note">
+                  当前未检测到直播流：学生使用推流地址开播后，点击「刷新状态」即可观看。
+                </p>
+                <el-alert
+                  v-if="livePlayError"
+                  type="warning"
+                  :closable="false"
+                  show-icon
+                  :title="livePlayError"
+                />
+              </template>
               <template v-else>
                 <el-alert
                   type="warning"
                   :closable="false"
                   show-icon
-                  title="当前浏览器不支持原生 HLS，可用 Safari 或 VLC 打开该地址；或用回放与文字点评"
+                  title="当前浏览器不支持 HLS 播放，可用 Safari 或 VLC 打开该地址；或用回放与文字点评"
                 />
-                <div class="live-url-row">
-                  <el-input
-                    ref="hlsInputRef"
-                    :model-value="live.hlsUrl"
-                    readonly
-                    aria-label="HLS 直播观看地址"
-                  >
-                    <template #append>
-                      <el-button @click="copyLiveUrl('hls', live.hlsUrl)">复制</el-button>
-                    </template>
-                  </el-input>
-                </div>
-                <p v-if="copyHints.hls" class="live-copy-hint">{{ copyHints.hls }}</p>
               </template>
+              <div class="live-url-row">
+                <el-input
+                  ref="hlsInputRef"
+                  :model-value="live.hlsUrl"
+                  readonly
+                  aria-label="HLS 直播观看地址"
+                >
+                  <template #append>
+                    <el-button @click="copyLiveUrl('hls', live.hlsUrl)">复制</el-button>
+                  </template>
+                </el-input>
+              </div>
+              <p v-if="copyHints.hls" class="live-copy-hint">{{ copyHints.hls }}</p>
             </div>
             <el-alert
               v-else
@@ -670,8 +855,20 @@ onBeforeUnmount(() => {
               title="直播已开启，但暂未获取到观看地址，请稍后刷新或改用回放与文字点评"
             />
 
+            <div v-if="liveRecordingSrc" class="live-recording">
+              <p class="live-push-title">直播回放（下播后自动归档）</p>
+              <video
+                :src="liveRecordingSrc"
+                class="live-video"
+                controls
+                playsinline
+                preload="metadata"
+                aria-label="直播录制回放"
+              ></video>
+            </div>
+
             <div v-if="live.rtmpPushUrl" class="live-push">
-              <p class="live-push-title">推流地址（仅本人可见）</p>
+              <p class="live-push-title">推流地址（仅本人可见，含临时令牌）</p>
               <div class="live-url-row">
                 <el-input
                   ref="rtmpInputRef"
@@ -686,7 +883,10 @@ onBeforeUnmount(() => {
               </div>
               <p v-if="copyHints.rtmp" class="live-copy-hint">{{ copyHints.rtmp }}</p>
               <p class="live-note">
-                使用 OBS / ffmpeg 推流到该地址后，教师即可实时观摩并指导；该地址仅本人可见，请勿外传。
+                OBS：服务填 <code>rtmp://…/live</code>，串流密钥填地址中 <code>trial-…</code>{' '}
+                及之后的全部内容（含令牌）；或执行
+                <code>ffmpeg -re -i demo.mp4 -c copy -f flv "&lt;推流地址&gt;"</code>。
+                推流后教师端即可实时观摩，下播后自动归档为直播回放。
               </p>
             </div>
 
@@ -1086,6 +1286,18 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.live-head-tags {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.live-recording {
+  padding-top: 14px;
+  margin-top: 14px;
+  border-top: 1px dashed #e6eef5;
 }
 
 .live-video {
