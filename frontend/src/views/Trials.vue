@@ -8,14 +8,23 @@ import PageHeader from '../components/PageHeader.vue'
 import { useAuthStore } from '../stores/auth'
 import {
   fetchTrialMediaBlob,
+  getAsrTask,
+  getReport,
   getTrial,
   listTrials,
   reEvaluateTrial,
+  startAsrTask,
   uploadTrialMedia,
+  type AsrTask,
   type Trial,
   type TrialMedia,
   type TrialMediaKind,
 } from '../api/trial'
+import {
+  asrTaskStatusText,
+  isAsrTaskActive,
+  pollAsrTask as waitForAsrTask,
+} from '../utils/asrTask'
 
 const router = useRouter()
 const auth = useAuthStore()
@@ -46,6 +55,9 @@ const audioUploading = ref(false)
 const videoUploading = ref(false)
 const reEvaluating = ref(false)
 const reEvaluatedScore = ref<number | null>(null)
+const asrTask = ref<AsrTask | null>(null)
+const asrActive = computed(() => isAsrTaskActive(asrTask.value))
+let asrAbort: AbortController | null = null
 
 const AUDIO_EXTENSIONS = ['wav', 'mp3', 'm4a', 'aac', 'ogg']
 const VIDEO_EXTENSIONS = ['mp4', 'webm', 'mov', 'mkv']
@@ -166,7 +178,13 @@ function releaseMediaUrls() {
   }
 }
 
+function stopAsrPolling() {
+  asrAbort?.abort()
+  asrAbort = null
+}
+
 function resetMediaState() {
+  stopAsrPolling()
   releaseMediaUrls()
   audioAvailable.value = false
   videoAvailable.value = false
@@ -178,6 +196,7 @@ function resetMediaState() {
   selectedVideo.value = null
   mediaError.value = ''
   reEvaluatedScore.value = null
+  asrTask.value = null
 }
 
 function openMedia(row: Trial) {
@@ -193,11 +212,17 @@ async function loadMediaDetail() {
   mediaLoading.value = true
   mediaError.value = ''
   try {
-    const detail = await getTrial(trial.id)
+    const [detail, latestAsrTask] = await Promise.all([
+      getTrial(trial.id),
+      // ASR 是增强能力；老库未执行 V22 时不影响已有媒体详情与上传。
+      getAsrTask(trial.id).catch(() => null),
+    ])
     if (mediaTrial.value?.id !== trial.id) return
     // 兼容后端将字段放在 data 顶层或 trial 内的两种返回形态
     audioAvailable.value = detail.audioAvailable === true || detail.trial.audioAvailable === true
     videoAvailable.value = detail.videoAvailable === true || detail.trial.videoAvailable === true
+    asrTask.value = latestAsrTask
+    if (isAsrTaskActive(latestAsrTask)) void pollCurrentAsr(latestAsrTask, false)
     if (audioAvailable.value) void loadMediaBlob('audio')
     if (videoAvailable.value) void loadMediaBlob('video')
   } catch (error) {
@@ -239,6 +264,9 @@ async function uploadMedia(kind: TrialMediaKind) {
   try {
     const media = await uploadTrialMedia(trial.id, kind, file)
     if (kind === 'audio') {
+      stopAsrPolling()
+      asrTask.value = null
+      reEvaluatedScore.value = null
       audioMedia.value = media
       audioAvailable.value = true
       audioPlayerError.value = false
@@ -262,19 +290,60 @@ async function uploadMedia(kind: TrialMediaKind) {
   }
 }
 
+/** 抽屉内观察任务；explicit=true 表示用户本次点击触发，结束后给出明确反馈。 */
+async function pollCurrentAsr(initialTask: AsrTask, explicit: boolean) {
+  const trialId = initialTask.trialId
+  stopAsrPolling()
+  const controller = new AbortController()
+  asrAbort = controller
+  try {
+    const finished = await waitForAsrTask(
+      initialTask,
+      (task) => {
+        if (mediaTrial.value?.id === trialId) asrTask.value = task
+      },
+      controller.signal,
+    )
+    if (controller.signal.aborted || mediaTrial.value?.id !== trialId) return
+    if (finished.status === 'FAILED') {
+      mediaError.value = finished.errorMessage || '语音识别失败，请重试'
+      if (explicit) ElMessage.warning('语音识别失败，可修改音频后重试')
+      return
+    }
+    const latestReport = await getReport(trialId)
+    if (mediaTrial.value?.id !== trialId) return
+    reEvaluatedScore.value = latestReport.totalScore
+    mediaError.value = ''
+    if (explicit) {
+      ElMessage.success(`语音识别与重新评测完成，总分 ${latestReport.totalScore.toFixed(1)}`)
+    }
+    await loadRows().catch(() => undefined)
+  } catch (error) {
+    if (controller.signal.aborted || mediaTrial.value?.id !== trialId) return
+    mediaError.value = errorText(error, '语音识别状态查询失败，请稍后重试')
+  }
+}
+
 async function reEvaluate() {
   const trial = mediaTrial.value
   if (!trial) return
   reEvaluating.value = true
   mediaError.value = ''
   try {
-    const report = await reEvaluateTrial(trial.id)
-    reEvaluatedScore.value = report.totalScore
-    ElMessage.success(`已按音视频重新评测，总分 ${report.totalScore.toFixed(1)}`)
-    // 列表刷新失败时保留本次评测结果，拦截器已给出提示
-    await loadRows().catch(() => undefined)
+    if (audioAvailable.value) {
+      stopAsrPolling()
+      const task = await startAsrTask(trial.id)
+      asrTask.value = task
+      if (isAsrTaskActive(task)) ElMessage.info('语音识别已转入后台，正在等待处理结果')
+      await pollCurrentAsr(task, true)
+    } else {
+      const report = await reEvaluateTrial(trial.id)
+      reEvaluatedScore.value = report.totalScore
+      ElMessage.success(`已按视频重新评测，总分 ${report.totalScore.toFixed(1)}`)
+      await loadRows().catch(() => undefined)
+    }
   } catch (error) {
-    mediaError.value = errorText(error, '重新评测失败，请确认语音识别服务已启动')
+    mediaError.value = errorText(error, '操作失败，请确认语音识别服务已启动')
   } finally {
     reEvaluating.value = false
   }
@@ -296,6 +365,7 @@ function onMediaDrawerClosed() {
 }
 
 onBeforeUnmount(() => {
+  stopAsrPolling()
   releaseMediaUrls()
 })
 
@@ -570,8 +640,16 @@ onMounted(async () => {
               <el-tag type="warning" size="small" effect="plain">ASR</el-tag>
             </div>
             <p class="media-hint">
-              将已上传的音视频纳入评测（含 ASR 普通话维度）后重新生成报告；如语音识别服务未启动，后端会返回具体原因。
+              有音频时先异步完成语音识别，再由后端自动刷新完整报告；仅上传视频时直接重评测。非 WAV 音频会等待 FFmpeg 转码。
             </p>
+            <el-alert
+              v-if="asrTask"
+              :type="asrTask.status === 'FAILED' ? 'error' : asrTask.status === 'SUCCEEDED' ? 'success' : 'info'"
+              :closable="false"
+              show-icon
+              class="media-alert"
+              :title="`语音识别：${asrTaskStatusText(asrTask)}${asrTask.errorMessage ? ` · ${asrTask.errorMessage}` : ''}`"
+            />
             <el-alert
               v-if="reEvaluatedScore != null"
               type="success"
@@ -582,8 +660,21 @@ onMounted(async () => {
               <template #title>重新评测完成，总分 {{ reEvaluatedScore.toFixed(1) }}</template>
               <el-button link type="primary" @click="viewMediaReport">查看最新报告</el-button>
             </el-alert>
-            <el-button type="primary" :loading="reEvaluating" @click="reEvaluate">
-              重新评测
+            <el-button
+              type="primary"
+              :loading="reEvaluating"
+              :disabled="asrActive"
+              @click="reEvaluate"
+            >
+              {{
+                audioAvailable
+                  ? asrTask?.status === 'FAILED'
+                    ? '重试语音识别并重评测'
+                    : asrActive
+                      ? '语音识别处理中'
+                      : '开始语音识别并重评测'
+                  : '重新评测视频'
+              }}
             </el-button>
           </section>
         </template>

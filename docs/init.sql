@@ -44,12 +44,12 @@
 --  11. V10（日志可靠写入，2026-12-08）：sys_log 新增 event_id（日志事件唯一标识），
 --      唯一键 (event_id, created_at) 配合 Redis Streams 消费重试实现幂等落库；
 --      存量环境执行 docs/migration/V10__log_reliable.sql。
---  12. V11~V21（2026-12-08 ~ 2026-12-20）：评测引擎类型 HYBRID（V11）、小组训练（V12）、
+--  12. V11~V22（2026-12-08 ~ 2026-12-20）：评测引擎类型 HYBRID（V11）、小组训练（V12）、
 --      语音点评（V13）、令牌版本（V14）、评测引擎列注释（V15）、唯一约束（V16）、
 --      课堂讲解实时评测 live_eval_record（V17）、学生补授 clazz:read（V18）、
 --      板书截图/逐句建议/站内通知（V19）、板书字迹教师评分（V20）、
 --      直播回放 trial.live_recording_path / 视频姿态关键点 trial.pose_frames_json /
---      跟读训练 shadowing_record（V21）；本文件已同步全部结构，
+--      跟读训练 shadowing_record（V21）、试讲 ASR 异步任务 asr_task（V22）；本文件已同步全部结构，
 --      存量环境按 docs/migration/ 顺序执行对应增量脚本。
 --
 -- ⚠️ 本脚本含 DROP DATABASE，会清空同名库的全部数据！
@@ -840,6 +840,30 @@ CREATE TABLE shadowing_record (
     -- 服务查询：某学生的跟读训练历史
     KEY idx_user_created (user_id, created_at)
 ) ENGINE = InnoDB COMMENT ='跟读训练记录表（入门：跟读训练、语音语调纠正）';
+
+-- 26. 试讲语音识别异步任务表：转写与报告刷新解耦，支持轮询、失败重试和重启恢复
+CREATE TABLE asr_task (
+    id               BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+    trial_id         BIGINT       NOT NULL COMMENT '试讲 id（trial.id）',
+    user_id          BIGINT       NOT NULL COMMENT '任务发起人 id（sys_user.id）',
+    audio_path       VARCHAR(255) NOT NULL COMMENT '发起时的原始音频路径；替换音频后旧任务不得写报告',
+    status           VARCHAR(20)  NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING 等待 / RUNNING 执行 / SUCCEEDED 成功 / FAILED 失败',
+    transcript_text  MEDIUMTEXT   DEFAULT NULL COMMENT '语音识别文本；报告刷新失败时保留，重试无需重复转写',
+    audio_seconds    DECIMAL(10, 2) DEFAULT NULL COMMENT '音频时长（秒）',
+    inference_seconds DECIMAL(10, 2) DEFAULT NULL COMMENT 'ASR 推理耗时（秒）',
+    language         VARCHAR(20)  DEFAULT NULL COMMENT '识别语言',
+    error_message    VARCHAR(1000) DEFAULT NULL COMMENT '最后一次失败原因',
+    report_refreshed TINYINT      NOT NULL DEFAULT 0 COMMENT '是否已用本次识别结果刷新报告：0 否 / 1 是',
+    attempts         INT          NOT NULL DEFAULT 0 COMMENT '实际执行次数（成功 claim 后递增）',
+    created_at       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    started_at       DATETIME     DEFAULT NULL COMMENT '最近一次开始执行时间',
+    finished_at      DATETIME     DEFAULT NULL COMMENT '最近一次结束时间',
+    updated_at       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_trial_audio (trial_id, audio_path),
+    KEY idx_trial_id (trial_id, id),
+    KEY idx_status_id (status, id)
+) ENGINE = InnoDB COMMENT ='试讲语音识别异步任务表';
 
 -- ------------------------------------------------------------
 -- 5.4 种子数据（演示用，迭代 2 起逐步补充）

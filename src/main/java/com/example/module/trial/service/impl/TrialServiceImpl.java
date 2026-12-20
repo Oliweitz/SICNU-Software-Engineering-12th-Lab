@@ -12,6 +12,7 @@ import com.example.common.storage.MediaTranscodePaths;
 import com.example.common.storage.MediaTranscodeService;
 import com.example.common.storage.StorageService;
 import com.example.common.storage.StoredFile;
+import com.example.module.asr.support.AsrContextBinder;
 import com.example.module.cert.service.CertificateService;
 import com.example.module.clazz.entity.Clazz;
 import com.example.module.clazz.entity.ClazzGroupStudent;
@@ -131,6 +132,8 @@ public class TrialServiceImpl implements TrialService {
     private final StorageService storageService;
 
     private final MediaTranscodeService mediaTranscodeService;
+
+    private final AsrContextBinder asrContextBinder;
 
     private final TransactionTemplate transactionTemplate;
 
@@ -390,7 +393,18 @@ public class TrialServiceImpl implements TrialService {
         Trial trial = findTrial(trialId);
         Task task = findTask(trial.getTaskId());
         ensureCanEditMedia(trial, current);
+        return doReEvaluate(trial, task);
+    }
 
+    @Override
+    public ReportVO reEvaluateInternal(Long trialId) {
+        Trial trial = findTrial(trialId);
+        Task task = findTask(trial.getTaskId());
+        return doReEvaluate(trial, task);
+    }
+
+    /** 公共入口负责鉴权，ASR 内部入口负责调用；实际评测与落库只保留这一份实现。 */
+    private ReportVO doReEvaluate(Trial trial, Task task) {
         // 外部评测在事务外执行
         EvaluationResult result = evaluationClient.evaluate(buildContext(trial, task));
         if (!result.evaluated()) {
@@ -618,20 +632,23 @@ public class TrialServiceImpl implements TrialService {
         RubricData rubric = parseRubric(task.getRubricJson());
         Map<String, Integer> stageTimes = parseIntMap(trial.getStageTimesJson());
         Map<String, Integer> selfAssessment = parseIntMap(trial.getSelfAssessmentJson());
-        return TrialContext.builder()
-                .taskId(task.getId())
-                .scriptText(trial.getScriptText())
-                .knowledgePoints(rubric.knowledgePoints())
-                .dimensionWeights(rubric.weights())
-                .stageTimes(stageTimes)
-                .durationSeconds(resolveDurationSeconds(trial.getDurationActual(), stageTimes))
-                .selfAssessment(selfAssessment)
-                .audioPath(mediaTranscodeService.preferDerivedAudio(trial.getAudioPath()))
-                .videoPath(trial.getVideoPath())
-                .boardImagePath(trial.getBoardPath())
-                .boardMetrics(boardMetrics(trial.getBoardPath()))
-                .poseFrames(parsePoseFrames(trial.getPoseFramesJson()))
-                .build();
+        TrialContext.TrialContextBuilder builder =
+                TrialContext.builder()
+                        .taskId(task.getId())
+                        .scriptText(trial.getScriptText())
+                        .knowledgePoints(rubric.knowledgePoints())
+                        .dimensionWeights(rubric.weights())
+                        .stageTimes(stageTimes)
+                        .durationSeconds(
+                                resolveDurationSeconds(trial.getDurationActual(), stageTimes))
+                        .selfAssessment(selfAssessment)
+                        .audioPath(mediaTranscodeService.preferDerivedAudio(trial.getAudioPath()))
+                        .videoPath(trial.getVideoPath())
+                        .boardImagePath(trial.getBoardPath())
+                        .boardMetrics(boardMetrics(trial.getBoardPath()))
+                        .poseFrames(parsePoseFrames(trial.getPoseFramesJson()));
+        asrContextBinder.bind(builder, trial.getId(), trial.getAudioPath());
+        return builder.build();
     }
 
     /** 读取板书截图并计算整洁度指标；未上传或图片损坏时返回 null，板书维度回退规则分 */
@@ -992,7 +1009,7 @@ public class TrialServiceImpl implements TrialService {
     /**
      * 把评测器产出的音视频素材合并进 {@code media_analysis_json}
      *
-     * <p>保留已有的 ASR 转写信息，仅覆盖同名键（如 {@code posture}），不破坏历史报告。
+     * <p>保留板书、姿态等其他素材。只要本次产生了新的 ASR 状态，就整体替换旧 ASR 字段，避免换音频后残留旧文本或 CER。
      */
     private String mergeAnalysis(String existingJson, Map<String, Object> extra) {
         if (extra == null || extra.isEmpty()) {
@@ -1004,6 +1021,14 @@ public class TrialServiceImpl implements TrialService {
                 merged.putAll(
                         objectMapper.readValue(
                                 existingJson, new TypeReference<Map<String, Object>>() {}));
+            }
+            if (extra.containsKey("asrText") || extra.containsKey("asrNote")) {
+                merged.remove("asrText");
+                merged.remove("cer");
+                merged.remove("audioSeconds");
+                merged.remove("inferenceSeconds");
+                merged.remove("language");
+                merged.remove("asrNote");
             }
             merged.putAll(extra);
             return objectMapper.writeValueAsString(merged);

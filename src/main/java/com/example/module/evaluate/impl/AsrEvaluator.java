@@ -1,10 +1,6 @@
 package com.example.module.evaluate.impl;
 
-import com.example.common.BizException;
-import com.example.common.storage.StorageService;
-import com.example.module.asr.client.AsrClient;
 import com.example.module.asr.config.AsrProperties;
-import com.example.module.asr.dto.AsrTranscriptVO;
 import com.example.module.evaluate.Dimension;
 import com.example.module.evaluate.DimensionScore;
 import com.example.module.evaluate.EvaluationResult;
@@ -14,6 +10,7 @@ import com.example.module.evaluate.IssueLevel;
 import com.example.module.evaluate.TrialContext;
 import com.example.module.evaluate.support.CerCalculator;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
@@ -22,12 +19,12 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 /**
- * 普通话评测器：本地 SenseVoice 转写 → 与试讲稿比对**字错率（CER）** → 教学表达维度的普通话分
+ * 普通话评测器：消费异步 ASR 任务的转写结果 → 与试讲稿比对**字错率（CER）** → 教学表达维度的普通话分
  *
  * <p>与 {@code RuleEvaluator} 在「教学表达」维度上**共同贡献**：本评测器权重 40，规则文本分权重 60， 由 {@code EvaluationEngine}
  * 加权合并（技术方案 §6.2）。因此未上传音频时本评测器返回 {@code null}，引擎按剩余权重自动归一化， 教学表达退回纯文本分——**核心闭环不受影响**。
  *
- * <p>保底策略（技术方案 §6.4）：ASR 未启用、sidecar 未启动、超时、音频格式不符或转写为空时，一律降级为「不产出该维度」， 只记 WARN 日志，绝不让评测整体失败。
+ * <p>本类不读取文件、不调用 sidecar，避免规则、板书或姿态重评测被慢 ASR 阻塞。任务等待、执行失败或转写为空时， 只写入 asrNote 并不产出普通话分，绝不让评测整体失败。
  *
  * <p>打分口径：CER ≤ 3% 优秀（95 分），≤ 5% 良好（90），≤ 10% 合格（82），≤ 15% 待提高（74）， ≤ 25% 偏低（65），其余 55 分；阈值取自技术方案
  * §6.4「CER ≤ 3% 为优秀」并向下补齐档位。
@@ -45,10 +42,6 @@ public class AsrEvaluator implements Evaluator {
 
     /** 试讲稿归一化后短于该字数时认为参考不足，不产出普通话分（避免分母过小导致 CER 剧烈波动） */
     private static final int MIN_REFERENCE_LENGTH = 20;
-
-    private final AsrClient asrClient;
-
-    private final StorageService storageService;
 
     private final AsrProperties asrProperties;
 
@@ -72,32 +65,11 @@ public class AsrEvaluator implements Evaluator {
                     "试讲稿有效字数过少（{} 字），跳过普通话评测：taskId={}",
                     normalizedScript.length(),
                     ctx.getTaskId());
-            return skipped("试讲稿有效字数不足 " + MIN_REFERENCE_LENGTH + " 字，本次未做语音识别");
+            return skipped("试讲稿有效字数不足 " + MIN_REFERENCE_LENGTH + " 字，本次未产出普通话分");
         }
-        byte[] audio;
-        try {
-            audio = storageService.read(ctx.getAudioPath());
-        } catch (BizException e) {
-            log.warn(
-                    "读取试讲音频失败，跳过普通话评测：audioPath={}, reason={}", ctx.getAudioPath(), e.getMessage());
-            return skipped("读取试讲音频失败，本次未做语音识别");
-        }
-        if (!isWave(audio)) {
-            log.warn("试讲音频不是 WAV，跳过普通话评测：taskId={}", ctx.getTaskId());
-            return skipped("音频格式不是 WAV，本次未做语音识别（仅支持 16kHz/16bit/单声道 WAV）");
-        }
-        AsrTranscriptVO transcript;
-        try {
-            transcript = asrClient.transcribe(audio, asrProperties.getLanguage());
-        } catch (Exception e) {
-            // sidecar 未启动 / 超时 / 5xx：降级为不产出，评测继续
-            log.warn("语音识别不可用，普通话维度本次不参与评测：taskId={}, reason={}", ctx.getTaskId(), e.getMessage());
-            return skipped("语音识别服务不可用，本次未做语音识别");
-        }
-        String recognized = transcript == null ? null : transcript.text();
+        String recognized = ctx.getAsrTranscript();
         if (!StringUtils.hasText(recognized)) {
-            log.warn("语音识别结果为空，跳过普通话评测：taskId={}", ctx.getTaskId());
-            return skipped("未识别到有效语音，本次未做语音识别");
+            return skipped(missingTranscriptNote(ctx));
         }
 
         double cer = CerCalculator.cer(ctx.getScriptText(), recognized);
@@ -133,27 +105,23 @@ public class AsrEvaluator implements Evaluator {
                 ctx.getTaskId(),
                 String.format("%.3f", cer),
                 score,
-                transcript.audioSeconds(),
-                transcript.inferenceSeconds());
+                ctx.getAsrAudioSeconds(),
+                ctx.getAsrInferenceSeconds());
+
+        Map<String, Object> mediaAnalysis = new LinkedHashMap<>();
+        mediaAnalysis.put("asrText", recognized);
+        mediaAnalysis.put("cer", Math.round(cer * 10000) / 10000.0);
+        mediaAnalysis.put("audioSeconds", ctx.getAsrAudioSeconds());
+        mediaAnalysis.put("inferenceSeconds", ctx.getAsrInferenceSeconds());
+        mediaAnalysis.put(
+                "language",
+                ctx.getAsrLanguage() == null ? asrProperties.getLanguage() : ctx.getAsrLanguage());
 
         return EvaluationResult.builder()
                 .dimensions(dimensions)
                 .issues(issues)
                 .evaluators(List.of(code()))
-                .mediaAnalysis(
-                        Map.of(
-                                "asrText",
-                                recognized,
-                                "cer",
-                                Math.round(cer * 10000) / 10000.0,
-                                "audioSeconds",
-                                transcript.audioSeconds(),
-                                "inferenceSeconds",
-                                transcript.inferenceSeconds(),
-                                "language",
-                                transcript.language() == null
-                                        ? asrProperties.getLanguage()
-                                        : transcript.language()))
+                .mediaAnalysis(mediaAnalysis)
                 .build();
     }
 
@@ -197,17 +165,30 @@ public class AsrEvaluator implements Evaluator {
                 .build();
     }
 
-    /** 与 AsrController 相同的 WAV 魔数校验（RIFF....WAVE） */
-    private static boolean isWave(byte[] bytes) {
-        return bytes != null
-                && bytes.length >= 12
-                && bytes[0] == 'R'
-                && bytes[1] == 'I'
-                && bytes[2] == 'F'
-                && bytes[3] == 'F'
-                && bytes[8] == 'W'
-                && bytes[9] == 'A'
-                && bytes[10] == 'V'
-                && bytes[11] == 'E';
+    /** 没有可用转写文本时，把任务状态转换成报告页可理解的说明。 */
+    private static String missingTranscriptNote(TrialContext ctx) {
+        if (AsrTaskStatus.PENDING.equals(ctx.getAsrTaskStatus())) {
+            return "语音识别任务正在等待处理，完成后会自动更新报告";
+        }
+        if (AsrTaskStatus.RUNNING.equals(ctx.getAsrTaskStatus())) {
+            return "语音识别正在后台处理，完成后会自动更新报告";
+        }
+        if (AsrTaskStatus.FAILED.equals(ctx.getAsrTaskStatus())) {
+            return StringUtils.hasText(ctx.getAsrError())
+                    ? "语音识别失败：" + ctx.getAsrError()
+                    : "语音识别失败，可重新发起识别";
+        }
+        if (AsrTaskStatus.SUCCEEDED.equals(ctx.getAsrTaskStatus())) {
+            return "未识别到有效语音，本次未产出普通话分";
+        }
+        return "尚未开始语音识别，可发起识别后自动更新报告";
+    }
+
+    /** 避免 evaluate 模块依赖任务实体，仅复用稳定的状态码。 */
+    private static final class AsrTaskStatus {
+        private static final String PENDING = "PENDING";
+        private static final String RUNNING = "RUNNING";
+        private static final String SUCCEEDED = "SUCCEEDED";
+        private static final String FAILED = "FAILED";
     }
 }

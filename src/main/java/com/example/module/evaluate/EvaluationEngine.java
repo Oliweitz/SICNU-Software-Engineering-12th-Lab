@@ -24,8 +24,8 @@ import org.springframework.stereotype.Component;
  *   <li>评测器返回<b>未声明或未知</b>的维度时告警并忽略该条，防止契约漂移。
  * </ol>
  *
- * <p>迭代 2 已完成：{@code RuleEvaluator} 生产五个文本维度，问题列表随结果返回； 报告落库由 trial 模块在提交事务内完成（见 {@code
- * TrialServiceImpl}）。慢评测的异步化留待迭代 5。
+ * 迭代 2 已完成：{@code RuleEvaluator} 生产五个文本维度，问题列表随结果返回；报告落库由 trial 模块完成。ASR 已由独立任务提前转写，本引擎只消费结果，不执行慢
+ * IO。
  */
 @Slf4j
 @Component

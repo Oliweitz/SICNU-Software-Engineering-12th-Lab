@@ -10,16 +10,24 @@ import { useAuthStore } from '../stores/auth'
 import {
   fetchLiveRecordingBlob,
   fetchTrialMediaBlob,
+  getAsrTask,
   getReport,
   getTrialLive,
   reEvaluateTrial,
+  startAsrTask,
   submitPostureFrames,
   uploadTrialMedia,
+  type AsrTask,
   type IssueItem,
   type LiveStream,
   type Report,
   type SentenceFeedback,
 } from '../api/trial'
+import {
+  asrTaskStatusText,
+  isAsrTaskActive,
+  pollAsrTask as waitForAsrTask,
+} from '../utils/asrTask'
 import { listReviews, fetchReviewAudioBlob, type Review } from '../api/review'
 import { extractPoseFramesFromVideo } from '../utils/poseVideo'
 
@@ -37,6 +45,11 @@ const videoSrc = ref('')
 const boardSrc = ref('')
 const boardUploading = ref(false)
 const boardInputRef = ref<HTMLInputElement | null>(null)
+const asrTask = ref<AsrTask | null>(null)
+const asrActionLoading = ref(false)
+const asrPollError = ref('')
+const asrActive = computed(() => isAsrTaskActive(asrTask.value))
+let asrAbort: AbortController | null = null
 const chartRef = ref<HTMLDivElement | null>(null)
 let chart: echarts.ECharts | null = null
 
@@ -129,6 +142,75 @@ async function loadReport() {
     await loadMedia()
   } finally {
     loading.value = false
+  }
+}
+
+function stopAsrPolling() {
+  asrAbort?.abort()
+  asrAbort = null
+}
+
+/** 报告页进入时恢复当前音频任务；进行中的任务继续在后台轮询。 */
+async function loadAsrState() {
+  const trialId = Number(route.params.trialId)
+  try {
+    const latest = await getAsrTask(trialId)
+    if (Number(route.params.trialId) !== trialId) return
+    asrTask.value = latest
+    asrPollError.value = ''
+    if (isAsrTaskActive(latest)) void observeAsrTask(latest)
+  } catch (error) {
+    asrPollError.value = error instanceof Error ? error.message : '语音识别状态加载失败'
+  }
+}
+
+async function refreshReportAfterAsr(trialId: number) {
+  report.value = await getReport(trialId)
+  await nextTick()
+  renderChart()
+  await loadMedia()
+}
+
+async function observeAsrTask(initialTask: AsrTask) {
+  const trialId = initialTask.trialId
+  stopAsrPolling()
+  const controller = new AbortController()
+  asrAbort = controller
+  try {
+    const finished = await waitForAsrTask(
+      initialTask,
+      (task) => {
+        if (Number(route.params.trialId) === trialId) asrTask.value = task
+      },
+      controller.signal,
+    )
+    if (controller.signal.aborted || Number(route.params.trialId) !== trialId) return
+    asrPollError.value = ''
+    if (finished.status === 'SUCCEEDED') {
+      await refreshReportAfterAsr(trialId)
+      ElMessage.success('语音识别完成，评测报告已更新')
+    }
+  } catch (error) {
+    if (controller.signal.aborted || Number(route.params.trialId) !== trialId) return
+    asrPollError.value = error instanceof Error ? error.message : '语音识别状态查询失败'
+  }
+}
+
+async function startOrRetryAsr() {
+  const current = report.value
+  if (!current || !canEditMedia.value) return
+  asrActionLoading.value = true
+  asrPollError.value = ''
+  try {
+    const task = await startAsrTask(current.trialId)
+    asrTask.value = task
+    if (isAsrTaskActive(task)) ElMessage.info('语音识别正在后台处理，完成后报告会自动更新')
+    await observeAsrTask(task)
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') return
+    ElMessage.error(error instanceof Error ? error.message : '语音识别启动失败')
+  } finally {
+    asrActionLoading.value = false
   }
 }
 
@@ -495,9 +577,11 @@ onMounted(async () => {
     return
   }
   await loadReport()
+  await loadAsrState()
 })
 
 onBeforeUnmount(() => {
+  stopAsrPolling()
   window.removeEventListener('resize', onResize)
   window.speechSynthesis?.cancel()
   revokeReviewAudios()
@@ -586,7 +670,9 @@ onBeforeUnmount(() => {
         <section v-loading="mediaLoading" class="panel media-panel">
           <div class="panel-head">
             <h2>试讲音视频回放</h2>
-            <span v-if="report.asrTranscript">语音识别字错率 {{ cerLabel }}</span>
+            <span v-if="asrActive">语音识别{{ asrTaskStatusText(asrTask) }}</span>
+            <span v-else-if="asrTask?.status === 'FAILED'">语音识别失败</span>
+            <span v-else-if="report.asrTranscript">语音识别字错率 {{ cerLabel }}</span>
             <span v-else-if="report.asrNote">未做语音识别</span>
             <span v-else>未上传音频</span>
           </div>
@@ -599,7 +685,28 @@ onBeforeUnmount(() => {
             <video v-if="videoSrc" :src="videoSrc" class="media-player" controls />
             <audio v-if="audioSrc" :src="audioSrc" class="media-player audio-player" controls />
             <el-alert
-              v-if="report.asrNote"
+              v-if="asrActive"
+              type="info"
+              :closable="false"
+              show-icon
+              title="语音识别正在后台处理，完成后会自动更新普通话分与识别文本；你可以留在本页等待，也可以稍后回来查看"
+            />
+            <el-alert
+              v-else-if="asrTask?.status === 'FAILED'"
+              type="error"
+              :closable="false"
+              show-icon
+              :title="asrTask.errorMessage || '语音识别失败，请重试'"
+            />
+            <el-alert
+              v-if="asrPollError"
+              type="warning"
+              :closable="false"
+              show-icon
+              :title="`${asrPollError}；识别任务本身仍可能在后台继续执行`"
+            />
+            <el-alert
+              v-if="report.asrNote && !asrActive && asrTask?.status !== 'FAILED'"
               type="info"
               :closable="false"
               show-icon
@@ -634,6 +741,26 @@ onBeforeUnmount(() => {
               <span>朝向 <strong>{{ numText(report.posture.facing, 1) }}</strong></span>
               <span>姿态帧数 <strong>{{ report.posture.frames ?? 0 }}</strong></span>
             </div>
+          </div>
+
+          <div v-if="canEditMedia && report.audioUrl" class="board-actions">
+            <el-button
+              v-if="asrTask?.status === 'FAILED' || !asrTask || asrPollError"
+              size="small"
+              plain
+              type="primary"
+              :loading="asrActionLoading"
+              @click="startOrRetryAsr"
+            >
+              {{
+                asrTask?.status === 'FAILED'
+                  ? '重试语音识别并重评测'
+                  : asrActive
+                    ? '重新连接状态查询'
+                    : '开始语音识别并重评测'
+              }}
+            </el-button>
+            <span v-if="asrActive">任务状态每 2 秒自动刷新，无需重复点击</span>
           </div>
 
           <div v-if="canEditMedia" class="board-actions">

@@ -40,7 +40,7 @@ import org.springframework.web.multipart.MultipartFile;
  *   <li>GET /api/v1/trials/{id} —— 试讲详情 + 报告
  *   <li>POST /api/v1/trials/{id}/media —— 上传试讲音视频
  *   <li>GET /api/v1/trials/{id}/media/{kind} —— 播放 / 下载试讲音视频
- *   <li>POST /api/v1/trials/{id}/re-evaluate —— 纳入音视频后重新评测（见技术方案 §6.4）
+ *   <li>POST /api/v1/trials/{id}/re-evaluate —— 视频、板书等同步重评测（ASR 走独立异步任务）
  * </ul>
  */
 @RestController
@@ -119,7 +119,7 @@ public class TrialController {
                 request, response, media.path(), media.contentType(), media.fileName(), true);
     }
 
-    /** 纳入已上传的音视频后重新评测（显式触发，避免慢评测阻塞提交接口） */
+    /** 同步重评测视频、板书和已有 ASR 文本；不在请求线程内执行语音转写。 */
     @PostMapping("/{id}/re-evaluate")
     @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).TRIAL_SUBMIT)")
     public Result<ReportVO> reEvaluate(@PathVariable Long id) {

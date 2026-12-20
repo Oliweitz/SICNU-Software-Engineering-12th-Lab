@@ -62,9 +62,25 @@ public class TrialContext {
     /**
      * 试讲音频的语音识别文本（可选，迭代 4 起）
      *
-     * <p>由 trial 模块在音视频上传后调用本地 ASR sidecar 得到并传入；为空时 {@code AsrEvaluator} 返回空结果， 教学表达维度自动退回纯文本规则分。
+     * <p>由 ASR 后台任务调用本地 sidecar 后持久化，再由 trial 模块按当前音频绑定并传入；为空时 {@code AsrEvaluator}
+     * 返回空结果，教学表达维度自动退回纯文本规则分。
      */
     private String asrTranscript;
+
+    /** 当前音频最近一次 ASR 的音频时长（秒），由异步任务结果传入 */
+    private Double asrAudioSeconds;
+
+    /** 当前音频最近一次 ASR 的推理耗时（秒） */
+    private Double asrInferenceSeconds;
+
+    /** 当前音频最近一次 ASR 的识别语言 */
+    private String asrLanguage;
+
+    /** 当前音频最新任务状态：PENDING / RUNNING / SUCCEEDED / FAILED；无任务时为空 */
+    private String asrTaskStatus;
+
+    /** 当前音频最近一次 ASR 失败原因，用于报告页降级提示 */
+    private String asrError;
 
     /**
      * 浏览器端视频姿态关键点帧（可选，来自 trial.pose_frames_json）

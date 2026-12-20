@@ -109,6 +109,11 @@
             <include>com/example/common/storage/**/*.java</include>
             <include>com/example/common/storage/*.java</include>
           </includes>
+          <!-- 独立评测服务只消费 TrialContext 中的转写，不承载业务库任务；
+               排除 AsrTaskVO，避免其 from(AsrTask) 将 MyBatis 实体带入无业务库的编译范围。 -->
+          <excludes>
+            <exclude>com/example/module/asr/dto/AsrTaskVO.java</exclude>
+          </excludes>
         </configuration>
       </plugin>
 
