@@ -131,14 +131,6 @@ auth:
 # ------------------------------------------------------------
 evaluate:
   impl: rule
-  # 远程评测服务（微服务拆分阶段 2）：默认关闭，单体进程内计算；
-  # 部署独立 evaluate-service 后置 enabled=true，远程失败自动回退本地规则评测。
-  # 契约与阶段计划见 docs/微服务拆分方案.md
-  remote:
-    enabled: ${EVALUATE_REMOTE_ENABLED:false}
-    base-url: ${EVALUATE_REMOTE_BASE_URL:}
-    timeout: ${EVALUATE_REMOTE_TIMEOUT:10s}
-    fallback: ${EVALUATE_REMOTE_FALLBACK:true}
   llm:
     base-url: ""
     api-key: ""
@@ -184,6 +176,19 @@ app:
   # memory = 进程内（默认，单机开发）；redis = 多实例共享，重启不丢
   cache:
     type: ${CACHE_TYPE:memory}
+  # 远程评测服务（微服务拆分阶段 1/2）：默认关闭，单体进程内计算；
+  # 部署独立 evaluation-service 后置 enabled=true，远程失败自动回退本地规则评测。
+  # 注意：此前该配置被误放在顶层 evaluate.remote，与 @ConfigurationProperties("app.evaluate.remote") 不匹配，
+  # 导致 EVALUATE_REMOTE_ENABLED 不生效；现已归位到 app.evaluate.remote。
+  # 契约与阶段计划见 docs/微服务拆分方案.md
+  evaluate:
+    remote:
+      enabled: ${EVALUATE_REMOTE_ENABLED:false}
+      base-url: ${EVALUATE_REMOTE_BASE_URL:}
+      timeout: ${EVALUATE_REMOTE_TIMEOUT:10s}
+      fallback: ${EVALUATE_REMOTE_FALLBACK:true}
+      # 服务间令牌：与 evaluation-service 的 EVALUATE_SERVICE_TOKEN 保持一致
+      token: ${EVALUATE_SERVICE_TOKEN:}
   # WebSocket 握手来源白名单（逗号分隔，与 CORS 口径一致）；生产改为实际前端域名
   websocket:
     allowed-origin-patterns: ${WS_ALLOWED_ORIGIN_PATTERNS:http://localhost:*,http://127.0.0.1:*}

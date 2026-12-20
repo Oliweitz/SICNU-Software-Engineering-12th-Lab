@@ -1,5 +1,7 @@
 package com.example.module.evaluate;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonValue;
 import java.util.Arrays;
 import java.util.Optional;
 
@@ -27,7 +29,13 @@ public enum Dimension {
         this.name = name;
     }
 
-    /** 对外契约标识（前后端 JSON key），如 {@code "content"} */
+    /**
+     * 对外契约标识（前后端 JSON key），如 {@code "content"}
+     *
+     * <p>{@link JsonValue} 让 {@code TrialContext.dimensionWeights} 这类以维度为 key 的 JSON
+     * 也使用小写契约值（{@code {"content": 25}}），而不是 Java 枚举名。
+     */
+    @JsonValue
     public String getKey() {
         return key;
     }
@@ -45,5 +53,17 @@ public enum Dimension {
      */
     public static Optional<Dimension> fromKey(String key) {
         return Arrays.stream(values()).filter(d -> d.key.equals(key)).findFirst();
+    }
+
+    /**
+     * JSON 反序列化入口：同时接受契约值（{@code content}）与历史枚举名（{@code CONTENT}），
+     * 保证远程评测请求既能按文档契约手写，也兼容按枚举名序列化的旧客户端。
+     */
+    @JsonCreator
+    public static Dimension fromJson(String value) {
+        return Arrays.stream(values())
+                .filter(d -> d.key.equals(value) || d.name().equals(value))
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("未知评测维度: " + value));
     }
 }

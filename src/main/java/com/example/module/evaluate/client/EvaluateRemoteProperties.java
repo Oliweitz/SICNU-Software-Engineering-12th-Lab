@@ -21,6 +21,13 @@ public class EvaluateRemoteProperties {
     /** 评测服务地址（如 http://127.0.0.1:8081） */
     private String baseUrl = "";
 
+    /**
+     * 服务间调用令牌（请求头 {@code X-Evaluation-Token}）
+     *
+     * <p>环境变量 {@code EVALUATE_SERVICE_TOKEN}；留空不发请求头，评测服务侧应配置同一个值。
+     */
+    private String token = "";
+
     /** 单次调用超时：远程评测超时即回退本地，不阻塞提交接口 */
     private Duration timeout = Duration.ofSeconds(10);
 
