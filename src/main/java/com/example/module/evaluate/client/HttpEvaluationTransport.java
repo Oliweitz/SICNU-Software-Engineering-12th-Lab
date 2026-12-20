@@ -52,10 +52,15 @@ public class HttpEvaluationTransport implements RemoteEvaluationTransport {
         } catch (Exception e) {
             throw new BizException(ResultCode.INTERNAL_ERROR, "评测请求序列化失败：" + e.getMessage());
         }
-        HttpRequest request =
+        HttpRequest.Builder requestBuilder =
                 HttpRequest.newBuilder(URI.create(url))
                         .timeout(properties.getTimeout())
-                        .header("Content-Type", "application/json")
+                        .header("Content-Type", "application/json");
+        if (StringUtils.hasText(properties.getToken())) {
+            requestBuilder.header(EvaluationServiceHeaders.TOKEN, properties.getToken());
+        }
+        HttpRequest request =
+                requestBuilder
                         .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
                         .build();
         try {

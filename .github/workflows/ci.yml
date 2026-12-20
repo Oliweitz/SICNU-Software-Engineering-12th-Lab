@@ -70,6 +70,21 @@ jobs:
       - name: 生产构建（tsc + vite build）
         run: npm run build
 
+  evaluation-service:
+    name: 独立评测服务 · 格式与测试
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: 格式检查
+        run: mvn -B -ntp -f evaluation-service/pom.xml spotless:check
+      - name: 单元测试与打包
+        run: mvn -B -ntp -f evaluation-service/pom.xml verify
+
   dependency-scan:
     name: 依赖漏洞扫描（Trivy）
     runs-on: ubuntu-latest

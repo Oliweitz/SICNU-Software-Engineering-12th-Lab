@@ -5,9 +5,16 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.example.common.BizException;
+import com.example.module.evaluate.Dimension;
 import com.example.module.evaluate.EvaluationResult;
+import com.example.module.evaluate.TrialContext;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -55,5 +62,60 @@ class HttpEvaluationTransportTest {
     @DisplayName("非法 JSON：抛业务异常，交由上层决定是否回退")
     void rejectsMalformedResponse() {
         assertThrows(BizException.class, () -> transport.parse("<html>502 Bad Gateway</html>"));
+    }
+
+    @Test
+    @DisplayName("真实 HTTP 调用：发送服务令牌，并按小写维度契约提交请求")
+    void sendsTokenAndContractBody() throws Exception {
+        AtomicReference<String> receivedToken = new AtomicReference<>();
+        AtomicReference<String> receivedBody = new AtomicReference<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext(
+                "/api/v1/evaluations",
+                exchange -> {
+                    receivedToken.set(
+                            exchange.getRequestHeaders().getFirst(EvaluationServiceHeaders.TOKEN));
+                    receivedBody.set(
+                            new String(
+                                    exchange.getRequestBody().readAllBytes(),
+                                    StandardCharsets.UTF_8));
+                    byte[] response =
+                            ("{\"totalScore\":88,\"dimensions\":[{\"key\":\"content\","
+                                            + "\"name\":\"教学内容\",\"score\":88,\"weight\":25}],"
+                                            + "\"issues\":[],\"evaluators\":[\"RULE\"]}")
+                                    .getBytes(StandardCharsets.UTF_8);
+                    exchange.getResponseHeaders().set("Content-Type", "application/json");
+                    exchange.sendResponseHeaders(200, response.length);
+                    exchange.getResponseBody().write(response);
+                    exchange.close();
+                });
+        server.start();
+        try {
+            EvaluateRemoteProperties properties = new EvaluateRemoteProperties();
+            properties.setEnabled(true);
+            properties.setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
+            properties.setToken("service-secret");
+            HttpEvaluationTransport httpTransport =
+                    new HttpEvaluationTransport(
+                            properties,
+                            new ObjectMapper()
+                                    .configure(
+                                            DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
+                                            false));
+
+            EvaluationResult result =
+                    httpTransport.evaluate(
+                            TrialContext.builder()
+                                    .taskId(3L)
+                                    .scriptText("[导入]同学们好")
+                                    .dimensionWeights(Map.of(Dimension.CONTENT, 60))
+                                    .build());
+
+            assertEquals("service-secret", receivedToken.get());
+            assertTrue(receivedBody.get().contains("\"content\":60"));
+            assertEquals(88.0, result.getTotalScore(), 0.01);
+        } finally {
+            server.stop(0);
+        }
     }
 }

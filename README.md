@@ -1,7 +1,7 @@
 # 师范专业 AI 试讲台系统
 
 > 软件工程课程设计 · 2024 级 · 选题：**师范专业 AI 试讲台系统**
-> 当前工作区：迭代 0~3 核心业务闭环、迭代 4 达标证书/虚拟课堂/音视频上传回放、系统日志中心已落地 · 单元测试 **228/228** 通过 · 日志可靠写入（Redis Streams）、本地 SenseVoice ASR 转写、**音视频上传/回放 + ASR 接入试讲评测 + 显式重评测**与 **LlmEvaluator 可选语义评测**已落地 · 迭代 4 已全部完成 · 迭代 5 小组训练、教姿教态客观分析管线、薄弱项推荐、教师语音点评、认证状态 Redis 缓存、直播观摩、令牌版本、远程评测客户端与 H5 响应式适配已落地 · 课堂讲解实时评测（实时语音 + MediaPipe 姿态）已落库并写回正式试讲报告，虚拟课堂行为汇总/薄弱项题库匹配/评分细则模板导入/资源附件上传下载已补齐 · **板书字迹整洁度分析、逐句建议与语音示范、薄弱项站内推送已补齐**
+> 当前工作区：迭代 0~3 核心业务闭环、迭代 4 达标证书/虚拟课堂/音视频上传回放、系统日志中心已落地 · 根工程单元测试 **232/232** + 独立评测服务 **4/4** 通过 · 日志可靠写入（Redis Streams）、本地 SenseVoice ASR 转写、**音视频上传/回放 + ASR 接入试讲评测 + 显式重评测**与 **LlmEvaluator 可选语义评测**已落地 · 迭代 4 已全部完成 · 迭代 5 小组训练、教姿教态客观分析管线、薄弱项推荐、教师语音点评、认证状态 Redis 缓存、直播观摩、令牌版本、远程评测客户端、**独立评测服务 evaluation-service** 与 H5 响应式适配已落地 · 课堂讲解实时评测（实时语音 + MediaPipe 姿态）已落库并写回正式试讲报告，虚拟课堂行为汇总/薄弱项题库匹配/评分细则模板导入/资源附件上传下载已补齐 · **板书字迹整洁度分析、逐句建议与语音示范、薄弱项站内推送已补齐**
 
 面向师范类专业学生的 AI 虚拟试讲训练与考核平台：用虚拟学生 + AI 多维度评测替代/辅助真实课堂试讲，
 覆盖课前磨课、技能训练、教学评价、达标认证全流程。适用场景：微格教学、教师资格证面试训练、
@@ -142,7 +142,9 @@ npm run dev
 ## 常用命令
 
 ```bash
-mvn test                # 运行单元测试（当前 228/228，含接口契约）
+mvn test                # 运行单元测试（根工程当前 232/232，含接口契约）
+mvn -f evaluation-service/pom.xml verify   # 独立评测服务测试与打包
+mvn -f evaluation-service/pom.xml spotless:check   # 评测服务格式检查（CI 使用）
 cd frontend && npm run build   # 前端类型检查 + 生产构建
 mvn package             # 打包可执行 jar
 mvn spotless:apply      # 提交前格式化代码（必做）
@@ -174,6 +176,10 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 │   ├── server.js                  # /health 与 /transcribe（Bearer 鉴权）
 │   ├── download-models.ps1        # 下载/校验 SenseVoice int8 + Silero VAD
 │   └── start-asr.ps1              # 启动 sidecar
+├── evaluation-service/            # 独立评测服务（微服务拆分阶段 1，Spring Boot 8081，无业务库）
+│   ├── pom.xml                    # 独立 Maven 模块，复用根工程 evaluate/asr/storage 源码
+│   ├── src/main/java/com/example/evaluationservice/  # 评测 HTTP 接口、令牌过滤器、独立启动类
+│   └── README.md                  # 启动、令牌与共享存储联调说明
 ├── deploy/redis/                  # 项目专用 Redis 6380 配置（AOF always）
 ├── scripts/                       # start-redis.ps1 / stop-redis.ps1
 ├── frontend/                      # Vue 3 前端（认证 + 班级/任务/试讲/报告/题库/批阅/统计 + 管理员日志）
@@ -250,7 +256,7 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 | **直播观摩接入点**（迭代 5，2026-12-08） | ✅ 完成（`GET /api/v1/trials/{id}/live`：SRS RTMP 推流地址仅本人、HLS 观看地址给教师；`app.live.enabled=false` 时返回 `available=false` 并降级为回放 + 文字点评；部署见《直播接入方案》） |
 | **改密后旧令牌失效**（安全加固，2026-12-08） | ✅ 完成（`sys_user.token_version` + JWT claim `tv`，过滤器每请求比对，改密/重置密码即 401；V14 迁移） |
 | **H5 响应式适配**（迭代 5，2026-12-08） | ✅ 完成（统一 sm≤640 / md≤900 / lg≤1200；18/18 页面 + 关键组件适配，13 处表格滚动容器，弹窗/抽屉宽度兜底，窄屏 320/375/900 无横向溢出） |
-| **评测调用抽象 + 远程评测（微服务阶段 0/2）**（迭代 5，2026-12-08） | ✅ 完成（`EvaluationClient`：本地实现默认、`RemoteEvaluationClient` 远程调用 + 超时 + **失败自动回退本地规则评测**；`app.evaluate.remote.*` 开关；`HttpEvaluationTransport` 契约与解析单测） |
+| **评测调用抽象 + 独立评测服务（微服务阶段 0/1/2）**（迭代 5，2026-12-20） | ✅ 完成（`EvaluationClient` 本地实现默认、`RemoteEvaluationClient` 远程调用 + 超时 + **失败自动回退本地规则评测**；`app.evaluate.remote.*` 开关；`evaluation-service` 独立模块暴露 `POST /api/v1/evaluations`，不连业务库、支持 `X-Evaluation-Token` 与 `/actuator/health`；修复 `app.evaluate.remote` YAML 前缀错位，新增真实 HTTP 令牌/小写维度契约测试） |
 | **试讲音视频上传与回放**（迭代 5，2026-12-08） | ✅ 完成（`POST /api/v1/trials/{id}/media` 上传、`GET .../media/{kind}` 鉴权播放；扩展名白名单 + 音频 20MB / 视频 200MB + 路径穿越防护；`Trials.vue` 音视频抽屉） |
 | **媒体下载与账号治理缺陷修复**（2026-12-16） | ✅ 完成（`MediaStreamWriter` + `HttpRangeSupport`：音视频/语音点评/资源附件统一下载出口，支持 200/206/416 与 `Accept-Ranges`，`Content-Disposition` 按 UTF-8 编码中文名并加 `nosniff`；新增 `POST /users/{id}/restore` 恢复逻辑删除用户、`includeDeleted` 分页；`clazz:read` 补授学生并由 `ClazzController` 真正校验（V18 增量脚本）；CORS 白名单抽为 `app.cors.allowed-origin-patterns` 可配） |
 | **端内录制 + 画中画合成**（迭代 5 补全，2026-12-16） | ✅ 完成（`TrialRecorder.vue`：摄像头 + 麦克风采集，canvas 合成「人像小窗 / 左右分屏 / 仅人像 / 仅屏幕」四布局，支持屏幕共享与板书白板，MediaRecorder 输出 WebM、10 分钟上限、上传进度与失败重试；`TrialSubmit.vue` 提供「上传文件 / 在线录制」双路径；需 HTTPS 或 localhost，Safari 请走文件上传） |
@@ -274,7 +280,7 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 | **统计分析与成绩导出**（迭代 3） | ✅ 完成（班级看板、维度均分、排行榜、学生进步曲线、全局统计、Excel 导出 + `Stats.vue`） |
 | **达标证书**（迭代 4） | ✅ 完成（评测维度 ≥85 自动颁发；HTML 证书生成与下载；`Certificates.vue`） |
 | **虚拟课堂**（迭代 4） | ✅ 完成（`classroom_session` / `student_behavior_event` + WebSocket 事件流 + `Classroom.vue` 座位网格） |
-| 迭代 5 | 🔶 小组训练、音视频上传回放 + ASR 评测与显式重评测、教姿教态客观分析管线、薄弱项推荐与教师语音点评已完成（关键点服务待部署，未接入时按自评回退）；直播接入点已实现、微服务拆分蓝图与远程评测客户端已完成；SRS 部署与远程评测服务待实施 |
+| 迭代 5 | 🔶 小组训练、音视频上传回放 + ASR 评测与显式重评测、教姿教态客观分析管线、薄弱项推荐与教师语音点评已完成（关键点服务待部署，未接入时按自评回退）；直播接入点已实现、微服务拆分蓝图与远程评测客户端已完成；**独立评测服务 evaluation-service 已完成并接入远程评测客户端**；SRS 部署、Gateway+Nacos 与数据库拆分待实施 |
 
 > 日志切面覆盖 `com.example.module..controller..` 下的全部接口，新增模块无需单独埋点；
 > 日志查询与导出共用同一套筛选条件，导出自动包含新模块产生的日志。
@@ -383,7 +389,7 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
   + `LlmEvaluator` 8 项、`PostureEvaluator` 13 项、`PostureMetrics` 与 `WeaknessAdvisor` 11 项、
   `WeaknessQuestionMatcher` 3 项（薄弱维度题型映射、单维度限额与补足、空输入）；
   另加证书规则 3 项、虚拟课堂脚本 3 项、日志 13 项（分区/脱敏/编解码/导出冒烟等）、
-  存储 9 项（白名单/体积上限/路径穿越/资源附件白名单）、存储转码 9 项（产物路径/降级/跳过条件/本地写入）、媒体存储 2 项（扩展名/Content-Type）、小组任务可见性 2 项、令牌版本校验 2 项、缓存 7 项、直播 3 项、远程评测客户端 5 项、语音点评媒体存储 1 项、日志异步管道 4 项、课堂讲解实时评测 5 项（含持久化幂等）、板书图像分析 3 项、板书评测器 4 项、逐句建议 5 项、薄弱项通知 2 项等；全项目当前 **228 项测试**通过
+  存储 9 项（白名单/体积上限/路径穿越/资源附件白名单）、存储转码 9 项（产物路径/降级/跳过条件/本地写入）、媒体存储 2 项（扩展名/Content-Type）、小组任务可见性 2 项、令牌版本校验 2 项、缓存 7 项、直播 3 项、远程评测客户端 6 项（含真实 HTTP 令牌/小写维度契约）、维度 JSON 契约 2 项、远程评测配置前缀 1 项、语音点评媒体存储 1 项、日志异步管道 4 项、课堂讲解实时评测 5 项（含持久化幂等）、板书图像分析 3 项、板书评测器 4 项、逐句建议 5 项、薄弱项通知 2 项等；根工程 **232 项** + 独立 `evaluation-service` **4 项**测试全部通过
 
 > `RuleEvaluator`、`AsrEvaluator`、`VolumeEvaluator`、`LlmEvaluator` 已落地；`PostureEvaluator`
 > 已实现关键点客观分析管线，未配置关键点服务时按自评量表回退，视频关键点服务待部署。
@@ -420,7 +426,7 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 | 迭代 2：核心闭环 | 任务发布、试讲提交、RuleEvaluator、评测报告 + 雷达图 | ✅ 已完成（2026-11-29；规则评测五维 + 报告雷达图） |
 | 迭代 3：支撑功能 | 题库资源、教师批阅、班级看板、Excel 导出、排行榜、进步曲线 | ✅ 已完成（2026-11-29；含日志导出） |
 | 迭代 4：增强（可选） | 虚拟课堂简版（WebSocket 事件流）、音视频上传、达标证书、LlmEvaluator 接入 | ✅ 已完成（达标证书 + 虚拟课堂 2026-11-29；音视频上传/回放 + ASR 评测、LlmEvaluator 2026-12-08） |
-| 迭代 5：AI 音视频评测与延后项（尽力） | 小组训练、音视频上传/回放 + ASR 评测、姿态分析、直播（SRS/HLS）、微服务最小拆分 | 🟡 **小组训练、音视频上传回放 + ASR 评测与显式重评测已完成（2026-12-08）**；教姿教态客观分析管线与薄弱项推荐已完成（关键点服务待接入，未接入时按自评回退）；直播接入点已实现、微服务拆分蓝图与远程评测客户端已完成；SRS 部署与远程评测服务待实施 |
+| 迭代 5：AI 音视频评测与延后项（尽力） | 小组训练、音视频上传/回放 + ASR 评测、姿态分析、直播（SRS/HLS）、微服务最小拆分 | 🟡 **小组训练、音视频上传回放 + ASR 评测与显式重评测已完成（2026-12-08）**；教姿教态客观分析管线与薄弱项推荐已完成（关键点服务待接入，未接入时按自评回退）；直播接入点已实现、微服务拆分蓝图、远程评测客户端与**独立 evaluation-service（2026-12-20）**已完成；SRS 部署与网关/Nacos 待实施 |
 
 每个迭代执行：设计 → 编码 → JUnit 单测 → 演示记录（截图） → 合并 `develop` + 打 tag。
 

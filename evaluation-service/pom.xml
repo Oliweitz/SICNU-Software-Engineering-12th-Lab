@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <!--
+    独立评测服务（微服务拆分阶段 1）。
+    复用根工程 src/main/java 下的 evaluate / asr / storage 包，但不依赖根 JAR：
+    build-helper 将根工程源码目录加入编译源，compiler includes 只挑选评测服务需要的类。
+    这样既保持评测算法只有一份实现，又能把服务单独打包、独立部署和水平扩容。
+  -->
+  <parent>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-parent</artifactId>
+    <version>3.5.16</version>
+    <relativePath/>
+  </parent>
+
+  <groupId>com.example</groupId>
+  <artifactId>evaluation-service</artifactId>
+  <version>0.1.0-SNAPSHOT</version>
+  <name>evaluation-service</name>
+  <description>AI 试讲台独立评测服务（无业务库、可单独部署）</description>
+  <packaging>jar</packaging>
+
+  <properties>
+    <java.version>17</java.version>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <lombok.version>1.18.48</lombok.version>
+    <minio.version>8.5.17</minio.version>
+    <spotless.version>2.44.5</spotless.version>
+    <google-java-format.version>1.25.0</google-java-format.version>
+    <build-helper.version>3.6.0</build-helper.version>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-web</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-actuator</artifactId>
+    </dependency>
+    <!-- StorageService 的 MinIO 实现被复用；storage.type=local 时不会创建该 Bean -->
+    <dependency>
+      <groupId>io.minio</groupId>
+      <artifactId>minio</artifactId>
+      <version>${minio.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.projectlombok</groupId>
+      <artifactId>lombok</artifactId>
+      <version>${lombok.version}</version>
+      <optional>true</optional>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>build-helper-maven-plugin</artifactId>
+        <version>${build-helper.version}</version>
+        <executions>
+          <execution>
+            <id>add-monolith-evaluate-sources</id>
+            <phase>generate-sources</phase>
+            <goals>
+              <goal>add-source</goal>
+            </goals>
+            <configuration>
+              <sources>
+                <source>${project.basedir}/../src/main/java</source>
+              </sources>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <configuration>
+          <proc>full</proc>
+          <!-- JDK 23+ 下显式开启注解处理，否则 Lombok 会静默失效 -->
+          <includes>
+            <include>com/example/evaluationservice/**/*.java</include>
+            <include>com/example/evaluationservice/*.java</include>
+            <include>com/example/module/evaluate/**/*.java</include>
+            <include>com/example/module/evaluate/*.java</include>
+            <include>com/example/module/asr/client/**/*.java</include>
+            <include>com/example/module/asr/config/**/*.java</include>
+            <include>com/example/module/asr/dto/**/*.java</include>
+            <include>com/example/common/BizException.java</include>
+            <include>com/example/common/Result.java</include>
+            <include>com/example/common/ResultCode.java</include>
+            <include>com/example/common/storage/**/*.java</include>
+            <include>com/example/common/storage/*.java</include>
+          </includes>
+        </configuration>
+      </plugin>
+
+      <plugin>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
+        <configuration>
+          <mainClass>com.example.evaluationservice.EvaluationServiceApplication</mainClass>
+        </configuration>
+      </plugin>
+
+      <plugin>
+        <groupId>com.diffplug.spotless</groupId>
+        <artifactId>spotless-maven-plugin</artifactId>
+        <version>${spotless.version}</version>
+        <configuration>
+          <java>
+            <includes>
+              <include>src/main/java/**/*.java</include>
+              <include>src/test/java/**/*.java</include>
+            </includes>
+            <googleJavaFormat>
+              <version>${google-java-format.version}</version>
+              <style>AOSP</style>
+            </googleJavaFormat>
+            <removeUnusedImports/>
+          </java>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>
