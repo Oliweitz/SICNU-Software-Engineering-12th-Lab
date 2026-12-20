@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.example.common.storage.StorageService;
 import com.example.module.asr.config.AsrProperties;
 import com.example.module.evaluate.EvaluationResult;
 import com.example.module.evaluate.TrialContext;
@@ -22,36 +21,10 @@ class AsrEvaluatorTest {
 
     private final AsrProperties properties = new AsrProperties();
 
-    private final StorageService storageService =
-            new StorageService() {
-                @Override
-                public com.example.common.storage.StoredFile store(
-                        com.example.common.storage.MediaKind kind,
-                        String category,
-                        org.springframework.web.multipart.MultipartFile file) {
-                    throw new UnsupportedOperationException("本用例不应触发上传");
-                }
-
-                @Override
-                public java.nio.file.Path locate(String relativePath) {
-                    throw new UnsupportedOperationException("本用例不应触发文件读取");
-                }
-
-                @Override
-                public byte[] read(String relativePath) {
-                    throw new UnsupportedOperationException("本用例不应触发文件读取");
-                }
-
-                @Override
-                public boolean delete(String relativePath) {
-                    return false;
-                }
-            };
-
     @Test
     @DisplayName("未上传音频：不产出普通话分（返回 null，由引擎按剩余权重归一化）")
     void returnsNullWhenNoAudio() {
-        AsrEvaluator evaluator = new AsrEvaluator(null, storageService, properties);
+        AsrEvaluator evaluator = new AsrEvaluator(properties);
 
         TrialContext context =
                 TrialContext.builder().taskId(1L).scriptText("同学们好，今天我们来学习分数的初步认识。").build();
@@ -63,7 +36,7 @@ class AsrEvaluatorTest {
     @DisplayName("ASR 全局关闭：即使有音频也不产出普通话分")
     void returnsNullWhenAsrDisabled() {
         properties.setEnabled(false);
-        AsrEvaluator evaluator = new AsrEvaluator(null, storageService, properties);
+        AsrEvaluator evaluator = new AsrEvaluator(properties);
 
         TrialContext context =
                 TrialContext.builder()
@@ -76,41 +49,16 @@ class AsrEvaluatorTest {
     }
 
     @Test
-    @DisplayName("非 WAV 音频：不产出普通话分，但写入 asrNote 说明未做语音识别")
-    void nonWavAudioReturnsNote() {
-        byte[] mp3 = new byte[] {0x49, 0x44, 0x33, 0x03, 0x00, 0x00};
-        StorageService nonWavStorage =
-                new StorageService() {
-                    @Override
-                    public com.example.common.storage.StoredFile store(
-                            com.example.common.storage.MediaKind kind,
-                            String category,
-                            org.springframework.web.multipart.MultipartFile file) {
-                        throw new UnsupportedOperationException("本用例不应触发上传");
-                    }
-
-                    @Override
-                    public java.nio.file.Path locate(String relativePath) {
-                        throw new UnsupportedOperationException("本用例不应触发文件定位");
-                    }
-
-                    @Override
-                    public byte[] read(String relativePath) {
-                        return mp3;
-                    }
-
-                    @Override
-                    public boolean delete(String relativePath) {
-                        return false;
-                    }
-                };
-        AsrEvaluator evaluator = new AsrEvaluator(null, nonWavStorage, properties);
+    @DisplayName("ASR 后台执行中：不读取文件、不重复调用 sidecar，只写入处理说明")
+    void runningTaskReturnsNote() {
+        AsrEvaluator evaluator = new AsrEvaluator(properties);
 
         TrialContext context =
                 TrialContext.builder()
                         .taskId(1L)
                         .scriptText("同学们好，今天我们来学习分数的初步认识。请同学们观察黑板上的图形并说一说。")
                         .audioPath("trial-media/2026-12/demo.mp3")
+                        .asrTaskStatus("RUNNING")
                         .build();
 
         EvaluationResult result = evaluator.evaluate(context);
@@ -118,7 +66,53 @@ class AsrEvaluatorTest {
         assertNotNull(result);
         assertTrue(result.getDimensions() == null || result.getDimensions().isEmpty());
         String note = String.valueOf(result.getMediaAnalysis().get("asrNote"));
-        assertTrue(note.contains("WAV"), note);
+        assertTrue(note.contains("后台处理"), note);
+    }
+
+    @Test
+    @DisplayName("直接消费当前音频的异步转写与元数据，计算 CER 和普通话分")
+    void consumesPersistedTranscript() {
+        AsrEvaluator evaluator = new AsrEvaluator(properties);
+        String script = "同学们好，今天我们来学习分数的初步认识。请同学们观察黑板上的图形并说一说。";
+        TrialContext context =
+                TrialContext.builder()
+                        .taskId(1L)
+                        .scriptText(script)
+                        .audioPath("trial-media/2026-12/demo.wav")
+                        .asrTranscript(script)
+                        .asrAudioSeconds(12.5)
+                        .asrInferenceSeconds(1.25)
+                        .asrLanguage("zh")
+                        .asrTaskStatus("SUCCEEDED")
+                        .build();
+
+        EvaluationResult result = evaluator.evaluate(context);
+
+        assertEquals(1, result.getDimensions().size());
+        assertEquals(95, result.getDimensions().get(0).getScore());
+        assertEquals(0.0, result.getMediaAnalysis().get("cer"));
+        assertEquals(12.5, result.getMediaAnalysis().get("audioSeconds"));
+        assertEquals(1.25, result.getMediaAnalysis().get("inferenceSeconds"));
+    }
+
+    @Test
+    @DisplayName("ASR 失败：保留具体错误提示，不影响其他维度")
+    void failedTaskReturnsErrorNote() {
+        AsrEvaluator evaluator = new AsrEvaluator(properties);
+        TrialContext context =
+                TrialContext.builder()
+                        .taskId(1L)
+                        .scriptText("同学们好，今天我们来学习分数的初步认识。请同学们观察黑板上的图形并说一说。")
+                        .audioPath("trial-media/2026-12/demo.wav")
+                        .asrTaskStatus("FAILED")
+                        .asrError("sidecar 不可用")
+                        .build();
+
+        EvaluationResult result = evaluator.evaluate(context);
+
+        assertTrue(result.getDimensions().isEmpty());
+        assertTrue(
+                String.valueOf(result.getMediaAnalysis().get("asrNote")).contains("sidecar 不可用"));
     }
 
     @Test
@@ -136,7 +130,7 @@ class AsrEvaluatorTest {
     @Test
     @DisplayName("贡献契约：教学表达维度内权重 40（与规则分 60 加权合并）")
     void contributionWeight() {
-        AsrEvaluator evaluator = new AsrEvaluator(null, storageService, properties);
+        AsrEvaluator evaluator = new AsrEvaluator(properties);
 
         assertEquals(
                 40,

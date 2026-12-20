@@ -1,8 +1,8 @@
 # 本地 ASR 接入指南（SenseVoice）
 
 > 适用版本：2026-12-08 起。提供两处入口：① 独立的「WAV → 文本」接口 `POST /api/v1/asr/transcribe`；
-> ② **已接入试讲评测链路**——学生上传试讲音视频后调用 `POST /api/v1/trials/{id}/re-evaluate`，
-> 由 `AsrEvaluator` 转写 → 计算字错率 CER → 计入「教学表达」维度（权重 40）。见技术方案 §6.4。
+> ② **已接入试讲异步评测链路（V22）**——学生上传音频后调用 `POST /api/v1/trials/{id}/asr-task`，
+> 后台任务完成转写并自动重评测；前端轮询 `GET /api/v1/trials/{id}/asr-task`，由 `AsrEvaluator` 计算字错率 CER 并计入「教学表达」维度（权重 40）。见技术方案 §6.4。
 > 模型权重不提交仓库（`asr-service/models/` 已 gitignore），首次使用需下载。
 
 ## 1. 架构
@@ -144,12 +144,13 @@ $s.Dispose()
 
 ## 6. 已知限制与后续
 
-- 只接受 16kHz WAV；浏览器录音默认 44.1/48kHz，前端接入时需转码或使用 AudioWorklet 重采样（非 WAV 上传时只保存文件、评测回退纯文本分）。
+- 独立 `/asr/transcribe` 接口只接受 16kHz WAV；试讲音频上传支持其他白名单格式，服务端会先异步转码，ASR 任务最多等待 `app.asr.audio-ready-timeout`（默认 90 秒），超时后可重试。
 - 仅 CPU 推理；int8 模型约 239MB，运行内存通常 1GB+。
-- **评测链路已接入**（2026-12-08）：
+- **评测链路已接入，2026-12-20 起改为异步任务（V22）**：
   1. 音频上传/存储已实现（`common/storage`，`POST /api/v1/trials/{id}/media?kind=audio`）；
-  2. 评测时由 `AsrEvaluator` 读取 `trial.audio_path` → 转写 → `CerCalculator` 计算字错率 → 教学表达维度权重 40；
+  2. `AsrTaskRunner` 等待 WAV → 转写并保存 `asr_task` → 自动重评测；`AsrEvaluator` 只消费当前音频绑定的文本并计算 CER → 教学表达维度权重 40；
   3. 转写文本、CER、音频时长落入 `evaluation_report.media_analysis_json`，`evaluator_type` 记 `ASR`/`HYBRID`；
-     sidecar 不可用时自动退化为纯文本分（不报错）。
-  4. 后续可补：置信度/通顺度加权、逐句对齐（当前按整篇 CER）、多段音频拼接。
+     sidecar 不可用时任务标为 `FAILED`，保留已有报告，学生可在报告页查看原因并重试；
+  4. 相同音频重复发起会复用任务；报告刷新失败会保留文本，重试不重复转写；重启后自动恢复未结束任务；
+  5. 后续可补：置信度/通顺度加权、逐句对齐（当前按整篇 CER）、多段音频拼接。
 - 模型权重不提交仓库；换机器需重新执行 `npm run download-models`。

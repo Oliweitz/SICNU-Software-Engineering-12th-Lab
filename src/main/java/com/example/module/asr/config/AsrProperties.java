@@ -23,6 +23,9 @@ public class AsrProperties {
     /** 单次转写超时 */
     private Duration timeout = Duration.ofSeconds(30);
 
+    /** 非 WAV 音频等待 FFmpeg 派生产物的最长时间；超时后任务失败并可重试 */
+    private Duration audioReadyTimeout = Duration.ofSeconds(90);
+
     /** 允许上传的最大音频字节数 */
     private long maxBytes = 10L * 1024 * 1024;
 

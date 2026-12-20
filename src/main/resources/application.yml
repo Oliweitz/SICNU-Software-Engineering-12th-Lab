@@ -263,6 +263,8 @@ app:
     base-url: ${ASR_BASE_URL:http://127.0.0.1:8765}
     token: ${ASR_TOKEN:}
     timeout: ${ASR_TIMEOUT:30s}
+    # 非 WAV 上传后等待异步转码的最长时间；超时任务会标记失败，可在转码完成后重试
+    audio-ready-timeout: ${ASR_AUDIO_READY_TIMEOUT:90s}
     max-bytes: ${ASR_MAX_BYTES:10485760}
     # 识别语言：SenseVoice 支持 zh/en/yue/ja/ko，普通话评测用 zh
     language: ${ASR_LANGUAGE:zh}

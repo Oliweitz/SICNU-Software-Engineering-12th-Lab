@@ -49,15 +49,22 @@ public interface TrialService {
     TrialMediaFile loadMedia(Long trialId, String kind, LoginUser current);
 
     /**
-     * 重新评测：把已上传的音视频纳入评测后重新生成报告（本人或管理员触发）
+     * 重新评测：把已上传的视频、板书或已完成的 ASR 结果纳入报告（本人或管理员触发）
      *
-     * <p>对应技术方案 §6.4 的技术债决策——慢评测不阻塞提交接口，改为**显式重评测接口**触发。
+     * <p>该接口不调用慢 ASR sidecar；语音识别通过独立异步任务触发并在完成后自动重评测。
      *
      * @param trialId 试讲 id
      * @param current 当前用户
      * @return 重新生成的评测报告
      */
     ReportVO reEvaluate(Long trialId, LoginUser current);
+
+    /**
+     * ASR 后台任务完成后的内部重评测，不读取 Web 登录上下文。
+     *
+     * <p>仅供受信任的服务端任务执行器调用；Controller 不得直接暴露该入口。
+     */
+    ReportVO reEvaluateInternal(Long trialId);
 
     /**
      * 保存浏览器端提取的视频姿态关键点帧并重新评测（本人或管理员触发）

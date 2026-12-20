@@ -52,7 +52,7 @@ public class ReportVO {
     /** 语音识别字错率（0~1，未识别时为 null） */
     private Double asrCer;
 
-    /** 未进行语音识别时的原因说明（如音频非 WAV、ASR 服务不可用等） */
+    /** 未产出语音识别分时的原因说明（如任务处理中、识别失败、无有效语音等） */
     private String asrNote;
 
     /** 音量客观分析摘要（来自 media_analysis_json.volume，未上传音频或格式不支持时为 null） */

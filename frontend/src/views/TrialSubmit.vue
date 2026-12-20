@@ -7,7 +7,7 @@ import PageHeader from '../components/PageHeader.vue'
 import TrialRecorder from '../components/TrialRecorder.vue'
 import { useAuthStore } from '../stores/auth'
 import { getTask, type Task } from '../api/task'
-import { reEvaluateTrial, submitTrial, uploadTrialMedia } from '../api/trial'
+import { reEvaluateTrial, startAsrTask, submitTrial, uploadTrialMedia } from '../api/trial'
 import { listDictItems, toLabelMap, type DictItem } from '../api/dict'
 
 /** TrialRecorder 通过 defineExpose 暴露的方法（*.vue 模块声明在 tsc 下只有通用组件类型） */
@@ -65,12 +65,6 @@ const canSubmit = computed(
 
 const knowledgePoints = computed(() => task.value?.rubric?.knowledgePoints ?? [])
 
-/** 语音识别 sidecar 只接受 WAV，其他音频仅保存回放 */
-const audioIsWav = computed(() => {
-  const file = audioFile.value
-  return file ? /\.wav$/i.test(file.name) : null
-})
-
 const submitDescription = computed(() =>
   task.value
     ? `${task.value.clazzName} · ${task.value.durationMinutes} 分钟 · 提交后立即生成评测报告。请使用 [导入] [新授] [练习] [小结] [作业] 标记环节，用 [板书] 标记板书内容。`
@@ -124,10 +118,13 @@ async function submit() {
     })
     const failed: string[] = []
     let uploaded = false
+    let audioUploaded = false
+    let asrStarted = false
     if (audioFile.value) {
       try {
         await uploadTrialMedia(report.trialId, 'audio', audioFile.value)
         uploaded = true
+        audioUploaded = true
       } catch {
         failed.push('音频')
       }
@@ -153,9 +150,17 @@ async function submit() {
       }
     }
     recordTrialId.value = report.trialId
-    if (uploaded) {
+    if (audioUploaded) {
       try {
-        // 上传本身只落文件；显式重评测把音视频（ASR/姿态）纳入报告
+        // ASR 在独立后台任务中执行；完成后由后端自动重评测，前端不重复调用同步接口。
+        await startAsrTask(report.trialId)
+        asrStarted = true
+      } catch {
+        failed.push('语音识别')
+      }
+    } else if (uploaded) {
+      try {
+        // 仅上传视频时仍走同步重评测；ASR 已不再阻塞该接口。
         await reEvaluateTrial(report.trialId)
       } catch {
         failed.push('重新评测')
@@ -163,12 +168,10 @@ async function submit() {
     }
     if (failed.length > 0) {
       ElMessage.warning(`试讲已提交，但${failed.join('、')}失败，报告仍可查看`)
+    } else if (asrStarted) {
+      ElMessage.success('试讲与媒体上传完成，语音识别正在后台处理，报告会自动更新')
     } else if (uploaded) {
-      ElMessage.success(
-        audioIsWav.value === false
-          ? '试讲已提交，音视频已上传并完成评测（非 WAV 音频仅用于回放，未做语音识别）'
-          : '试讲已提交，音视频已上传并完成评测',
-      )
+      ElMessage.success('试讲已提交，视频已上传并完成评测')
     } else {
       ElMessage.success('试讲已提交，AI 评测完成')
     }
@@ -181,9 +184,6 @@ async function submit() {
 function onAudioPick(event: Event) {
   const input = event.target as HTMLInputElement
   audioFile.value = input.files?.[0] ?? null
-  if (audioFile.value && !/\.wav$/i.test(audioFile.value.name)) {
-    ElMessage.warning('语音识别仅支持 16kHz WAV 音频；该文件将只保存用于回放，不参与语音识别')
-  }
 }
 
 function onVideoPick(event: Event) {
@@ -359,10 +359,7 @@ onMounted(async () => {
                 </label>
               </div>
               <p class="hint">
-                语音识别仅支持 16kHz / 16bit / 单声道 WAV 音频，上传后会自动比对试讲稿并把普通话表现计入教学表达维度；MP3、M4A 等其他格式仅保存用于回放，不参与语音识别（报告页会提示原因）。
-              </p>
-              <p v-if="audioIsWav === false" class="hint warning-hint">
-                当前音频「{{ audioFile?.name }}」不是 WAV，将只保存回放、不做语音识别。
+                上传音频后会启动后台语音识别，自动比对试讲稿并把普通话表现计入教学表达维度；WAV 可直接识别，MP3、M4A 等格式会先由 FFmpeg 转为 16kHz 单声道 WAV，处理期间可正常查看报告。
               </p>
             </template>
             <template v-else>

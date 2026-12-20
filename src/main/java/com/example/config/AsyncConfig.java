@@ -20,7 +20,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
  * <ul>
  *   <li>TaskDecorator 把提交线程的 MDC（TraceId）带进异步线程，日志中心与文件日志可串联；
  *   <li>应用关闭时等待任务排空（最多 30 秒）；
- *   <li>队列满时回退到调用线程执行，绝不静默丢弃待处理任务。
+ *   <li>日志队列满时回退到调用线程执行；转码与 ASR 队列满时明确拒绝并记录状态，不阻塞 Web 请求线程。
  * </ul>
  */
 @Configuration
@@ -59,6 +59,22 @@ public class AsyncConfig {
         executor.setThreadNamePrefix("media-transcode-");
         executor.setTaskDecorator(new MdcTaskDecorator());
         // 转码属于可丢弃的增强任务：队列满时直接拒绝，由调用方记录日志并跳过
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.AbortPolicy());
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(30);
+        executor.initialize();
+        return executor;
+    }
+
+    /** ASR 独立线程池：语音转写可能耗时数十秒，不能占用 Web 请求线程或其他异步任务线程。 队列满时由调度器把任务标为 FAILED，用户可稍后重试，绝不在调用线程同步执行。 */
+    @Bean("asrExecutor")
+    public Executor asrExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(2);
+        executor.setQueueCapacity(50);
+        executor.setThreadNamePrefix("asr-task-");
+        executor.setTaskDecorator(new MdcTaskDecorator());
         executor.setRejectedExecutionHandler(new ThreadPoolExecutor.AbortPolicy());
         executor.setWaitForTasksToCompleteOnShutdown(true);
         executor.setAwaitTerminationSeconds(30);

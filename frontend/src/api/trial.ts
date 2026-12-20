@@ -158,6 +158,25 @@ export interface TrialDetail {
 
 export type TrialMediaKind = 'audio' | 'video' | 'board'
 
+export type AsrTaskStatus = 'PENDING' | 'RUNNING' | 'SUCCEEDED' | 'FAILED'
+
+/** 当前音频的最近一次 ASR 异步任务 */
+export interface AsrTask {
+  id: number
+  trialId: number
+  status: AsrTaskStatus
+  transcriptText?: string | null
+  audioSeconds?: number | null
+  inferenceSeconds?: number | null
+  language?: string | null
+  errorMessage?: string | null
+  reportRefreshed: boolean
+  attempts: number
+  createdAt: string
+  startedAt?: string | null
+  finishedAt?: string | null
+}
+
 /** 试讲音视频元信息（POST /trials/{id}/media 返回） */
 export interface TrialMedia {
   trialId: number
@@ -364,6 +383,20 @@ export async function fetchTrialMediaBlob(
 export async function reEvaluateTrial(trialId: number): Promise<Report> {
   const response = await http.post<ApiResult<Report>>(`/trials/${trialId}/re-evaluate`, null, {
     timeout: MEDIA_TIMEOUT,
+  })
+  return response.data.data
+}
+
+/** 为当前音频创建 ASR 任务；等待中、执行中或已成功的相同任务会幂等复用。 */
+export async function startAsrTask(trialId: number): Promise<AsrTask> {
+  const response = await http.post<ApiResult<AsrTask>>(`/trials/${trialId}/asr-task`)
+  return response.data.data
+}
+
+/** 查询当前音频的最新 ASR 任务；尚未创建时 data 为 null。 */
+export async function getAsrTask(trialId: number): Promise<AsrTask | null> {
+  const response = await http.get<ApiResult<AsrTask | null>>(`/trials/${trialId}/asr-task`, {
+    silent: true,
   })
   return response.data.data
 }
