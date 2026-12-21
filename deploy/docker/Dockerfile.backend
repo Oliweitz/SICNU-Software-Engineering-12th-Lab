@@ -1,0 +1,22 @@
+# 后端镜像：多阶段构建（Maven 编译打包 → 精简 JRE 运行，非 root 用户）
+# 构建上下文为仓库根目录；docker-compose.yml 已配置 build.context=.
+FROM docker.1ms.run/library/maven:3.9-eclipse-temurin-21 AS build
+WORKDIR /workspace
+COPY deploy/docker/maven-settings.xml /root/.m2/settings.xml
+COPY pom.xml .
+# 先下载依赖，利用 Docker 层缓存（网络异常时仍继续，由下一步真实构建兜底）
+RUN mvn -B -ntp -s /root/.m2/settings.xml -Dmaven.test.skip=true dependency:go-offline || true
+COPY src ./src
+RUN mvn -B -ntp -s /root/.m2/settings.xml -Dmaven.test.skip=true package
+
+FROM docker.1ms.run/library/eclipse-temurin:21-jre
+WORKDIR /app
+RUN groupadd --gid 10001 appuser \
+    && useradd --uid 10001 --gid 10001 --home-dir /app --shell /usr/sbin/nologin --no-create-home appuser \
+    && mkdir -p /app/logs /app/uploads \
+    && chown -R appuser:appuser /app
+COPY --from=build --chown=appuser:appuser /workspace/target/ai-trial-platform-0.1.0-SNAPSHOT.jar /app/app.jar
+USER appuser
+EXPOSE 8080
+ENV JAVA_OPTS="-XX:MaxRAMPercentage=75 -Dfile.encoding=UTF-8"
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]
