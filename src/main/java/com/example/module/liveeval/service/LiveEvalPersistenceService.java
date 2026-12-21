@@ -19,10 +19,6 @@ import com.example.module.trial.entity.EvaluationReport;
 import com.example.module.trial.entity.Trial;
 import com.example.module.trial.mapper.EvaluationReportMapper;
 import com.example.module.trial.mapper.TrialMapper;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -36,6 +32,10 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * 实时评测持久化：保存 live_eval_record 历史，并在关联试讲时写回正式评测报告
@@ -175,9 +175,6 @@ public class LiveEvalPersistenceService {
                 postureDim.setScore(round1(posture.getScore()));
             }
         }
-        if (!liveApplied) {
-            // 只有历史记录、没有可用于报告的数据：也把原始记录写入 media_analysis_json 便于展示
-        }
         double total = 0;
         int weightTotal = 0;
         for (DimensionScore dimension : dimensions) {
@@ -312,9 +309,9 @@ public class LiveEvalPersistenceService {
             return new ArrayList<>();
         }
         try {
-            List<DimensionScore> list =
+            List<DimensionScore> dimensions =
                     objectMapper.readValue(json, new TypeReference<List<DimensionScore>>() {});
-            return list == null ? new ArrayList<>() : new ArrayList<>(list);
+            return dimensions == null ? new ArrayList<>() : new ArrayList<>(dimensions);
         } catch (Exception e) {
             return new ArrayList<>();
         }
@@ -325,9 +322,9 @@ public class LiveEvalPersistenceService {
             return new ArrayList<>();
         }
         try {
-            List<IssueItem> list =
+            List<IssueItem> issues =
                     objectMapper.readValue(json, new TypeReference<List<IssueItem>>() {});
-            return list == null ? new ArrayList<>() : new ArrayList<>(list);
+            return issues == null ? new ArrayList<>() : new ArrayList<>(issues);
         } catch (Exception e) {
             return new ArrayList<>();
         }
@@ -355,11 +352,11 @@ public class LiveEvalPersistenceService {
                 .orderByDesc(LiveEvalRecord::getId);
         Page<LiveEvalRecord> page =
                 recordMapper.selectPage(new Page<>(safePageNum, safePageSize), wrapper);
-        List<LiveEvalRecordVO> records = page.getRecords().stream().map(this::toVO).toList();
+        List<LiveEvalRecordVO> records = page.getRecords().stream().map(this::toVo).toList();
         return new PageResult<>(page.getTotal(), records);
     }
 
-    private LiveEvalRecordVO toVO(LiveEvalRecord record) {
+    private LiveEvalRecordVO toVo(LiveEvalRecord record) {
         List<String> issues = List.of();
         if (StringUtils.hasText(record.getIssuesJson())) {
             try {

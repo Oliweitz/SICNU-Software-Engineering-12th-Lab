@@ -17,8 +17,12 @@
     <flink.version>1.20.1</flink.version>
     <kafka.connector.version>3.4.0-1.20</kafka.connector.version>
     <!-- 安全补丁（2026-12-21）：2.17.2 命中 5 条 HIGH（CVE-2026-54512 / 54513 / 68497 / 91776 / 91777），
-         抬升至 2.21.7；Jackson 2.x 内部保持二进制兼容，Flink 1.20 的 ObjectMapper 用法不受影响 -->
-    <jackson.version>2.21.7</jackson.version>
+         抬升至 Spring Boot 4.2.1 同款的 Jackson 2.21.9；Jackson 2.x 内部保持二进制兼容，Flink 1.20 不受影响 -->
+    <jackson.version>2.21.9</jackson.version>
+    <!-- 安全补丁（2026-12-21）：flink-core 传递引入 snappy 1.1.10.4（CVE-2026-108106 / 93451）
+         与 org.lz4:lz4-java 1.8.0（CVE-2026-106451）；分别抬升与替换为 at.yawk.lz4 兼容 fork -->
+    <snappy.version>1.1.10.9</snappy.version>
+    <lz4.version>1.11.4</lz4.version>
   </properties>
 
   <dependencyManagement>
@@ -31,6 +35,11 @@
         <type>pom</type>
         <scope>import</scope>
       </dependency>
+      <dependency>
+        <groupId>org.xerial.snappy</groupId>
+        <artifactId>snappy-java</artifactId>
+        <version>${snappy.version}</version>
+      </dependency>
     </dependencies>
   </dependencyManagement>
 
@@ -41,6 +50,21 @@
       <artifactId>flink-streaming-java</artifactId>
       <version>${flink.version}</version>
       <scope>provided</scope>
+      <exclusions>
+        <!-- 旧版 org.lz4:lz4-java 1.8.0 命中 CVE-2026-106451，
+             由下方 at.yawk.lz4 兼容 fork（同包名 net.jpountz.lz4）替换 -->
+        <exclusion>
+          <groupId>org.lz4</groupId>
+          <artifactId>lz4-java</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <!-- at.yawk.lz4 是 lz4-java 的兼容 fork（包名仍为 net.jpountz.*），与根工程 Kafka 链路保持同一版本 -->
+    <dependency>
+      <groupId>at.yawk.lz4</groupId>
+      <artifactId>lz4-java</artifactId>
+      <version>${lz4.version}</version>
+      <scope>runtime</scope>
     </dependency>
     <dependency>
       <groupId>org.apache.flink</groupId>
@@ -54,6 +78,13 @@
       <groupId>org.apache.flink</groupId>
       <artifactId>flink-connector-kafka</artifactId>
       <version>${kafka.connector.version}</version>
+      <exclusions>
+        <!-- kafka-clients 传递的旧版 org.lz4:lz4-java 1.8.0 同样由 at.yawk.lz4 兼容 fork 替代 -->
+        <exclusion>
+          <groupId>org.lz4</groupId>
+          <artifactId>lz4-java</artifactId>
+        </exclusion>
+      </exclusions>
     </dependency>
     <!-- connector-kafka 将 flink-connector-base 标为 provided（含 DeliveryGuarantee），一并打进作业 jar -->
     <dependency>

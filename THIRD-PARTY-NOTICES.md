@@ -2,6 +2,8 @@
 
 本文件由 `trivy fs --scanners license` 扫描生成（2026-12-07），用于记录项目直接与传递依赖的许可证信息，便于后续商用或分发时评审。
 
+> **2026-12-21 更新说明**：后端已升级 Spring Boot 4.2.1 / Spring Framework 7 / Jackson 3 / MyBatis-Plus 3.5.19 / springdoc 3.3.0，传递依赖的版本与部分坐标已变化（下方表格为 12-07 快照，尚待联网环境重跑 `trivy fs --scanners license` 刷新）。受限许可证项与上一轮一致：`logback`（LGPL-2.1-only）、`jakarta.annotation-api` / `jakarta.mail`（GPL-2.0-with-classpath-exception）、`jsqlparser`（Apache-2.0 / LGPL-2.1 双许可）、`mysql-connector-j`（GPL-2.0 + Universal FOSS Exception）；本项目为服务端部署、不对外分发二进制，上述许可证无实质合规约束。
+
 - 扫描范围：后端 `pom.xml`、前端 `frontend/package-lock.json`。
 - 被标记为 `restricted` 的 4 项及判定见 `docs/安全漏洞检测报告.md` 3.10：`logback`（LGPL-2.1）、`jakarta.annotation-api` 与 `jakarta.mail`（GPL-2.0-with-classpath-exception）。本项目为服务端部署、不对外分发二进制，上述许可证无实质合规约束。
 - 若未来需闭源分发，可将 `logback` 替换为 Apache-2.0 的 `log4j2`。

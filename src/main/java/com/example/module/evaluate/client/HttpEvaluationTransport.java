@@ -4,7 +4,6 @@ import com.example.common.BizException;
 import com.example.common.ResultCode;
 import com.example.module.evaluate.EvaluationResult;
 import com.example.module.evaluate.TrialContext;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -16,6 +15,7 @@ import org.slf4j.MDC;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 远程评测服务的 HTTP 实现（契约见 docs/微服务拆分方案.md §3.2）

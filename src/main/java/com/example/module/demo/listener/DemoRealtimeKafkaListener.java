@@ -3,12 +3,12 @@ package com.example.module.demo.listener;
 import com.example.module.demo.dto.RealtimeAlert;
 import com.example.module.demo.dto.RealtimeSessionStat;
 import com.example.module.demo.service.DemoRealtimeStore;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Profile;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
 
 /** 消费 Flink 输出的窗口统计与告警，写入演示缓存（仅 demo-kafka profile） */
 @Slf4j

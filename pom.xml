@@ -8,7 +8,7 @@
   <parent>
     <groupId>org.springframework.boot</groupId>
     <artifactId>spring-boot-starter-parent</artifactId>
-    <version>3.5.16</version>
+    <version>4.2.1</version>
     <relativePath/>
   </parent>
 
@@ -25,19 +25,14 @@
     <java.version>17</java.version>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <!-- 第三方依赖版本统一在此声明（对应 docs/技术方案.md 3.2 技术选型） -->
-    <mybatis-plus.version>3.5.12</mybatis-plus.version>
+    <mybatis-plus.version>3.5.19</mybatis-plus.version>
     <jjwt.version>0.12.6</jjwt.version>
     <easyexcel.version>4.0.3</easyexcel.version>
     <hutool.version>5.8.32</hutool.version>
-    <!-- 安全补丁：覆盖 Spring Boot 3.5.16 默认锁定的传递依赖版本（见 docs/安全漏洞检测报告.md 3.1） -->
-    <tomcat.version>10.1.59</tomcat.version>
-    <jackson-bom.version>2.21.7</jackson-bom.version>
-    <log4j2.version>2.25.5</log4j2.version>
+    <!-- Spring Boot 4.2.1 已升级到 Spring Framework 7.1.1 / Tomcat 11 / Netty 4.2 / Jackson 3，
+         原先针对 3.5.16 的 tomcat / jackson-bom / log4j2 / netty 覆盖不再需要且会倒退版本，已移除 -->
+    <!-- 安全补丁：POI 传递引入的 commons-compress 1.25.0 存在中危漏洞，提升至 1.26.0 -->
     <commons-compress.version>1.26.0</commons-compress.version>
-    <commons-lang3.version>3.18.0</commons-lang3.version>
-    <!-- 安全补丁：Lettuce（spring-boot-starter-data-redis）传递引入 Netty 4.1.135.Final，
-         CVE-2026-75595（CRITICAL，SNI 路由绕过）、CVE-2026-75596、CVE-2026-59901 需 ≥ 4.1.137 -->
-    <netty.version>4.1.137.Final</netty.version>
     <!-- EasyExcel 4.0.3 传递引入 POI 5.2.5，CVE-2025-31672 需 ≥ 5.3.0；统一抬升至 5.4.0 -->
     <poi.version>5.4.0</poi.version>
     <!-- 显式锁定 Lombok：父工程默认版本在 JDK 23+ 下注解处理器可能失效，锁定兼容版本 -->
@@ -47,8 +42,12 @@
     <!-- 功能测试（迭代 5）：接口契约测试与覆盖率统计，见 docs/功能测试报告.md -->
     <rest-assured.version>5.5.1</rest-assured.version>
     <jacoco.version>0.8.13</jacoco.version>
-    <!-- OpenAPI / Swagger UI（接口工具链）；2.10.2 与 Spring Boot 3.5.16 配套 -->
-    <springdoc.version>2.10.2</springdoc.version>
+    <!-- JaCoCo 执行数据文件位置（prepare-agent / report / check 共用）。
+         中文用户名路径下 agent 无法打开 target/jacoco.exec，本地可统一用
+         -Djacoco.destFile=C:/ProgramData/ai-trial-jacoco/jacoco.exec 重定向；CI（ASCII 路径）用默认值即可 -->
+    <jacoco.destFile>${project.build.directory}/jacoco.exec</jacoco.destFile>
+    <!-- OpenAPI / Swagger UI（接口工具链）；3.3.0 适配 Spring Boot 4.2（Jackson 3） -->
+    <springdoc.version>3.3.0</springdoc.version>
     <!-- 对象存储：MinIO Java SDK（S3 兼容），storage.type=minio 时使用 -->
     <!-- 安全补丁：8.5.17 存在 CVE-2025-59952（HIGH），抬升至 8.6.0 -->
     <minio.version>8.6.0</minio.version>
@@ -99,6 +98,13 @@
         <artifactId>commons-io</artifactId>
         <version>2.18.0</version>
       </dependency>
+      <!-- MinIO 8.6.0 声明 okhttp 5.1.0（KMP 聚合包），其 JVM 实现需 okhttp-jvm 才会带出
+           okhttp3.HttpUrl 等类；与 evaluation-service 一致锁定到已验证的 4.12.0 -->
+      <dependency>
+        <groupId>com.squareup.okhttp3</groupId>
+        <artifactId>okhttp</artifactId>
+        <version>4.12.0</version>
+      </dependency>
       <!-- 安全补丁（2026-12-21）：以下四项均为 MinIO / Kafka 传递依赖，锁定到已修复版本 -->
       <dependency>
         <groupId>org.bouncycastle</groupId>
@@ -129,10 +135,10 @@
   </dependencyManagement>
 
   <dependencies>
-    <!-- Web MVC + 内嵌 Tomcat -->
+    <!-- Web MVC + 内嵌 Tomcat（Boot 4 起 spring-boot-starter-web 更名为 spring-boot-starter-webmvc） -->
     <dependency>
       <groupId>org.springframework.boot</groupId>
-      <artifactId>spring-boot-starter-web</artifactId>
+      <artifactId>spring-boot-starter-webmvc</artifactId>
     </dependency>
 
     <!-- 参数校验（@Valid / @NotBlank 等 JSR-303 注解） -->
@@ -153,10 +159,10 @@
       <artifactId>spring-boot-starter-data-redis</artifactId>
     </dependency>
 
-    <!-- AOP：系统日志切面（自动记录操作 / 登录 / 异常日志） -->
+    <!-- AOP：系统日志切面（自动记录操作 / 登录 / 异常日志）；Boot 4 起更名为 starter-aspectj -->
     <dependency>
       <groupId>org.springframework.boot</groupId>
-      <artifactId>spring-boot-starter-aop</artifactId>
+      <artifactId>spring-boot-starter-aspectj</artifactId>
     </dependency>
 
     <!-- 演示模块：demo-kafka profile 下的 Kafka 生产/消费（默认 profile 不启动任何 listener） -->
@@ -197,10 +203,16 @@
       <version>${minio.version}</version>
     </dependency>
 
-    <!-- ORM：MyBatis-Plus（Spring Boot 3 专用 starter） -->
+    <!-- 全文检索：Elasticsearch（Boot 4.2.1 BOM 管理 Elasticsearch Java Client 9.x 与 Spring Data Elasticsearch） -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-data-elasticsearch</artifactId>
+    </dependency>
+
+    <!-- ORM：MyBatis-Plus（Spring Boot 4 专用 starter，3.5.19 起提供） -->
     <dependency>
       <groupId>com.baomidou</groupId>
-      <artifactId>mybatis-plus-spring-boot3-starter</artifactId>
+      <artifactId>mybatis-plus-spring-boot4-starter</artifactId>
       <version>${mybatis-plus.version}</version>
     </dependency>
 
@@ -359,6 +371,9 @@
             <goals>
               <goal>report</goal>
             </goals>
+            <configuration>
+              <dataFile>${jacoco.destFile}</dataFile>
+            </configuration>
           </execution>
           <execution>
             <id>check</id>
@@ -367,6 +382,7 @@
               <goal>check</goal>
             </goals>
             <configuration>
+              <dataFile>${jacoco.destFile}</dataFile>
               <rules>
                 <rule>
                   <element>BUNDLE</element>
@@ -390,4 +406,43 @@
       </plugin>
     </plugins>
   </build>
+
+  <profiles>
+    <!-- 静态安全扫描（安全报告 8.4 可复现化）：mvn -Psecurity-scan verify
+         使用 SpotBugs 4.10.5 + FindSecBugs 1.14.0 扫描字节码；误报豁免集中在
+         config/spotbugs-exclude.xml 并逐条给出工程依据（不存在静默忽略）。 -->
+    <profile>
+      <id>security-scan</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>com.github.spotbugs</groupId>
+            <artifactId>spotbugs-maven-plugin</artifactId>
+            <version>4.10.5.0</version>
+            <configuration>
+              <effort>Max</effort>
+              <threshold>Low</threshold>
+              <excludeFilterFile>${project.basedir}/config/spotbugs-exclude.xml</excludeFilterFile>
+              <plugins>
+                <plugin>
+                  <groupId>com.h3xstream.findsecbugs</groupId>
+                  <artifactId>findsecbugs-plugin</artifactId>
+                  <version>1.14.0</version>
+                </plugin>
+              </plugins>
+            </configuration>
+            <executions>
+              <execution>
+                <id>spotbugs-check</id>
+                <phase>verify</phase>
+                <goals>
+                  <goal>check</goal>
+                </goals>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 </project>

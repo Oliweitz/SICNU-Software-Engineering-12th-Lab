@@ -11,7 +11,6 @@ import com.example.module.evaluate.IssueItem;
 import com.example.module.evaluate.IssueLevel;
 import com.example.module.evaluate.TrialContext;
 import com.example.module.evaluate.config.LlmProperties;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -25,6 +24,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
 
 /** 大模型评测器单元测试：本地 HttpServer 模拟 OpenAI 兼容接口 */
 class LlmEvaluatorTest {

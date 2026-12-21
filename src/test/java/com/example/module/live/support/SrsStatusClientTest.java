@@ -3,9 +3,9 @@ package com.example.module.live.support;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
 
 /** SRS /api/v1/streams 响应解析（直播中状态判断，纯函数） */
 class SrsStatusClientTest {

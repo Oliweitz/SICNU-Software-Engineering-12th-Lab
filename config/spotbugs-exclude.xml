@@ -1,0 +1,152 @@
+<FindBugsFilter>
+  <!--
+    静态安全扫描（mvn -Psecurity-scan verify）的豁免清单。
+    规则：只豁免「已逐条人工复核为误报 / 设计如此」的项，每条都写明工程依据；
+    不豁免任何真实可被利用的问题（真实问题必须修代码，见 docs/安全漏洞检测报告.md 8.4）。
+  -->
+
+  <!-- ========== 全局规则型误报（报告 8.4 已逐类复核） ========== -->
+
+  <!-- SLF4J 参数化日志 + LogSanitizer 对用户输入做 \r\n 清洗；日志框架不会把换行当协议帧。 -->
+  <Match>
+    <Bug pattern="CRLF_INJECTION_LOGS"/>
+  </Match>
+
+  <!-- FindSecBugs 对 Spring @RestController/@RequestMapping 的通用提示；
+       本项目在 SecurityConfig 统一认证（anyRequest().authenticated()，白名单显式登记），
+       写操作另有 @PreAuthorize("hasAuthority('<权限码>')")，越权用例见安全报告 8.2。 -->
+  <Match>
+    <Bug pattern="SPRING_ENDPOINT"/>
+  </Match>
+
+  <!-- Spring 单例 final 依赖注入（构造器注入）与内部 DTO/Result 的 getter：
+       对象不跨信任边界暴露可变状态，EI_EXPOSE_REP/EI_EXPOSE_REP2 为规则误报。 -->
+  <Match>
+    <Bug pattern="EI_EXPOSE_REP"/>
+  </Match>
+  <Match>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+  </Match>
+
+  <!-- 非安全类风格 / 性能建议（不纳入安全门禁） -->
+  <Match>
+    <Bug pattern="SIC_INNER_SHOULD_BE_STATIC_ANON"/>
+  </Match>
+  <Match>
+    <Bug pattern="REC_CATCH_EXCEPTION"/>
+  </Match>
+  <Match>
+    <Bug pattern="THROWS_METHOD_THROWS_RUNTIMEEXCEPTION"/>
+  </Match>
+  <Match>
+    <Bug pattern="THROWS_METHOD_THROWS_CLAUSE_BASIC_EXCEPTION"/>
+  </Match>
+  <Match>
+    <Bug pattern="BX_UNBOXING_IMMEDIATELY_REBOXED"/>
+  </Match>
+  <Match>
+    <Bug pattern="DE_MIGHT_IGNORE"/>
+  </Match>
+  <Match>
+    <Bug pattern="CT_CONSTRUCTOR_THROW"/>
+  </Match>
+  <Match>
+    <Bug pattern="VA_FORMAT_STRING_USES_NEWLINE"/>
+  </Match>
+  <Match>
+    <Bug pattern="IAOM_DO_NOT_INCREASE_METHOD_ACCESSIBILITY"/>
+  </Match>
+  <Match>
+    <Bug pattern="RCN_REDUNDANT_NULLCHECK_OF_NONNULL_VALUE"/>
+  </Match>
+  <Match>
+    <Bug pattern="PZLA_PREFER_ZERO_LENGTH_ARRAYS"/>
+  </Match>
+  <Match>
+    <Bug pattern="IMPROPER_UNICODE"/>
+  </Match>
+
+  <!-- 纯 Bearer Token 无状态 API（无 Cookie 会话），CSRF 不适用，SecurityConfig 显式 disable（见 8.4）。 -->
+  <Match>
+    <Bug pattern="SPRING_CSRF_PROTECTION_DISABLED"/>
+  </Match>
+
+  <!-- ========== 路径穿越：已统一经 PathSecurity.resolveWithin / isWithin 校验 ==========
+       SpotBugs 无法跟踪自定义校验方法，且这些路径均来自配置根目录 + 服务端生成 UUID 文件名。
+       PathSecurityTest / LocalDiskStorageServiceTest 覆盖 ../ 与绝对路径逃逸用例。 -->
+  <Match>
+    <Class name="com.example.common.storage.LocalDiskStorageService"/>
+    <Bug pattern="PATH_TRAVERSAL_IN"/>
+  </Match>
+  <Match>
+    <Class name="com.example.common.storage.MediaTranscodeService"/>
+    <Bug pattern="PATH_TRAVERSAL_IN"/>
+  </Match>
+  <Match>
+    <Class name="com.example.common.storage.MinioStorageService"/>
+    <Bug pattern="PATH_TRAVERSAL_IN"/>
+  </Match>
+  <Match>
+    <Class name="com.example.module.cert.service.impl.CertificateServiceImpl"/>
+    <Bug pattern="PATH_TRAVERSAL_IN"/>
+  </Match>
+  <Match>
+    <Class name="com.example.module.live.service.LiveHookService"/>
+    <Bug pattern="PATH_TRAVERSAL_IN"/>
+  </Match>
+  <Match>
+    <Class name="com.example.module.trial.service.MediaStorageService"/>
+    <Bug pattern="PATH_TRAVERSAL_IN"/>
+  </Match>
+
+  <!-- FFmpeg 调用使用 ProcessBuilder(List<String>) 参数分离（无 shell 拼接），
+       输入/输出路径来自存储服务，ffmpegPath 来自服务端配置项（非用户可控）。 -->
+  <Match>
+    <Class name="com.example.common.storage.MediaTranscodeService"/>
+    <Bug pattern="COMMAND_INJECTION"/>
+  </Match>
+
+  <!-- sys_log 分区的表名为常量 sys_log；分区名经 SAFE_PARTITION 白名单校验（requireSafePartition，
+       SysLogPartitionManagerTest 覆盖注入串），边界由 YearMonth 生成（非用户输入）。 -->
+  <Match>
+    <Class name="com.example.module.log.support.SysLogPartitionManager"/>
+    <Bug pattern="SQL_INJECTION_SPRING_JDBC"/>
+  </Match>
+
+  <!-- ========== Servlet 请求头 / 参数：均为只读日志采集或响应头写入 ==========
+       - OperationLogAspect / LogAuditRecorder：读取 User-Agent/参数用于审计日志，写库前经 LogSanitizer 脱敏；
+       - TraceIdFilter / JwtAuthenticationFilter：写入响应头，取值已做 UUID/枚举校验；
+       - MediaStreamWriter：写入 Content-Type/Content-Length/Content-Range 等服务端生成值。 -->
+  <Match>
+    <Class name="com.example.module.log.aspect.OperationLogAspect"/>
+    <Bug pattern="SERVLET_HEADER"/>
+  </Match>
+  <Match>
+    <Class name="com.example.module.log.aspect.OperationLogAspect"/>
+    <Bug pattern="SERVLET_HEADER_USER_AGENT"/>
+  </Match>
+  <Match>
+    <Class name="com.example.module.log.aspect.OperationLogAspect"/>
+    <Bug pattern="SERVLET_PARAMETER"/>
+  </Match>
+  <Match>
+    <Class name="com.example.module.log.support.LogAuditRecorder"/>
+    <Bug pattern="SERVLET_HEADER"/>
+  </Match>
+  <Match>
+    <Class name="com.example.module.log.support.LogAuditRecorder"/>
+    <Bug pattern="SERVLET_HEADER_USER_AGENT"/>
+  </Match>
+  <Match>
+    <Class name="com.example.common.web.MediaStreamWriter"/>
+    <Bug pattern="SERVLET_HEADER"/>
+  </Match>
+  <Match>
+    <Class name="com.example.module.log.support.TraceIdFilter"/>
+    <Bug pattern="SERVLET_HEADER"/>
+  </Match>
+  <Match>
+    <Class name="com.example.security.JwtAuthenticationFilter"/>
+    <Bug pattern="SERVLET_HEADER"/>
+  </Match>
+</FindBugsFilter>

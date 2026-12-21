@@ -29,9 +29,6 @@ import com.example.module.trial.mapper.TrialMapper;
 import com.example.module.user.entity.SysUser;
 import com.example.module.user.mapper.UserMapper;
 import com.example.security.LoginUser;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -43,6 +40,9 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /** 虚拟课堂实现 */
 @Slf4j
@@ -91,17 +91,17 @@ public class ClassroomServiceImpl implements ClassroomService {
         }
         session.setStartedAt(LocalDateTime.now());
         sessionMapper.insert(session);
-        return toVO(session);
+        return toVo(session);
     }
 
     @Override
-    public ClassroomSessionVO detail(Long id, LoginUser current) {
+    public ClassroomSessionVO getDetail(Long id, LoginUser current) {
         ClassroomSession session = findSession(id);
         ensureAccess(
                 findTrial(session.getTrialId()),
                 findTask(findTrial(session.getTrialId()).getTaskId()),
                 current);
-        return toVO(session);
+        return toVo(session);
     }
 
     @Override
@@ -141,7 +141,7 @@ public class ClassroomServiceImpl implements ClassroomService {
         }
         attachClassroomBehaviorSummary(id);
         eventPublisher.publishEvent(new ClassroomEndedEvent(id));
-        return toVO(session);
+        return toVo(session);
     }
 
     @Override
@@ -270,7 +270,7 @@ public class ClassroomServiceImpl implements ClassroomService {
         }
     }
 
-    private ClassroomSessionVO toVO(ClassroomSession session) {
+    private ClassroomSessionVO toVo(ClassroomSession session) {
         Trial trial = trialMapper.selectById(session.getTrialId());
         Task task = trial == null ? null : taskMapper.selectById(trial.getTaskId());
         SysUser student = trial == null ? null : userMapper.selectById(trial.getStudentId());

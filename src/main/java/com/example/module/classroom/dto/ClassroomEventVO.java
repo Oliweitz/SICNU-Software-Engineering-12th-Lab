@@ -1,11 +1,11 @@
 package com.example.module.classroom.dto;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import java.time.LocalDateTime;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import tools.jackson.databind.JsonNode;
 
 /** 虚拟学生行为事件视图 */
 @Data

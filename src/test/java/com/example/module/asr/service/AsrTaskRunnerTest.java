@@ -16,7 +16,6 @@ import com.example.module.asr.entity.AsrTask;
 import com.example.module.trial.entity.Trial;
 import com.example.module.trial.mapper.TrialMapper;
 import com.example.module.trial.service.TrialService;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.lang.reflect.Proxy;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -27,6 +26,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.multipart.MultipartFile;
+import tools.jackson.databind.ObjectMapper;
 
 class AsrTaskRunnerTest {
 

@@ -10,7 +10,6 @@ import com.example.module.live.config.LiveProperties;
 import com.example.module.live.support.LivePushToken;
 import com.example.module.trial.entity.Trial;
 import com.example.module.trial.mapper.TrialMapper;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.reflect.Proxy;
@@ -24,6 +23,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.web.multipart.MultipartFile;
+import tools.jackson.databind.ObjectMapper;
 
 /** SRS http_hooks 回调：推流鉴权与 DVR 录制归档（手写桩，不依赖数据库 / Spring） */
 class LiveHookServiceTest {

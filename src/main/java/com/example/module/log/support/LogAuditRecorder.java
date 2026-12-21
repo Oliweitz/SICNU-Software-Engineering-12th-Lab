@@ -4,13 +4,13 @@ import com.example.module.log.entity.SysLog;
 import com.example.module.log.service.LogService;
 import com.example.security.LoginUser;
 import com.example.security.UserContext;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 日志中心自身的访问审计

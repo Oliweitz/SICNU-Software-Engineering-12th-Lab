@@ -18,9 +18,6 @@ import com.example.module.shadowing.dto.ShadowingResultVO;
 import com.example.module.shadowing.entity.ShadowingRecord;
 import com.example.module.shadowing.mapper.ShadowingRecordMapper;
 import com.example.security.LoginUser;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
@@ -34,6 +31,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 跟读训练评测服务（题目需求 7.1：入门——跟读训练、语音语调纠正）
@@ -102,8 +102,9 @@ public class ShadowingService {
 
         Optional<VolumeMetrics.Result> volume = VolumeMetrics.evaluate(wav);
         Optional<PitchMetrics.Result> pitch = PitchMetrics.evaluate(wav);
-        Double volumeScore = volume.map(v -> (double) v.score()).orElse(null);
-        Double intonationScore = pitch.map(p -> (double) p.score()).orElse(null);
+        Double volumeScore = volume.map(volumeResult -> (double) volumeResult.score()).orElse(null);
+        Double intonationScore =
+                pitch.map(pitchResult -> (double) pitchResult.score()).orElse(null);
         Double fluencyScore = fluencyScore(charsPerMinute, audioSeconds);
         double totalScore =
                 weightedTotal(pronunciationScore, volumeScore, intonationScore, fluencyScore);
@@ -156,7 +157,7 @@ public class ShadowingService {
                 String.format("%.4f", cer),
                 totalScore);
 
-        return toVO(record, sentenceFeedbacks, volumeMap, intonationMap, issues, suggestions);
+        return toVo(record, sentenceFeedbacks, volumeMap, intonationMap, issues, suggestions);
     }
 
     /** 当前用户的跟读训练历史（分页，按时间倒序） */
@@ -167,7 +168,7 @@ public class ShadowingService {
                         Wrappers.<ShadowingRecord>lambdaQuery()
                                 .eq(ShadowingRecord::getUserId, current.getId())
                                 .orderByDesc(ShadowingRecord::getId));
-        List<ShadowingResultVO> records = page.getRecords().stream().map(this::toVO).toList();
+        List<ShadowingResultVO> records = page.getRecords().stream().map(this::toVo).toList();
         return new PageResult<>(page.getTotal(), records);
     }
 
@@ -289,26 +290,26 @@ public class ShadowingService {
     }
 
     private static Map<String, Object> volumeMap(VolumeMetrics.Result result) {
-        Map<String, Object> map = new LinkedHashMap<>();
-        map.put("averageDb", round1(result.averageDb()));
-        map.put("stabilityDb", round1(result.stabilityDb()));
-        map.put("silenceRatio", round3(result.silenceRatio()));
-        map.put("clippingRatio", round3(result.clippingRatio()));
-        map.put("score", result.score());
-        return map;
+        Map<String, Object> features = new LinkedHashMap<>();
+        features.put("averageDb", round1(result.averageDb()));
+        features.put("stabilityDb", round1(result.stabilityDb()));
+        features.put("silenceRatio", round3(result.silenceRatio()));
+        features.put("clippingRatio", round3(result.clippingRatio()));
+        features.put("score", result.score());
+        return features;
     }
 
     private static Map<String, Object> intonationMap(PitchMetrics.Result result) {
-        Map<String, Object> map = new LinkedHashMap<>();
-        map.put("meanHz", result.meanHz());
-        map.put("pitchRangeSemitones", result.pitchRangeSemitones());
-        map.put("pitchStdSemitones", result.pitchStdSemitones());
-        map.put("voicedRatio", result.voicedRatio());
-        map.put("score", result.score());
-        return map;
+        Map<String, Object> features = new LinkedHashMap<>();
+        features.put("meanHz", result.meanHz());
+        features.put("pitchRangeSemitones", result.pitchRangeSemitones());
+        features.put("pitchStdSemitones", result.pitchStdSemitones());
+        features.put("voicedRatio", result.voicedRatio());
+        features.put("score", result.score());
+        return features;
     }
 
-    private ShadowingResultVO toVO(
+    private ShadowingResultVO toVo(
             ShadowingRecord record,
             List<SentenceFeedback> feedbacks,
             Map<String, Object> volume,
@@ -341,7 +342,7 @@ public class ShadowingService {
     }
 
     /** 历史记录 → VO：从 feedback_json 还原逐句反馈 / 指标 / 建议 */
-    private ShadowingResultVO toVO(ShadowingRecord record) {
+    private ShadowingResultVO toVo(ShadowingRecord record) {
         List<SentenceFeedback> feedbacks = List.of();
         Map<String, Object> volume = null;
         Map<String, Object> intonation = null;
@@ -382,7 +383,7 @@ public class ShadowingService {
                 log.warn("解析跟读反馈 JSON 失败：recordId={}, reason={}", record.getId(), e.getMessage());
             }
         }
-        return toVO(record, feedbacks, volume, intonation, issues, suggestions);
+        return toVo(record, feedbacks, volume, intonation, issues, suggestions);
     }
 
     private String toJson(Object value) {

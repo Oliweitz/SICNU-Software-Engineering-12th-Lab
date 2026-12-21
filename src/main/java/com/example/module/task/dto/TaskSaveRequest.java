@@ -1,6 +1,5 @@
 package com.example.module.task.dto;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -8,6 +7,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDateTime;
 import lombok.Data;
+import tools.jackson.databind.JsonNode;
 
 /** 发布 / 修改试讲任务请求 */
 @Data

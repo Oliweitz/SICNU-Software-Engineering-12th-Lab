@@ -65,7 +65,7 @@ public class TraceRoutingFilter implements GlobalFilter, Ordered {
         exchange.getResponse()
                 .beforeCommit(
                         () -> {
-                            if (!exchange.getResponse().getHeaders().containsKey(TRACE_HEADER)) {
+                            if (!exchange.getResponse().getHeaders().containsHeader(TRACE_HEADER)) {
                                 exchange.getResponse().getHeaders().set(TRACE_HEADER, traceId);
                             }
                             return Mono.empty();

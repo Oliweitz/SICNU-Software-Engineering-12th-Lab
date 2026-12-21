@@ -1,13 +1,12 @@
 package com.example.module.live.service;
 
 import com.example.common.storage.MediaUploadPolicy;
+import com.example.common.storage.PathSecurity;
 import com.example.common.storage.StorageService;
 import com.example.module.live.config.LiveProperties;
 import com.example.module.live.support.LivePushToken;
 import com.example.module.trial.entity.Trial;
 import com.example.module.trial.mapper.TrialMapper;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,6 +19,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * SRS http_hooks 回调处理（推流鉴权、下播记录、DVR 录制归档）
@@ -57,16 +58,16 @@ public class LiveHookService {
      * 回调结果（SRS 约定：HTTP 200 + {@code {"code":0}} 表示成功，非 0 表示拒绝）
      *
      * @param code 0 成功；非 0 拒绝 / 失败
-     * @param msg 失败原因（成功时为 null）
+     * @param message 失败原因（成功时为 null）
      */
-    public record HookResult(int code, String msg) {
+    public record HookResult(int code, String message) {
 
         public static HookResult ok() {
             return new HookResult(0, null);
         }
 
-        public static HookResult reject(String msg) {
-            return new HookResult(403, msg);
+        public static HookResult reject(String message) {
+            return new HookResult(403, message);
         }
     }
 
@@ -143,7 +144,10 @@ public class LiveHookService {
                 log.warn("直播录制归档跳过：回调缺少 file 字段 trialId={}", trialId);
                 return;
             }
-            String fileName = Paths.get(file).getFileName().toString();
+            // 只取最后一段文件名（不把回调里的任意路径交给 Paths.get），再经白名单正则校验
+            String normalizedFile = file.replace('\\', '/');
+            int slash = normalizedFile.lastIndexOf('/');
+            String fileName = slash >= 0 ? normalizedFile.substring(slash + 1) : normalizedFile;
             if (!fileName.matches("[A-Za-z0-9._-]{1,120}")) {
                 log.warn("直播录制归档跳过：非法文件名 {}", fileName);
                 return;
@@ -156,7 +160,7 @@ public class LiveHookService {
             Path recordingsRoot =
                     Paths.get(properties.getRecordingsDir()).toAbsolutePath().normalize();
             Path source = recordingsRoot.resolve(app).resolve(fileName).normalize();
-            if (!source.startsWith(recordingsRoot)) {
+            if (!PathSecurity.isWithin(recordingsRoot, source)) {
                 log.warn("直播录制归档跳过：路径越界 {}", file);
                 return;
             }

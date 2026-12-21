@@ -138,7 +138,7 @@ public class SysLogPartitionManager {
         YearMonth current = YearMonth.now();
         for (int i = 0; i <= Math.max(0, aheadMonths); i++) {
             YearMonth target = current.plusMonths(i);
-            String name = partitionName(target);
+            String name = requireSafePartition(partitionName(target));
             if (existing.contains(name)) {
                 continue;
             }
@@ -196,11 +196,23 @@ public class SysLogPartitionManager {
             }
         }
         if (!expired.isEmpty()) {
-            jdbcTemplate.execute(
-                    "ALTER TABLE " + TABLE + " DROP PARTITION " + String.join(", ", expired));
+            // 真正拼接进 DDL 前再过一遍白名单（pYYYYMM 之外的分区一律拒绝），构成 SQL 注入纵深防御
+            String safeNames =
+                    expired.stream()
+                            .map(SysLogPartitionManager::requireSafePartition)
+                            .collect(Collectors.joining(", "));
+            jdbcTemplate.execute("ALTER TABLE " + TABLE + " DROP PARTITION " + safeNames);
             log.info("sys_log 清理过期分区（保留 {} 天）: {}", retentionDays, expired);
         }
         return expired;
+    }
+
+    /** 二次校验分区名白名单：任何拼进 DDL 的标识符都必须先通过本方法 */
+    static String requireSafePartition(String name) {
+        if (name == null || !SAFE_PARTITION.matcher(name).matches()) {
+            throw new IllegalArgumentException("非法的 sys_log 分区名：" + name);
+        }
+        return name;
     }
 
     /** 分区结构变化时记一条 SYSTEM 日志，让「日志被清理」这件事本身可审计 */

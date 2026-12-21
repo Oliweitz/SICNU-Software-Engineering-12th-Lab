@@ -2,9 +2,9 @@ package com.example.module.evaluate;
 
 import com.example.common.BizException;
 import com.example.common.ResultCode;
-import com.fasterxml.jackson.databind.JsonNode;
 import java.util.HashSet;
 import java.util.Set;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 评分标准（rubric）JSON 校验

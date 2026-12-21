@@ -4,8 +4,6 @@ import com.example.common.BizException;
 import com.example.common.ResultCode;
 import com.example.module.asr.config.AsrProperties;
 import com.example.module.asr.dto.AsrTranscriptVO;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -13,6 +11,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /** 调用本地 SenseVoice sidecar（127.0.0.1，Bearer 鉴权）。 */
 @Component

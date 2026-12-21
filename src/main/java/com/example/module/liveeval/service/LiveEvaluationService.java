@@ -82,7 +82,7 @@ public class LiveEvaluationService {
 
     /** 调 ASR sidecar 识别一个音频片段，累计到会话并返回实时指标 */
     public LiveTranscriptVO transcribe(Long sessionId, byte[] wav, String language) {
-        SessionState session = getSession(sessionId);
+        getSession(sessionId); // 校验会话存在（不存在抛业务异常），结果无需保存
         AsrTranscriptVO transcript = asrClient.transcribe(wav, language);
         String text = transcript == null ? "" : transcript.text();
         double audioSeconds = transcript == null ? 0 : transcript.audioSeconds();

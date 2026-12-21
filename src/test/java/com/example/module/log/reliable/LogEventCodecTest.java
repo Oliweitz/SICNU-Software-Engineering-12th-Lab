@@ -4,17 +4,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import com.example.module.log.entity.SysLog;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import java.time.LocalDateTime;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
 
 /** Redis Stream 日志事件编解码：字段与时间必须无损往返。 */
 class LogEventCodecTest {
 
-    private final LogEventCodec codec =
-            new LogEventCodec(new ObjectMapper().registerModule(new JavaTimeModule()));
+    private final LogEventCodec codec = new LogEventCodec(new ObjectMapper());
 
     @Test
     @DisplayName("SysLog 编码后可完整解码，eventId 与 createdAt 保持重试幂等语义")
