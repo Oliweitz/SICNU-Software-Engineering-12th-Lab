@@ -75,9 +75,9 @@ class LiveEvaluationServiceTest {
     void speechIssues() {
         Long id = service.createSession(null);
         // 1 秒内说 10 个字 -> 600 字/分钟，明显偏快且含口头禅
-        LiveTranscriptVO vo = service.appendSegment(id, "嗯嗯嗯那个那个就是很快很快很快", 1.0, 0.1, "zh");
-        assertTrue(vo.getCharsPerMinute() > 280);
-        assertTrue(vo.getFillerCount() >= 3);
+        LiveTranscriptVO transcript = service.appendSegment(id, "嗯嗯嗯那个那个就是很快很快很快", 1.0, 0.1, "zh");
+        assertTrue(transcript.getCharsPerMinute() > 280);
+        assertTrue(transcript.getFillerCount() >= 3);
         LiveReportVO report = service.finish(id);
         assertTrue(report.getIssues().stream().anyMatch(item -> item.contains("语速偏快")));
         assertTrue(report.getIssues().stream().anyMatch(item -> item.contains("口头禅偏多")));

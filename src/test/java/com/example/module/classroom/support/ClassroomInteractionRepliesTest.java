@@ -47,10 +47,12 @@ class ClassroomInteractionRepliesTest {
     @Test
     @DisplayName("不同学生编号会轮换不同回答模板（至少不会永远同一句）")
     void rotatesTemplatesByStudent() {
-        String q = "三角形的内角和是多少度";
+        String question = "三角形的内角和是多少度";
         long distinct =
                 java.util.stream.IntStream.rangeClosed(1, 10)
-                        .mapToObj(no -> ClassroomInteractionReplies.answerFor(no, q))
+                        .mapToObj(
+                                studentNo ->
+                                        ClassroomInteractionReplies.answerFor(studentNo, question))
                         .distinct()
                         .count();
         assertTrue(distinct >= 2, "10 个学生应命中至少 2 种模板，实际 " + distinct);

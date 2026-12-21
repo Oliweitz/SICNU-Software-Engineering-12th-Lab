@@ -21,10 +21,10 @@ public interface LogService {
     void record(SysLog log);
 
     /** 分页查询日志 */
-    PageResult<LogVO> page(LogQuery query);
+    PageResult<LogVO> pageLogs(LogQuery query);
 
     /** 日志详情 */
-    LogVO detail(Long id);
+    LogVO getDetail(Long id);
 
     /** 日志统计卡片 */
     LogSummaryVO summary();

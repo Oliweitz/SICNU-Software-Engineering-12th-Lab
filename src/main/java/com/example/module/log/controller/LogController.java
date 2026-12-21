@@ -55,9 +55,9 @@ public class LogController {
     /** 分页查询日志（查询审计日志本身也会写一条 SYSTEM 日志） */
     @GetMapping
     @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).LOG_READ)")
-    public Result<PageResult<LogVO>> page(LogQuery query, HttpServletRequest request) {
+    public Result<PageResult<LogVO>> pageLogs(LogQuery query, HttpServletRequest request) {
         validatePage(query.getPageNum(), query.getPageSize());
-        PageResult<LogVO> result = logService.page(query);
+        PageResult<LogVO> result = logService.pageLogs(query);
         auditRecorder.record(request, "查询系统日志", query, true);
         return Result.ok(result);
     }
@@ -106,10 +106,10 @@ public class LogController {
     /** 日志详情（查看完整参数与异常摘要同样记访问审计） */
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).LOG_READ)")
-    public Result<LogVO> detail(@PathVariable Long id, HttpServletRequest request) {
-        LogVO detail = logService.detail(id);
+    public Result<LogVO> getDetail(@PathVariable Long id, HttpServletRequest request) {
+        LogVO logDetail = logService.getDetail(id);
         auditRecorder.record(request, "查看日志详情", Map.of("id", id), true);
-        return Result.ok(detail);
+        return Result.ok(logDetail);
     }
 
     private void validatePage(long pageNum, long pageSize) {

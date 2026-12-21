@@ -7,12 +7,12 @@ import com.example.common.ResultCode;
 import com.example.module.asr.config.AsrProperties;
 import com.example.module.evaluate.support.PoseFrame;
 import com.example.module.evaluate.support.PosePoint;
-import com.example.module.liveeval.dto.CreateSessionRequest;
-import com.example.module.liveeval.dto.CreateSessionVO;
 import com.example.module.liveeval.dto.LiveEvalRecordVO;
 import com.example.module.liveeval.dto.LivePostureRequest;
 import com.example.module.liveeval.dto.LivePostureVO;
 import com.example.module.liveeval.dto.LiveReportVO;
+import com.example.module.liveeval.dto.LiveSessionCreateRequest;
+import com.example.module.liveeval.dto.LiveSessionCreateVO;
 import com.example.module.liveeval.dto.LiveTranscriptVO;
 import com.example.module.liveeval.service.LiveEvalPersistenceService;
 import com.example.module.liveeval.service.LiveEvaluationService;
@@ -66,13 +66,14 @@ public class LiveEvaluationController {
     private final AsrProperties asrProperties;
 
     @PostMapping("/sessions")
-    public Result<CreateSessionVO> create(
-            @RequestBody(required = false) CreateSessionRequest request) {
+    public Result<LiveSessionCreateVO> create(
+            @RequestBody(required = false) LiveSessionCreateRequest request) {
         String scriptText = request == null ? null : request.getScriptText();
         Long trialId = request == null ? null : request.getTrialId();
         LoginUser current = UserContext.get();
         Long userId = current == null ? null : current.getId();
-        return Result.ok(new CreateSessionVO(service.createSession(scriptText, trialId, userId)));
+        return Result.ok(
+                new LiveSessionCreateVO(service.createSession(scriptText, trialId, userId)));
     }
 
     /** 当前用户的实时评测历史记录 */

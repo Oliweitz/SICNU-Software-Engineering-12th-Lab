@@ -55,7 +55,7 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     @Override
-    public PageResult<NotificationVO> page(
+    public PageResult<NotificationVO> pageNotifications(
             boolean unreadOnly, long pageNum, long pageSize, LoginUser current) {
         Page<UserNotification> page =
                 notificationMapper.selectPage(
@@ -64,7 +64,7 @@ public class NotificationServiceImpl implements NotificationService {
                                 .eq(UserNotification::getUserId, current.getId())
                                 .eq(unreadOnly, UserNotification::getReadFlag, UNREAD)
                                 .orderByDesc(UserNotification::getId));
-        List<NotificationVO> records = page.getRecords().stream().map(this::toVO).toList();
+        List<NotificationVO> records = page.getRecords().stream().map(this::toVo).toList();
         return new PageResult<>(page.getTotal(), records);
     }
 
@@ -102,7 +102,7 @@ public class NotificationServiceImpl implements NotificationService {
                         .set(UserNotification::getReadFlag, READ));
     }
 
-    private NotificationVO toVO(UserNotification notification) {
+    private NotificationVO toVo(UserNotification notification) {
         return NotificationVO.builder()
                 .id(notification.getId())
                 .type(notification.getType())

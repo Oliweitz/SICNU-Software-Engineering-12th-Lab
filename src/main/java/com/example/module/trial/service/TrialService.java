@@ -21,11 +21,11 @@ public interface TrialService {
     ReportVO submit(TrialSubmitRequest request, LoginUser current);
 
     /** 试讲列表（学生看自己；教师看自己任务 / 班级；管理员全部） */
-    PageResult<TrialVO> page(
+    PageResult<TrialVO> pageTrials(
             Long taskId, String status, long pageNum, long pageSize, LoginUser current);
 
     /** 试讲详情 + 报告 */
-    TrialDetailVO detail(Long id, LoginUser current);
+    TrialDetailVO getDetail(Long id, LoginUser current);
 
     /**
      * 上传试讲音视频（本人或管理员）

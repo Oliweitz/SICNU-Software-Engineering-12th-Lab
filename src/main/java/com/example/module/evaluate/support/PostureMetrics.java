@@ -77,20 +77,24 @@ public final class PostureMetrics {
         }
 
         // 缺失的指标按 60 分保守值参与加权，避免半身出画直接判 0
-        double u = upright == null ? 60 : upright;
-        double w = walking == null ? 60 : walking;
-        double g = gesture == null ? 60 : gesture;
-        double f = facing == null ? 60 : facing;
-        double total = u * 0.30 + w * 0.30 + g * 0.25 + f * 0.15;
+        double uprightFinal = upright == null ? 60 : upright;
+        double walkingFinal = walking == null ? 60 : walking;
+        double gestureFinal = gesture == null ? 60 : gesture;
+        double facingFinal = facing == null ? 60 : facing;
+        double total =
+                uprightFinal * 0.30
+                        + walkingFinal * 0.30
+                        + gestureFinal * 0.25
+                        + facingFinal * 0.15;
 
         return Optional.of(
                 new Result(
-                        round1(u),
-                        round1(w),
-                        round1(g),
-                        round1(f),
+                        round1(uprightFinal),
+                        round1(walkingFinal),
+                        round1(gestureFinal),
+                        round1(facingFinal),
                         round1(total),
-                        findings(u, w, g, f)));
+                        findings(uprightFinal, walkingFinal, gestureFinal, facingFinal)));
     }
 
     /** 直立度：肩中点→髋中点与竖直方向夹角越小越好（0° 得 100 分，每度扣 2.5 分） */

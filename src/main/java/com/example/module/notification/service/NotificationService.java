@@ -19,7 +19,7 @@ public interface NotificationService {
     void pushWeakness(Long userId, Long trialId, List<DimensionScore> dimensions);
 
     /** 当前用户的通知列表（未读数与列表共用同一排序） */
-    PageResult<NotificationVO> page(
+    PageResult<NotificationVO> pageNotifications(
             boolean unreadOnly, long pageNum, long pageSize, LoginUser current);
 
     /** 当前用户未读数 */

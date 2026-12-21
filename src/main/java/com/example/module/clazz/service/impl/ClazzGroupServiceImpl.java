@@ -55,7 +55,7 @@ public class ClazzGroupServiceImpl implements ClazzGroupService {
     private final TaskMapper taskMapper;
 
     @Override
-    public List<ClazzGroupVO> list(Long clazzId, LoginUser current) {
+    public List<ClazzGroupVO> listGroups(Long clazzId, LoginUser current) {
         Clazz clazz = findClazz(clazzId);
         ensureVisible(clazz, current);
         List<ClazzGroup> groups =

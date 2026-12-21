@@ -46,8 +46,8 @@ public class ClazzGroupController {
     private final ClazzGroupService clazzGroupService;
 
     @GetMapping("/clazzes/{clazzId}/groups")
-    public Result<List<ClazzGroupVO>> list(@PathVariable Long clazzId) {
-        return Result.ok(clazzGroupService.list(clazzId, currentUser()));
+    public Result<List<ClazzGroupVO>> listGroups(@PathVariable Long clazzId) {
+        return Result.ok(clazzGroupService.listGroups(clazzId, currentUser()));
     }
 
     @PostMapping("/clazzes/{clazzId}/groups")

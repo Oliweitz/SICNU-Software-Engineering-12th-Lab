@@ -137,8 +137,8 @@ public final class PitchMetrics {
         double rangeSemitones = 12 * log2(p90 / p10);
         double variance = 0;
         for (double f0 : f0s) {
-            double s = 12 * log2(f0 / median);
-            variance += s * s;
+            double semitoneOffset = 12 * log2(f0 / median);
+            variance += semitoneOffset * semitoneOffset;
         }
         double stdSemitones = Math.sqrt(variance / f0s.size());
         double voicedRatio = f0s.size() / (double) totalFrames;
@@ -265,7 +265,7 @@ public final class PitchMetrics {
         while (position + 8 <= wav.length) {
             String chunkId =
                     new String(wav, position, 4, java.nio.charset.StandardCharsets.US_ASCII);
-            int chunkSize = readIntLE(wav, position + 4);
+            int chunkSize = readIntLe(wav, position + 4);
             int payload = position + 8;
             if (chunkSize < 0) {
                 return null;
@@ -274,10 +274,10 @@ public final class PitchMetrics {
                 if (chunkSize < 16 || payload + 16 > wav.length) {
                     return null;
                 }
-                audioFormat = readShortLE(wav, payload);
-                channels = readShortLE(wav, payload + 2);
-                sampleRate = readIntLE(wav, payload + 4);
-                bitsPerSample = readShortLE(wav, payload + 14);
+                audioFormat = readShortLe(wav, payload);
+                channels = readShortLe(wav, payload + 2);
+                sampleRate = readIntLe(wav, payload + 4);
+                bitsPerSample = readShortLe(wav, payload + 14);
             } else if ("data".equals(chunkId)) {
                 dataOffset = payload;
                 dataLength = Math.min(chunkSize, wav.length - payload);
@@ -298,14 +298,14 @@ public final class PitchMetrics {
         return new WavFormat(channels, sampleRate, dataOffset, dataLength);
     }
 
-    private static int readIntLE(byte[] bytes, int offset) {
+    private static int readIntLe(byte[] bytes, int offset) {
         return (bytes[offset] & 0xFF)
                 | ((bytes[offset + 1] & 0xFF) << 8)
                 | ((bytes[offset + 2] & 0xFF) << 16)
                 | ((bytes[offset + 3] & 0xFF) << 24);
     }
 
-    private static int readShortLE(byte[] bytes, int offset) {
+    private static int readShortLe(byte[] bytes, int offset) {
         return (bytes[offset] & 0xFF) | ((bytes[offset + 1] & 0xFF) << 8);
     }
 

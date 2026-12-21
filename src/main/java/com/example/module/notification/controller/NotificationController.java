@@ -36,14 +36,16 @@ public class NotificationController {
 
     @GetMapping
     @PreAuthorize("isAuthenticated()")
-    public Result<PageResult<NotificationVO>> page(
+    public Result<PageResult<NotificationVO>> pageNotifications(
             @RequestParam(defaultValue = "false") boolean unreadOnly,
             @RequestParam(defaultValue = "1") long pageNum,
             @RequestParam(defaultValue = "20") long pageSize) {
         if (pageNum < 1 || pageSize < 1 || pageSize > 100) {
             throw new BizException(ResultCode.BAD_REQUEST, "分页参数不合法：pageNum≥1，1≤pageSize≤100");
         }
-        return Result.ok(notificationService.page(unreadOnly, pageNum, pageSize, currentUser()));
+        return Result.ok(
+                notificationService.pageNotifications(
+                        unreadOnly, pageNum, pageSize, currentUser()));
     }
 
     @GetMapping("/unread-count")

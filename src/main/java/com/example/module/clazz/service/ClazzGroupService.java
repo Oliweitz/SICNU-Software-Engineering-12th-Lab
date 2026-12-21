@@ -18,7 +18,7 @@ import java.util.List;
 public interface ClazzGroupService {
 
     /** 某班级的小组列表（含成员数） */
-    List<ClazzGroupVO> list(Long clazzId, LoginUser current);
+    List<ClazzGroupVO> listGroups(Long clazzId, LoginUser current);
 
     /** 新建小组 */
     Long create(Long clazzId, ClazzGroupSaveRequest request, LoginUser current);

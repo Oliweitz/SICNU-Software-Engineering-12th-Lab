@@ -31,8 +31,8 @@ class EvaluationRemoteConfigTest {
         Map<String, Object> properties = new HashMap<>();
         for (PropertySource<?> source : sources) {
             @SuppressWarnings("unchecked")
-            Map<String, Object> map = (Map<String, Object>) source.getSource();
-            properties.putAll(map);
+            Map<String, Object> sourceValues = (Map<String, Object>) source.getSource();
+            properties.putAll(sourceValues);
         }
 
         assertTrue(properties.containsKey("app.evaluate.remote.enabled"));

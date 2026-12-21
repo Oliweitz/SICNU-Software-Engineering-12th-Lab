@@ -46,8 +46,8 @@ public class ClassroomController {
 
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).TRIAL_READ)")
-    public Result<ClassroomSessionVO> detail(@PathVariable Long id) {
-        return Result.ok(classroomService.detail(id, currentUser()));
+    public Result<ClassroomSessionVO> getDetail(@PathVariable Long id) {
+        return Result.ok(classroomService.getDetail(id, currentUser()));
     }
 
     @GetMapping("/{id}/events")

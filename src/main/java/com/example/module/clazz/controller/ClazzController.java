@@ -47,20 +47,21 @@ public class ClazzController {
     /** 班级列表（需 clazz:read；管理员亦持有 clazz:manage） */
     @GetMapping
     @PreAuthorize(READ_OR_MANAGE)
-    public Result<PageResult<ClazzVO>> page(
+    public Result<PageResult<ClazzVO>> pageClazzes(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String course,
             @RequestParam(defaultValue = "1") long pageNum,
             @RequestParam(defaultValue = "10") long pageSize) {
         validatePage(pageNum, pageSize);
-        return Result.ok(clazzService.page(keyword, course, pageNum, pageSize, currentUser()));
+        return Result.ok(
+                clazzService.pageClazzes(keyword, course, pageNum, pageSize, currentUser()));
     }
 
     /** 班级详情（需 clazz:read；Service 再按身份裁剪可见范围） */
     @GetMapping("/{id}")
     @PreAuthorize(READ_OR_MANAGE)
-    public Result<ClazzVO> detail(@PathVariable Long id) {
-        return Result.ok(clazzService.detail(id, currentUser()));
+    public Result<ClazzVO> getDetail(@PathVariable Long id) {
+        return Result.ok(clazzService.getDetail(id, currentUser()));
     }
 
     /** 新建班级 */

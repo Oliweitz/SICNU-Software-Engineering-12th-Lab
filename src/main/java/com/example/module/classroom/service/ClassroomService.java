@@ -16,7 +16,7 @@ public interface ClassroomService {
 
     ClassroomSessionVO create(ClassroomCreateRequest request, LoginUser current);
 
-    ClassroomSessionVO detail(Long id, LoginUser current);
+    ClassroomSessionVO getDetail(Long id, LoginUser current);
 
     List<ClassroomEventVO> events(Long id, LoginUser current);
 

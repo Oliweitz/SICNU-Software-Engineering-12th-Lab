@@ -38,8 +38,8 @@ final class ApiContractSupport {
     static void assumeServerUp() {
         boolean up;
         try {
-            Response resp = given().baseUri(BASE_URI).get("/api/v1/auth/captcha");
-            up = resp.statusCode() == 200 && resp.jsonPath().getInt("code") == 0;
+            Response response = given().baseUri(BASE_URI).get("/api/v1/auth/captcha");
+            up = response.statusCode() == 200 && response.jsonPath().getInt("code") == 0;
         } catch (Exception e) {
             // 连接被拒时 REST Assured 抛出的是包装后的 IOException 子类，必须按 Exception 捕获；
             // 否则 @BeforeAll 会直接报错而不是跳过（CI 无后端时会误红）
@@ -55,11 +55,11 @@ final class ApiContractSupport {
 
     /** 取一张图形验证码，返回 [captchaId, 明文验证码] */
     static String[] fetchCaptcha() {
-        Response resp = given().baseUri(BASE_URI).get("/api/v1/auth/captcha");
-        assertEquals(200, resp.statusCode(), "验证码接口 HTTP 状态应为 200");
-        assertEquals(0, resp.jsonPath().getInt("code"), "验证码接口业务码应为 0");
-        String captchaId = resp.jsonPath().getString("data.captchaId");
-        String debugCode = resp.jsonPath().getString("data.debugCode");
+        Response response = given().baseUri(BASE_URI).get("/api/v1/auth/captcha");
+        assertEquals(200, response.statusCode(), "验证码接口 HTTP 状态应为 200");
+        assertEquals(0, response.jsonPath().getInt("code"), "验证码接口业务码应为 0");
+        String captchaId = response.jsonPath().getString("data.captchaId");
+        String debugCode = response.jsonPath().getString("data.debugCode");
         Assumptions.assumeTrue(
                 debugCode != null && !debugCode.isBlank(),
                 "服务未开启 auth.captcha.expose-in-response，无法在测试中自动通过验证码");
@@ -69,9 +69,9 @@ final class ApiContractSupport {
     /** 账号密码登录，返回 Bearer 令牌；登录失败直接失败 */
     static String login(String username, String password) {
         String[] captcha = fetchCaptcha();
-        Response resp = postLogin(username, password, captcha[0], captcha[1]);
-        assertEquals(0, resp.jsonPath().getInt("code"), "登录应成功，响应：" + resp.asString());
-        String token = resp.jsonPath().getString("data.token");
+        Response response = postLogin(username, password, captcha[0], captcha[1]);
+        assertEquals(0, response.jsonPath().getInt("code"), "登录应成功，响应：" + response.asString());
+        String token = response.jsonPath().getString("data.token");
         assertEquals(false, token == null || token.isBlank(), "登录响应应携带令牌");
         return token;
     }
