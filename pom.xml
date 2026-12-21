@@ -50,7 +50,18 @@
     <!-- OpenAPI / Swagger UI（接口工具链）；2.10.2 与 Spring Boot 3.5.16 配套 -->
     <springdoc.version>2.10.2</springdoc.version>
     <!-- 对象存储：MinIO Java SDK（S3 兼容），storage.type=minio 时使用 -->
-    <minio.version>8.5.17</minio.version>
+    <!-- 安全补丁：8.5.17 存在 CVE-2025-59952（HIGH），抬升至 8.6.0 -->
+    <minio.version>8.6.0</minio.version>
+    <!-- 安全补丁（2026-12-21）：MinIO 8.x 与 spring-kafka 传递引入以下组件，均命中 HIGH/CRITICAL：
+         bcprov-jdk18on 1.78.1（CVE-2025-14813 / CVE-2026-8763 CRITICAL 等）
+         guava 33.3.1-jre（CVE-2026-102554 HIGH）
+         snappy-java 1.1.10.7（CVE-2026-108106 / CVE-2026-93451 HIGH）
+         at.yawk.lz4:lz4-java 1.10.1（CVE-2026-106451 HIGH，且该 fork 无修复版，需替换为 org.lz4）
+         统一在 dependencyManagement 中固定，见 docs/安全漏洞检测报告.md 8.10 k) -->
+    <bcprov.version>1.85</bcprov.version>
+    <guava.version>33.7.2-jre</guava.version>
+    <snappy.version>1.1.10.9</snappy.version>
+    <lz4.version>1.11.4</lz4.version>
     <!-- 覆盖率门禁（当前实测行 24.99% / 分支 22.91%，阈值留出余量后按「只升不降」抬升） -->
     <jacoco.line.minimum>0.22</jacoco.line.minimum>
     <jacoco.branch.minimum>0.18</jacoco.branch.minimum>
@@ -87,6 +98,32 @@
         <groupId>commons-io</groupId>
         <artifactId>commons-io</artifactId>
         <version>2.18.0</version>
+      </dependency>
+      <!-- 安全补丁（2026-12-21）：以下四项均为 MinIO / Kafka 传递依赖，锁定到已修复版本 -->
+      <dependency>
+        <groupId>org.bouncycastle</groupId>
+        <artifactId>bcprov-jdk18on</artifactId>
+        <version>${bcprov.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.bouncycastle</groupId>
+        <artifactId>bcpkix-jdk18on</artifactId>
+        <version>${bcprov.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.google.guava</groupId>
+        <artifactId>guava</artifactId>
+        <version>${guava.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.xerial.snappy</groupId>
+        <artifactId>snappy-java</artifactId>
+        <version>${snappy.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>at.yawk.lz4</groupId>
+        <artifactId>lz4-java</artifactId>
+        <version>${lz4.version}</version>
       </dependency>
     </dependencies>
   </dependencyManagement>

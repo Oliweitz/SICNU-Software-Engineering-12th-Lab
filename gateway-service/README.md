@@ -23,7 +23,8 @@ powershell -ExecutionPolicy Bypass -File scripts/start-nacos.ps1
 $env:NACOS_ENABLED = "true"; mvn spring-boot:run
 
 # 3) 启动评测服务并注册到 Nacos（默认可启动多个实例 8081/8082 演示扩容）
-$env:NACOS_ENABLED = "true"; $env:EVALUATION_SERVICE_TOKEN = "local-demo-token"
+#    注意：EVALUATION_SERVICE_TOKEN 由部署环境注入，仓库不提供任何默认值
+$env:NACOS_ENABLED = "true"; $env:EVALUATION_SERVICE_TOKEN = "<your-token>"
 java -jar evaluation-service/target/evaluation-service-0.1.0-SNAPSHOT.jar
 
 # 4) 启动网关（默认 8089）
@@ -37,9 +38,12 @@ java -jar gateway-service/target/gateway-service-0.1.0-SNAPSHOT.jar
 curl http://127.0.0.1:8089/gateway/info            # Nacos 实例 / 配置 / TraceId
 curl http://127.0.0.1:8089/api/v1/dicts/major       # 经网关转发到单体
 curl -X POST http://127.0.0.1:8089/api/v1/evaluations \
-     -H "Content-Type: application/json" -H "X-Evaluation-Token: local-demo-token" \
+     -H "Content-Type: application/json" -H "X-Evaluation-Token: $EVALUATION_SERVICE_TOKEN" \
      -d '{"taskId":1,"scriptText":"[导入]同学们好，今天学习分数。[新授]认识分子分母。[练习]完成练习。[小结]总结。[作业]课后练习。"}'
 ```
+
+> 说明：`X-Evaluation-Token` 必须取自部署环境变量 `EVALUATION_SERVICE_TOKEN`，
+> 仓库内不提供任何可用的默认值（避免示例值被误用为生产凭据）。
 
 配置热更新示例（Nacos Open API；也可在 http://127.0.0.1:8848/nacos 控制台编辑）：
 

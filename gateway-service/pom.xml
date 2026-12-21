@@ -26,11 +26,38 @@
   <properties>
     <java.version>17</java.version>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <spring-cloud-gateway.version>4.3.0</spring-cloud-gateway.version>
+    <spring-cloud-gateway.version>4.3.2</spring-cloud-gateway.version>
     <lombok.version>1.18.48</lombok.version>
+    <!-- 安全补丁（2026-12-21）：Netty 4.1.135 命中 5 条 HIGH（CVE-2026-59901 / 55831 / 55833 /
+         56745 / 56819），Spring Cloud Gateway 4.3.0 命中 CVE-2025-41253，此处统一抬升 -->
+    <netty.version>4.1.137.Final</netty.version>
+    <!-- Spring Boot 3.5.16 的 BOM 不管理 bouncycastle，网关经 spring-cloud-gateway 传递引入 1.80，
+         命中 CVE-2026-13506（HIGH）与 CVE-2026-5598，需显式锁定 -->
+    <bouncycastle.version>1.85</bouncycastle.version>
+    <!-- 安全补丁（2026-12-21）：网关自身不带 jackson 声明，版本由 Spring Boot BOM 决定；
+         显式抬到 2.21.7 与根 pom 对齐，消除 5 条 HIGH（见安全报告 8.10 b） -->
+    <jackson-bom.version>2.21.7</jackson-bom.version>
     <spotless.version>2.44.5</spotless.version>
     <google-java-format.version>1.25.0</google-java-format.version>
   </properties>
+
+  <!-- 安全补丁（2026-12-21）：Spring Boot BOM 不管理 bouncycastle，网关经
+       spring-cloud-gateway 传递引入 1.80，需在此显式锁定（netty 已由 Boot BOM 按
+       netty.version 属性生效） -->
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>org.bouncycastle</groupId>
+        <artifactId>bcprov-jdk18on</artifactId>
+        <version>${bouncycastle.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.bouncycastle</groupId>
+        <artifactId>bcpkix-jdk18on</artifactId>
+        <version>${bouncycastle.version}</version>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
 
   <dependencies>
     <dependency>
