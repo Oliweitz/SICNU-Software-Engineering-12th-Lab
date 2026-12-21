@@ -53,11 +53,11 @@ public class ReviewController {
 
     @GetMapping
     @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).TRIAL_READ)")
-    public Result<PageResult<ReviewVO>> page(ReviewQuery query) {
+    public Result<PageResult<ReviewVO>> pageReviews(ReviewQuery query) {
         if (query.getPageNum() < 1 || query.getPageSize() < 1 || query.getPageSize() > 100) {
             throw new BizException(ResultCode.BAD_REQUEST, "分页参数不合法：pageNum≥1，1≤pageSize≤100");
         }
-        return Result.ok(reviewService.page(query, currentUser()));
+        return Result.ok(reviewService.pageReviews(query, currentUser()));
     }
 
     /**

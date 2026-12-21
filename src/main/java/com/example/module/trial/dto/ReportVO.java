@@ -3,7 +3,6 @@ package com.example.module.trial.dto;
 import com.example.module.evaluate.DimensionScore;
 import com.example.module.evaluate.IssueItem;
 import com.example.module.evaluate.SentenceFeedback;
-import com.fasterxml.jackson.databind.JsonNode;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -11,6 +10,7 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import tools.jackson.databind.JsonNode;
 
 /** 评测报告视图（前后端契约见 docs/技术方案.md §6.3） */
 @Data

@@ -138,8 +138,8 @@ public final class HttpRangeSupport {
             return null;
         }
         for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (c < '0' || c > '9') {
+            char currentChar = text.charAt(i);
+            if (currentChar < '0' || currentChar > '9') {
                 return null;
             }
         }

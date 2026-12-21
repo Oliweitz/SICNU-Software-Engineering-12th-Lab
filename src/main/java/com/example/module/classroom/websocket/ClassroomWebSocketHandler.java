@@ -1,20 +1,12 @@
 package com.example.module.classroom.websocket;
 
-import com.example.common.constants.PermissionCodes;
 import com.example.module.classroom.dto.ClassroomEventVO;
 import com.example.module.classroom.dto.ClassroomScriptEvent;
 import com.example.module.classroom.entity.ClassroomSession;
 import com.example.module.classroom.event.ClassroomEndedEvent;
 import com.example.module.classroom.service.ClassroomService;
 import com.example.module.classroom.support.ClassroomInteractionReplies;
-import com.example.module.user.dto.UserAuthorityVO;
-import com.example.module.user.entity.SysUser;
-import com.example.module.user.service.RbacService;
-import com.example.security.JwtUtil;
 import com.example.security.LoginUser;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -39,14 +31,18 @@ import org.springframework.web.socket.PongMessage;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
-import org.springframework.web.util.UriComponentsBuilder;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 虚拟课堂 WebSocket 处理器
  *
- * <p>浏览器建立连接：{@code ws://host/ws/classroom?sessionId=1&token=<JWT>}。握手时与 REST 过滤器同口径校验
- * 用户存在性与令牌版本（token_version），随后按脚本间隔回放虚拟学生行为事件；每条事件会写入 {@code student_behavior_event}，前端按 studentNo
- * 更新座位状态。 教师（持有 review:manage）可发送 {@code {"type":"TEACHER_MESSAGE","content":"..."}}，广播给同一会话的所有连接。
+ * <p>浏览器建立连接：{@code ws://host/ws/classroom?sessionId=1&token=<JWT>}。JWT 与 token_version、会话访问权由
+ * {@link ClassroomHandshakeInterceptor} 在 HTTP 握手升级前校验（失败直接 401/403 拒绝，不会产生“假连接”）， 通过后认证结果放在
+ * WebSocketSession attributes 中供本处理器使用。随后按脚本间隔回放虚拟学生行为事件； 每条事件会写入 {@code
+ * student_behavior_event}，前端按 studentNo 更新座位状态。教师（持有 review:manage）可发送 {@code
+ * {"type":"TEACHER_MESSAGE","content":"..."}}，广播给同一会话的所有连接。
  */
 @Slf4j
 @Component
@@ -69,10 +65,6 @@ public class ClassroomWebSocketHandler extends TextWebSocketHandler {
     private static final int MAX_TEACHER_MESSAGE_LENGTH = 200;
 
     private final ClassroomService classroomService;
-
-    private final JwtUtil jwtUtil;
-
-    private final RbacService rbacService;
 
     private final ObjectMapper objectMapper;
 
@@ -110,44 +102,25 @@ public class ClassroomWebSocketHandler extends TextWebSocketHandler {
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
         try {
-            Long sessionId = queryLong(session, "sessionId");
-            String token = query(session, "token");
-            if (sessionId == null || token == null) {
-                close(session, "缺少 sessionId 或 token");
-                return;
-            }
-            LoginUser tokenUser = jwtUtil.parseToken(token);
-            // 与 JwtAuthenticationFilter 同口径：回查用户（逻辑删除即拒绝）并校验 token_version
-            SysUser query = new SysUser();
-            query.setId(tokenUser.getId());
-            query.setUsername(tokenUser.getUsername());
-            query.setRealName(tokenUser.getRealName());
-            UserAuthorityVO authority = rbacService.loadAuthority(query);
-            if (JwtUtil.isTokenVersionStale(
-                    tokenUser.getTokenVersion(), authority.getTokenVersion())) {
-                close(session, "登录状态已失效，请重新登录");
-                return;
-            }
+            Map<String, Object> attributes = session.getAttributes();
+            Long sessionId = (Long) attributes.get(ClassroomHandshakeInterceptor.ATTR_SESSION_ID);
             LoginUser user =
-                    LoginUser.builder()
-                            .id(authority.getUserId())
-                            .username(authority.getUsername())
-                            .realName(authority.getRealName())
-                            .roles(authority.getRoles())
-                            .permissions(authority.getPermissions())
-                            .tokenVersion(authority.getTokenVersion())
-                            .build();
-            ClassroomSession classroom = classroomService.sessionForWebSocket(sessionId, user);
-
+                    (LoginUser) attributes.get(ClassroomHandshakeInterceptor.ATTR_LOGIN_USER);
+            ClassroomSession classroom =
+                    (ClassroomSession) attributes.get(ClassroomHandshakeInterceptor.ATTR_CLASSROOM);
+            if (sessionId == null || user == null || classroom == null) {
+                // 正常情况下 ClassroomHandshakeInterceptor 已校验并把信息写入 attributes，这里仅做防御
+                close(session, "握手认证信息缺失");
+                return;
+            }
             session.getAttributes().put("sessionId", sessionId);
             session.getAttributes().put("studentCount", classroom.getStudentCount());
             session.getAttributes()
                     .put(
                             "canManageReview",
-                            authority.getPermissions() != null
-                                    && authority
-                                            .getPermissions()
-                                            .contains(PermissionCodes.REVIEW_MANAGE));
+                            Boolean.TRUE.equals(
+                                    attributes.get(
+                                            ClassroomHandshakeInterceptor.ATTR_CAN_MANAGE_REVIEW)));
             rooms.computeIfAbsent(sessionId, key -> ConcurrentHashMap.newKeySet()).add(session);
 
             Map<String, Object> connected = new LinkedHashMap<>();
@@ -513,28 +486,6 @@ public class ClassroomWebSocketHandler extends TextWebSocketHandler {
             }
         } catch (Exception ignored) {
             // 连接可能已关闭
-        }
-    }
-
-    private String query(WebSocketSession session, String name) {
-        if (session.getUri() == null) {
-            return null;
-        }
-        return UriComponentsBuilder.fromUri(session.getUri())
-                .build()
-                .getQueryParams()
-                .getFirst(name);
-    }
-
-    private Long queryLong(WebSocketSession session, String name) {
-        String value = query(session, name);
-        if (value == null) {
-            return null;
-        }
-        try {
-            return Long.valueOf(value);
-        } catch (NumberFormatException e) {
-            return null;
         }
     }
 

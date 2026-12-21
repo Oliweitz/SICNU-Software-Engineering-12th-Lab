@@ -94,13 +94,22 @@ class PitchMetricsTest {
 
     /** 恒定频率正弦波 WAV（振幅 0.3，不削波） */
     private static byte[] constantWav(int sampleRate, int channels, double seconds, double hz) {
-        return synthWav(sampleRate, channels, seconds, t -> 2 * Math.PI * hz * t);
+        return synthWav(
+                sampleRate, channels, seconds, timeSeconds -> 2 * Math.PI * hz * timeSeconds);
     }
 
     /** 频率从 startHz 线性滑到 endHz 的正弦波（相位为频率的积分） */
     private static byte[] glideWav(int sampleRate, double seconds, double startHz, double endHz) {
-        double k = (endHz - startHz) / seconds;
-        return synthWav(sampleRate, 1, seconds, t -> 2 * Math.PI * (startHz * t + 0.5 * k * t * t));
+        double slope = (endHz - startHz) / seconds;
+        return synthWav(
+                sampleRate,
+                1,
+                seconds,
+                timeSeconds ->
+                        2
+                                * Math.PI
+                                * (startHz * timeSeconds
+                                        + 0.5 * slope * timeSeconds * timeSeconds));
     }
 
     /** 合法 WAV 头 + 全零 PCM（静音） */
@@ -114,9 +123,10 @@ class PitchMetricsTest {
         int frames = (int) Math.round(sampleRate * seconds);
         ByteBuffer pcm = ByteBuffer.allocate(frames * channels * 2).order(ByteOrder.LITTLE_ENDIAN);
         for (int i = 0; i < frames; i++) {
-            double t = i / (double) sampleRate;
-            short sample = (short) Math.round(Math.sin(phaseAt.applyAsDouble(t)) * 0.3 * 32767);
-            for (int c = 0; c < channels; c++) {
+            double timeSeconds = i / (double) sampleRate;
+            short sample =
+                    (short) Math.round(Math.sin(phaseAt.applyAsDouble(timeSeconds)) * 0.3 * 32767);
+            for (int channel = 0; channel < channels; channel++) {
                 pcm.putShort(sample);
             }
         }

@@ -30,11 +30,11 @@ public interface CertificateService {
             Long trialId, Long studentId, Long taskId, List<DimensionScore> dimensions);
 
     /** 证书列表：学生本人 / 教师任务与班级 / 管理员全部 */
-    PageResult<CertificateVO> page(
+    PageResult<CertificateVO> pageCertificates(
             String type, Long taskId, long pageNum, long pageSize, LoginUser current);
 
     /** 证书详情（含权限校验） */
-    CertificateVO detail(Long id, LoginUser current);
+    CertificateVO getDetail(Long id, LoginUser current);
 
     /** 下载证书 HTML 文件 */
     void download(Long id, LoginUser current, HttpServletResponse response) throws IOException;

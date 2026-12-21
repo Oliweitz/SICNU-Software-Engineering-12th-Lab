@@ -4,6 +4,7 @@ import com.example.common.BizException;
 import com.example.common.ResultCode;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 import java.util.UUID;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
@@ -90,6 +91,6 @@ public final class MediaUploadPolicy {
         if (dot < 0 || dot == fileName.length() - 1) {
             return "";
         }
-        return fileName.substring(dot + 1).toLowerCase();
+        return fileName.substring(dot + 1).toLowerCase(Locale.ROOT);
     }
 }

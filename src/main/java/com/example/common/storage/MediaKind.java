@@ -1,5 +1,6 @@
 package com.example.common.storage;
 
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -72,7 +73,7 @@ public enum MediaKind {
 
     /** 是否允许该扩展名（大小写不敏感，不含点） */
     public boolean supportsExtension(String extension) {
-        return extension != null && extensions.contains(extension.toLowerCase());
+        return extension != null && extensions.contains(extension.toLowerCase(Locale.ROOT));
     }
 
     /** 是否允许该 MIME 类型（允许带 codecs 参数，如 {@code audio/wav;codecs=1}） */
@@ -81,7 +82,7 @@ public enum MediaKind {
             // 部分浏览器 / curl 不带 Content-Type，此时只以扩展名为准
             return true;
         }
-        String base = contentType.split(";")[0].trim().toLowerCase();
+        String base = contentType.split(";")[0].trim().toLowerCase(Locale.ROOT);
         return contentTypes.contains(base);
     }
 

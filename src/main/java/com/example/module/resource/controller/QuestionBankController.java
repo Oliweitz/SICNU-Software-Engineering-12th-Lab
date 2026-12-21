@@ -34,14 +34,14 @@ public class QuestionBankController {
 
     @GetMapping
     @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).RESOURCE_READ)")
-    public Result<PageResult<QuestionBankVO>> page(QuestionBankQuery query) {
+    public Result<PageResult<QuestionBankVO>> pageQuestions(QuestionBankQuery query) {
         validatePage(query.getPageNum(), query.getPageSize());
         return Result.ok(resourceService.pageQuestions(query));
     }
 
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).RESOURCE_READ)")
-    public Result<QuestionBankVO> detail(@PathVariable Long id) {
+    public Result<QuestionBankVO> getQuestion(@PathVariable Long id) {
         return Result.ok(resourceService.getQuestion(id));
     }
 

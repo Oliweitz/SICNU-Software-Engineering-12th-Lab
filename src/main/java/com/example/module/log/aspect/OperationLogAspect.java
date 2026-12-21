@@ -8,10 +8,6 @@ import com.example.module.log.service.LogService;
 import com.example.module.log.support.LogSanitizer;
 import com.example.security.LoginUser;
 import com.example.security.UserContext;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.servlet.ServletRequest;
 import jakarta.servlet.ServletResponse;
 import jakarta.servlet.http.HttpServletRequest;
@@ -35,6 +31,10 @@ import org.springframework.validation.BindingResult;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.multipart.MultipartFile;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * 操作日志切面：为所有 Controller 请求自动记录统一格式日志
@@ -92,10 +92,10 @@ public class OperationLogAspect {
 
         try {
             Object result = joinPoint.proceed();
-            ResultInfo info = extractResult(result);
-            httpStatus = info.httpStatus();
-            resultCode = info.resultCode();
-            success = info.success();
+            ResultInfo resultInfo = extractResult(result);
+            httpStatus = resultInfo.httpStatus();
+            resultCode = resultInfo.resultCode();
+            success = resultInfo.success();
             if (!success) {
                 level = httpStatus >= 500 ? "ERROR" : "WARN";
             }
@@ -267,9 +267,8 @@ public class OperationLogAspect {
             if (direct != null && direct.isTextual() && StringUtils.hasText(direct.asText())) {
                 return direct.asText();
             }
-            var fields = node.fields();
-            while (fields.hasNext()) {
-                String found = findText(fields.next().getValue(), fieldName);
+            for (Map.Entry<String, JsonNode> field : node.properties()) {
+                String found = findText(field.getValue(), fieldName);
                 if (StringUtils.hasText(found)) {
                     return found;
                 }

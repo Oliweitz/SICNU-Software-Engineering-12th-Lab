@@ -36,7 +36,7 @@ public class CertificateController {
 
     @GetMapping
     @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).CERT_READ)")
-    public Result<PageResult<CertificateVO>> page(
+    public Result<PageResult<CertificateVO>> pageCertificates(
             @RequestParam(required = false) String type,
             @RequestParam(required = false) Long taskId,
             @RequestParam(defaultValue = "1") long pageNum,
@@ -44,13 +44,15 @@ public class CertificateController {
         if (pageNum < 1 || pageSize < 1 || pageSize > 100) {
             throw new BizException(ResultCode.BAD_REQUEST, "分页参数不合法：pageNum≥1，1≤pageSize≤100");
         }
-        return Result.ok(certificateService.page(type, taskId, pageNum, pageSize, currentUser()));
+        return Result.ok(
+                certificateService.pageCertificates(
+                        type, taskId, pageNum, pageSize, currentUser()));
     }
 
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).CERT_READ)")
-    public Result<CertificateVO> detail(@PathVariable Long id) {
-        return Result.ok(certificateService.detail(id, currentUser()));
+    public Result<CertificateVO> getDetail(@PathVariable Long id) {
+        return Result.ok(certificateService.getDetail(id, currentUser()));
     }
 
     @GetMapping("/{id}/download")

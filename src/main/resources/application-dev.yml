@@ -6,8 +6,8 @@
 spring:
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    # 中文参数、时区务必带上（常见问题见 docs/环境配置.md 第 6 节）
-    url: jdbc:mysql://localhost:3306/ai_trial_platform?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    # 中文参数、时区务必带上（常见问题见 docs/环境配置.md 第 6 节）；容器/联调可用 DB_URL 覆盖
+    url: ${DB_URL:jdbc:mysql://localhost:3306/ai_trial_platform?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true}
     username: ${DB_USERNAME:root}
     # 安全要求：不再提供弱口令默认值，必须在环境变量中注入 DB_PASSWORD（见安全报告 3.4）
     password: ${DB_PASSWORD}
@@ -16,6 +16,18 @@ spring:
       initialization-fail-timeout: -1
       maximum-pool-size: 10
       minimum-idle: 2
+
+# 安全增强（仅开发环境的默认密钥；生产必须通过环境变量 CONFIG_CRYPTO_KEY / PARAM_CRYPTO_PRIVATE_KEY 覆盖）
+app:
+  config:
+    crypto:
+      # 配置项 ENC(...) 密文的主密钥（application.yml 的 jwt.secret 默认值已加密）
+      key: ${CONFIG_CRYPTO_KEY:ai-trial-dev-config-master-key-2026}
+  security:
+    param-crypto:
+      enabled: ${PARAM_CRYPTO_ENABLED:true}
+      # 固定开发/演示 RSA 私钥（PKCS#8 Base64）：仅用于本地与多实例演示；生产强制环境变量注入
+      private-key: ${PARAM_CRYPTO_PRIVATE_KEY:MIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQCFs+kbh+a9xcrwYdc92palMpvg5V5Ue80jq7Yww933MTiUnW+uHUqF3ki3eRDYOiILH4oYcQebsNsxR+BmhWX1VS5/9qNfgcPva+iuNiYSuKCofbZ5vm2b69ep0W/PFYKhiY2TmnN2k67kp9ZdgWV/kSsy9pzXGcZQY/XjqCt72iBJ5+emuCKPjwA79yS45nTY5aW8RO1l2F2RTWGuPqYhca6OQgAnim7BZ4+8cvpYrN9xbvrB9L5FOvEb3PjvfRgxzq1t5Qjgn4LkJfLsCU0nEZib9yBuwZmzODg9OxN+ox9foJykhVCBm6+WfHdQGnE99tqvEkPiVoCwzUZm1gexAgMBAAECggEACUvIHT+Kk97+1E4PMbgjIX8GbsFv2LKnYY+oqhUSN6PC1fVozIuxkONyvZvzp38KOykBGGAyedkW8mMXl3U2sLMwmZnPw94RPhIsAkHWTZar5+8eqvIKK60/CEn9KsIpfBsE3pJ+bOwJfNEtEsECijcxEFjscHm0q8X5dI/Onyyid6W5XCwyq9BrpwRsRtnwf8iPsLC6eVDXdJklx/Q3TtP5bD0S+KE6Y3ikc7IQKrvXt2BJpfFQi2d1B9AAhDFnq1Wpo2+jdutQGis7BBa8z8VhuFd5JF2Fu9PMntLhCYngHrUYOkSDepjk4mk9rvT9GmOuevrZM+CMKjrb2rFtKQKBgQC7pAyckw4Qch5N3rQQWN0UB+MtzOAJladG0kLHx64pCHQw8JIVNypHd0wOmoVCSxMYZQAJKIjLT28l2B2yrE9LGhUwuqX6xkYC20ekTmOu/gGtL7det+8WzhXyesjj7f7ny5OV3jPH/kL9SNRlBxV4RvwUheqkXtVGXmGC6CfC2QKBgQC2aW+tJe8rVT6rKZdrlQoGkZdEkE3BOUiM9qRFxssvHyPrSQHTg4FAKOxZ3Qqq2tGXDpFsjfg8bw7Cb5o0OV2T26BY4ruJ7Lbb+GqePFqLFEHJ4jv6uERLlA3x0RwLrvTfFIF+yXquAFLDaFtigkmIPEyTQ9DRm7gdffe3E2K0mQKBgQCNn+do8lFmNkwLKDEuOXQ73ywn8H+UnGDSQnbnBR69l8Ti/2CzJJ0DrdY5G4XDIJj8C5d4UiDVm1Hf9XuM1SNQIxKlYetPGQHUvB8Zs5Tnio5HYkF7+0Y5JzlHeEdSSdrgpzXwovLgW1fChorQ6gTZcHJpJx6QC4fcAfaFcKY6GQKBgEYid+vNAA5bMkNBNJUKstYfuFeGXD8EtV5tnm+tpYWypW7bnTYkA9gVY/qRQH68r4Uy9rsUQvOJh9U+b73QqKgm85n5Yz3+o7gj5Wp9rhp3aWwj7gfSPYAJpurpCa18UW5MRhXnhaHNQgUb5LcVfQxCkva0Rl+xTbMZMdtUOslRAoGBAJk4Yb7LaTLt0BNPc5b06+RNIt5HReZz6N/OuVKKecj4w8HFh0mAmAOVe0E+TQC4CSaLV5a9Q7Id7ebjC/PiU/YBuAIU39ky2qWjKTE2J/vsxmVuvee2Erh4NzHAzVcFqVzwo2DibSDd8gNINmUgsrFpope7IHQ0tZCbcfjDBoXw}
 
 auth:
   captcha:

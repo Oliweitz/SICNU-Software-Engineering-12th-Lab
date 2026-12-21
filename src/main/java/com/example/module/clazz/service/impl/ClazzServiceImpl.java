@@ -56,7 +56,7 @@ public class ClazzServiceImpl implements ClazzService {
     private final TaskMapper taskMapper;
 
     @Override
-    public PageResult<ClazzVO> page(
+    public PageResult<ClazzVO> pageClazzes(
             String keyword, String course, long pageNum, long pageSize, LoginUser current) {
         LambdaQueryWrapper<Clazz> wrapper = Wrappers.lambdaQuery();
         if (StringUtils.hasText(keyword)) {
@@ -92,7 +92,7 @@ public class ClazzServiceImpl implements ClazzService {
     }
 
     @Override
-    public ClazzVO detail(Long id, LoginUser current) {
+    public ClazzVO getDetail(Long id, LoginUser current) {
         Clazz clazz = findClazz(id);
         ensureVisible(clazz, current);
         return enrich(List.of(clazz)).get(0);

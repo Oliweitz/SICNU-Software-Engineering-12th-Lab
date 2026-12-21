@@ -21,7 +21,7 @@
 mvn -f evaluation-service/pom.xml -DskipTests package
 
 # 可选：两侧配置同一个服务间令牌
-$env:EVALUATE_SERVICE_TOKEN = "local-demo-token"
+$env:EVALUATE_SERVICE_TOKEN = "<your-token>"
 
 # 默认监听 8081；本地存储沿用当前目录的 ./uploads
 java -jar evaluation-service/target/evaluation-service-0.1.0-SNAPSHOT.jar
@@ -52,7 +52,7 @@ curl.exe http://127.0.0.1:8081/actuator/health
 $env:EVALUATE_REMOTE_ENABLED = "true"
 $env:EVALUATE_REMOTE_BASE_URL = "http://127.0.0.1:8081"
 $env:EVALUATE_REMOTE_FALLBACK = "true"
-$env:EVALUATE_SERVICE_TOKEN = "local-demo-token"
+$env:EVALUATE_SERVICE_TOKEN = "<your-token>"
 mvn spring-boot:run
 ```
 

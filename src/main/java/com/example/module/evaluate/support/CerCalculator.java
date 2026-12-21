@@ -1,5 +1,6 @@
 package com.example.module.evaluate.support;
 
+import java.util.Locale;
 import java.util.regex.Pattern;
 
 /**
@@ -33,7 +34,7 @@ public final class CerCalculator {
         }
         String withoutMarkers = MARKER.matcher(text).replaceAll("");
         String withoutPunctuation = PUNCTUATION.matcher(withoutMarkers).replaceAll("");
-        return withoutPunctuation.toLowerCase();
+        return withoutPunctuation.toLowerCase(Locale.ROOT);
     }
 
     /**

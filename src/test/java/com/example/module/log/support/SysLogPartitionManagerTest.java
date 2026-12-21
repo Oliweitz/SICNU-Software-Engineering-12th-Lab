@@ -1,6 +1,7 @@
 package com.example.module.log.support;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.time.YearMonth;
 import org.junit.jupiter.api.DisplayName;
@@ -17,5 +18,18 @@ class SysLogPartitionManagerTest {
 
         assertEquals("p202701", SysLogPartitionManager.partitionName(YearMonth.of(2027, 1)));
         assertEquals("2027-02-01", SysLogPartitionManager.upperBound(YearMonth.of(2027, 1)));
+    }
+
+    @Test
+    @DisplayName("DDL 标识符白名单：仅接受 p_history / p_max / pYYYYMM，注入串与空值被拒绝")
+    void rejectsUnsafePartitionNames() {
+        assertEquals("p202612", SysLogPartitionManager.requireSafePartition("p202612"));
+        assertEquals("p_max", SysLogPartitionManager.requireSafePartition("p_max"));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> SysLogPartitionManager.requireSafePartition("p202612; DROP TABLE sys_log"));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> SysLogPartitionManager.requireSafePartition(null));
     }
 }

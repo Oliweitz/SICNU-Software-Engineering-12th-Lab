@@ -6,7 +6,6 @@ import com.example.common.constants.PermissionCodes;
 import com.example.module.user.service.RbacService;
 import com.example.security.JwtAuthenticationFilter;
 import com.example.security.JwtUtil;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.List;
@@ -29,6 +28,7 @@ import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWrite
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Spring Security 配置（见 docs/技术方案.md §3.2 / §7）
@@ -102,7 +102,7 @@ public class SecurityConfig {
                                                                 ReferrerPolicyHeaderWriter
                                                                         .ReferrerPolicy
                                                                         .STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
-                                        .permissionsPolicy(
+                                        .permissionsPolicyHeader(
                                                 policy ->
                                                         policy.policy(
                                                                 "geolocation=(), microphone=(), camera=()")))
@@ -138,6 +138,7 @@ public class SecurityConfig {
                                                                                 .getRemoteAddr())))
                                         .requestMatchers(
                                                 "/api/v1/auth/captcha",
+                                                "/api/v1/auth/param-key",
                                                 "/api/v1/auth/login",
                                                 "/api/v1/auth/login/code",
                                                 "/api/v1/auth/code/send",

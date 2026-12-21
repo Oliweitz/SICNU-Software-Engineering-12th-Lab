@@ -99,7 +99,7 @@ public class ReviewServiceImpl implements ReviewService {
             applyScoreComment(review, request);
             reviewMapper.updateById(review);
         }
-        return toVO(review, trial, task, userMapper.selectById(current.getId()));
+        return toVo(review, trial, task, userMapper.selectById(current.getId()));
     }
 
     private void applyScoreComment(Review review, ReviewCreateRequest request) {
@@ -145,7 +145,7 @@ public class ReviewServiceImpl implements ReviewService {
 
         Trial trial = findTrial(review.getTrialId());
         Task task = findTask(trial.getTaskId());
-        return toVO(review, trial, task, userMapper.selectById(review.getTeacherId()));
+        return toVo(review, trial, task, userMapper.selectById(review.getTeacherId()));
     }
 
     /** 上传文件与事务一致：提交后才删除旧文件；事务回滚则清理新文件 */
@@ -209,7 +209,7 @@ public class ReviewServiceImpl implements ReviewService {
     }
 
     @Override
-    public PageResult<ReviewVO> page(ReviewQuery query, LoginUser current) {
+    public PageResult<ReviewVO> pageReviews(ReviewQuery query, LoginUser current) {
         LambdaQueryWrapper<Review> wrapper = Wrappers.lambdaQuery();
         if (query.getTrialId() != null) {
             Trial trial = findTrial(query.getTrialId());
@@ -288,7 +288,7 @@ public class ReviewServiceImpl implements ReviewService {
                         review -> {
                             Trial trial = trials.get(review.getTrialId());
                             Task task = trial == null ? null : tasks.get(trial.getTaskId());
-                            return toVO(
+                            return toVo(
                                     review,
                                     trial,
                                     task,
@@ -298,8 +298,8 @@ public class ReviewServiceImpl implements ReviewService {
                 .toList();
     }
 
-    private ReviewVO toVO(Review review, Trial trial, Task task, SysUser teacher) {
-        return toVO(
+    private ReviewVO toVo(Review review, Trial trial, Task task, SysUser teacher) {
+        return toVo(
                 review,
                 trial,
                 task,
@@ -307,7 +307,7 @@ public class ReviewServiceImpl implements ReviewService {
                 trial == null ? null : userMapper.selectById(trial.getStudentId()));
     }
 
-    private ReviewVO toVO(Review review, Trial trial, Task task, SysUser teacher, SysUser student) {
+    private ReviewVO toVo(Review review, Trial trial, Task task, SysUser teacher, SysUser student) {
         return ReviewVO.builder()
                 .id(review.getId())
                 .trialId(review.getTrialId())

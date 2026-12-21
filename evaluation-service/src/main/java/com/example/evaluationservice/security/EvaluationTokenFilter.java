@@ -4,7 +4,6 @@ import com.example.common.Result;
 import com.example.common.ResultCode;
 import com.example.evaluationservice.config.EvaluationServiceProperties;
 import com.example.module.evaluate.client.EvaluationServiceHeaders;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -21,6 +20,7 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 评测接口的服务间令牌校验

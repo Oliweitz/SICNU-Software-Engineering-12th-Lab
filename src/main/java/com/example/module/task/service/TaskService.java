@@ -13,9 +13,9 @@ import com.example.security.LoginUser;
  */
 public interface TaskService {
 
-    PageResult<TaskVO> page(TaskQuery query, LoginUser current);
+    PageResult<TaskVO> pageTasks(TaskQuery query, LoginUser current);
 
-    TaskVO detail(Long id, LoginUser current);
+    TaskVO getDetail(Long id, LoginUser current);
 
     Long create(TaskSaveRequest request, LoginUser current);
 

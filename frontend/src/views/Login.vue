@@ -5,7 +5,7 @@ import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import AuthShell from '../components/AuthShell.vue'
 import CaptchaField from '../components/CaptchaField.vue'
 import { useCaptcha } from '../composables/useCaptcha'
-import { login, loginByCode, sendCode } from '../api/auth'
+import { getParamKey, login, loginByCode, sendCode } from '../api/auth'
 import { useAuthStore } from '../stores/auth'
 
 const router = useRouter()
@@ -21,17 +21,87 @@ const sending = ref(false)
 const countdown = ref(0)
 let timer: number | undefined
 
+// 「账号密码」页签与「验证码登录」页签各自持有独立的图形验证码状态，互不影响
 const {
-  captchaId,
-  captchaCode,
-  image,
-  debugCode,
-  loading: captchaLoading,
-  refresh: refreshCaptcha,
+  captchaId: loginCaptchaId,
+  captchaCode: loginCaptchaCode,
+  image: loginCaptchaImage,
+  debugCode: loginDebugCode,
+  loading: loginCaptchaLoading,
+  refresh: refreshLoginCaptcha,
+} = useCaptcha()
+
+const {
+  captchaId: sendCaptchaId,
+  captchaCode: sendCaptchaCode,
+  image: sendCaptchaImage,
+  debugCode: sendDebugCode,
+  loading: sendCaptchaLoading,
+  refresh: refreshSendCaptcha,
 } = useCaptcha()
 
 const passwordForm = reactive({ username: '', password: '' })
 const codeForm = reactive({ target: '', code: '' })
+
+let paramKeyPromise: Promise<CryptoKey | null> | null = null
+
+function base64ToBytes(base64: string): Uint8Array {
+  const binary = atob(base64)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i)
+  }
+  return bytes
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = ''
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i])
+  }
+  return btoa(binary)
+}
+
+async function loadParamKey(): Promise<CryptoKey | null> {
+  if (typeof crypto === 'undefined' || !crypto.subtle) {
+    return null
+  }
+  if (!paramKeyPromise) {
+    paramKeyPromise = getParamKey()
+      .then(async (keyInfo) => {
+        if (!keyInfo?.publicKey) {
+          return null
+        }
+        return crypto.subtle.importKey(
+          'spki',
+          base64ToBytes(keyInfo.publicKey),
+          { name: 'RSA-OAEP', hash: 'SHA-256' },
+          false,
+          ['encrypt'],
+        )
+      })
+      .catch(() => null)
+  }
+  return paramKeyPromise
+}
+
+/** 用服务端公钥加密登录密码（ENC1:<Base64>）；浏览器不支持 WebCrypto（如非 HTTPS 的局域网 IP）时退回明文 */
+async function encryptPassword(plain: string): Promise<string> {
+  try {
+    const key = await loadParamKey()
+    if (!key) {
+      return plain
+    }
+    const encrypted = await crypto.subtle.encrypt(
+      { name: 'RSA-OAEP' },
+      key,
+      new TextEncoder().encode(plain),
+    )
+    return `ENC1:${bytesToBase64(new Uint8Array(encrypted))}`
+  } catch {
+    return plain
+  }
+}
 
 const passwordRules: FormRules = {
   username: [{ required: true, message: '请输入学号 / 工号', trigger: 'blur' }],
@@ -64,7 +134,7 @@ async function submitPassword() {
   if (!valid) {
     return
   }
-  if (!captchaCode.value.trim()) {
+  if (!loginCaptchaCode.value.trim()) {
     ElMessage.warning('请输入图形验证码')
     return
   }
@@ -72,16 +142,16 @@ async function submitPassword() {
   try {
     const session = await login({
       username: passwordForm.username.trim(),
-      password: passwordForm.password,
-      captchaId: captchaId.value,
-      captchaCode: captchaCode.value.trim(),
+      password: await encryptPassword(passwordForm.password),
+      captchaId: loginCaptchaId.value,
+      captchaCode: loginCaptchaCode.value.trim(),
     })
     auth.setSession(session)
     ElMessage.success(`欢迎回来，${session.realName}`)
     await router.replace(redirectTarget.value)
   } catch {
-    // 图形验证码一次性使用，失败后换一张
-    await refreshCaptcha()
+    // 图形验证码一次性使用，失败后只换登录页签自己的这一张
+    await refreshLoginCaptcha()
   } finally {
     loading.value = false
   }
@@ -111,7 +181,7 @@ async function requestCode() {
     ElMessage.warning('请先输入手机号或邮箱')
     return
   }
-  if (!captchaCode.value.trim()) {
+  if (!sendCaptchaCode.value.trim()) {
     ElMessage.warning('请输入图形验证码')
     return
   }
@@ -120,8 +190,8 @@ async function requestCode() {
     const res = await sendCode({
       target: codeForm.target.trim(),
       scene: 'LOGIN',
-      captchaId: captchaId.value,
-      captchaCode: captchaCode.value.trim(),
+      captchaId: sendCaptchaId.value,
+      captchaCode: sendCaptchaCode.value.trim(),
     })
     startCountdown(res.resendSeconds)
     ElMessage.success(
@@ -129,9 +199,9 @@ async function requestCode() {
         ? `验证码已发送（开发模式：${res.debugCode}）`
         : res.message || '验证码已发送',
     )
-    await refreshCaptcha()
+    await refreshSendCaptcha()
   } catch {
-    await refreshCaptcha()
+    await refreshSendCaptcha()
   } finally {
     sending.value = false
   }
@@ -143,7 +213,8 @@ function ssoLogin() {
 }
 
 onMounted(() => {
-  refreshCaptcha()
+  refreshLoginCaptcha()
+  refreshSendCaptcha()
 })
 
 onBeforeUnmount(() => {
@@ -182,11 +253,11 @@ onBeforeUnmount(() => {
           </el-form-item>
           <el-form-item label="图形验证码">
             <CaptchaField
-              v-model="captchaCode"
-              :image="image"
-              :debug-code="debugCode"
-              :loading="captchaLoading"
-              @refresh="refreshCaptcha"
+              v-model="loginCaptchaCode"
+              :image="loginCaptchaImage"
+              :debug-code="loginDebugCode"
+              :loading="loginCaptchaLoading"
+              @refresh="refreshLoginCaptcha"
               @submit="submitPassword"
             />
           </el-form-item>
@@ -219,11 +290,11 @@ onBeforeUnmount(() => {
           </el-form-item>
           <el-form-item label="图形验证码">
             <CaptchaField
-              v-model="captchaCode"
-              :image="image"
-              :debug-code="debugCode"
-              :loading="captchaLoading"
-              @refresh="refreshCaptcha"
+              v-model="sendCaptchaCode"
+              :image="sendCaptchaImage"
+              :debug-code="sendDebugCode"
+              :loading="sendCaptchaLoading"
+              @refresh="refreshSendCaptcha"
             />
           </el-form-item>
           <el-form-item label="验证码" prop="code">

@@ -61,21 +61,21 @@ public class LogServiceImpl implements LogService {
     }
 
     @Override
-    public PageResult<LogVO> page(LogQuery query) {
+    public PageResult<LogVO> pageLogs(LogQuery query) {
         Page<SysLog> page =
                 logMapper.selectPage(
                         new Page<>(query.getPageNum(), query.getPageSize()), buildWrapper(query));
         return new PageResult<>(
-                page.getTotal(), page.getRecords().stream().map(this::toVO).toList());
+                page.getTotal(), page.getRecords().stream().map(this::toVo).toList());
     }
 
     @Override
-    public LogVO detail(Long id) {
+    public LogVO getDetail(Long id) {
         SysLog entry = id == null ? null : logMapper.selectById(id);
         if (entry == null) {
             throw new BizException(ResultCode.NOT_FOUND, "日志不存在：" + id);
         }
-        return toVO(entry);
+        return toVo(entry);
     }
 
     @Override
@@ -226,7 +226,7 @@ public class LogServiceImpl implements LogService {
         return code == null ? null : labels.getOrDefault(code, code);
     }
 
-    private LogVO toVO(SysLog entry) {
+    private LogVO toVo(SysLog entry) {
         return LogVO.builder()
                 .id(entry.getId())
                 .logType(entry.getLogType())

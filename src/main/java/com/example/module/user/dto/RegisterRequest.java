@@ -52,11 +52,9 @@ public class RegisterRequest {
     @Size(max = 20, message = "年级编码不能超过 20 个字符")
     private String grade;
 
-    /** 图形验证码标识 */
-    @NotBlank(message = "图形验证码不能为空")
+    /** 图形验证码标识（兼容旧客户端保留；注册提交不再校验图形验证码——图形验证码只在发送短信/邮箱验证码 时校验一次，避免同一注册流程反复刷新填写） */
     private String captchaId;
 
-    /** 图形验证码 */
-    @NotBlank(message = "图形验证码不能为空")
+    /** 图形验证码（兼容旧客户端保留；注册提交后端忽略） */
     private String captchaCode;
 }

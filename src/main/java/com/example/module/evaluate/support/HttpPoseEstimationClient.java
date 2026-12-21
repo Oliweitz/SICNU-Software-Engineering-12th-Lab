@@ -1,8 +1,6 @@
 package com.example.module.evaluate.support;
 
 import com.example.module.evaluate.config.PostureProperties;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -19,6 +17,8 @@ import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * HTTP 人体关键点识别客户端（对接本地 MediaPipe / 云端人体分析服务）
@@ -141,8 +141,8 @@ public class HttpPoseEstimationClient implements PoseEstimationClient {
         }
         Map<String, PosePoint> points = new LinkedHashMap<>();
         pointsNode
-                .fields()
-                .forEachRemaining(
+                .properties()
+                .forEach(
                         entry -> {
                             JsonNode value = entry.getValue();
                             if (value.isObject()) {

@@ -95,7 +95,9 @@ public final class WeaknessQuestionMatcher {
             }
             String preferred = preferredType(weakness.key());
             List<QuestionBank> typed =
-                    candidates.stream().filter(q -> preferred.equals(q.getType())).toList();
+                    candidates.stream()
+                            .filter(candidate -> preferred.equals(candidate.getType()))
+                            .toList();
             List<QuestionBank> usable = typed.isEmpty() ? candidates : typed;
             List<String> keywords = KEYWORDS.getOrDefault(weakness.key(), List.of());
             List<Scored> scored = new ArrayList<>();
@@ -103,8 +105,9 @@ public final class WeaknessQuestionMatcher {
                 scored.add(new Scored(question, keywordHits(question, keywords)));
             }
             scored.sort(
-                    Comparator.comparingInt((Scored s) -> -s.hits().size())
-                            .thenComparing(s -> s.question().getId()));
+                    Comparator.comparingInt(
+                                    (Scored scoredQuestion) -> -scoredQuestion.hits().size())
+                            .thenComparing(scoredQuestion -> scoredQuestion.question().getId()));
             int taken = 0;
             for (Scored item : scored) {
                 if (selected.size() >= max || taken >= PER_WEAKNESS_LIMIT) {
@@ -129,14 +132,20 @@ public final class WeaknessQuestionMatcher {
         if (selected.size() < max) {
             WeaknessAdvisor.Weakness top = weaknesses.get(0);
             pool.stream()
-                    .filter(q -> q != null && q.getId() != null && !selected.containsKey(q.getId()))
+                    .filter(
+                            candidate ->
+                                    candidate != null
+                                            && candidate.getId() != null
+                                            && !selected.containsKey(candidate.getId()))
                     .sorted(Comparator.comparing(QuestionBank::getId))
                     .limit(max - selected.size())
                     .forEach(
-                            q ->
+                            candidate ->
                                     selected.put(
-                                            q.getId(),
-                                            new Matched(q, "针对薄弱维度「" + top.name() + "」推荐（备选练习）")));
+                                            candidate.getId(),
+                                            new Matched(
+                                                    candidate,
+                                                    "针对薄弱维度「" + top.name() + "」推荐（备选练习）")));
         }
         return new ArrayList<>(selected.values());
     }

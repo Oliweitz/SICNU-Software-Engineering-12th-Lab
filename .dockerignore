@@ -1,0 +1,16 @@
+.git
+.idea
+.vscode
+target
+frontend/node_modules
+frontend/dist
+frontend/test-results
+frontend/playwright-report
+asr-service/node_modules
+asr-service/models
+logs
+uploads
+data
+reports
+*.log
+deploy/docker/*.tar

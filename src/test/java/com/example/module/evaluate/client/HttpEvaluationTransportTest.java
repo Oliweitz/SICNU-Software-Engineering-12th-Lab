@@ -8,8 +8,6 @@ import com.example.common.BizException;
 import com.example.module.evaluate.Dimension;
 import com.example.module.evaluate.EvaluationResult;
 import com.example.module.evaluate.TrialContext;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -18,6 +16,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.slf4j.MDC;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 /** 远程评测响应的解析（契约见 docs/微服务拆分方案.md §3.2） */
 class HttpEvaluationTransportTest {
@@ -26,8 +26,9 @@ class HttpEvaluationTransportTest {
             new HttpEvaluationTransport(
                     new EvaluateRemoteProperties(),
                     // 与 Spring Boot 默认一致：忽略未知字段，便于评测服务先于单体升级
-                    new ObjectMapper()
-                            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false));
+                    JsonMapper.builder()
+                            .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                            .build());
 
     @Test
     @DisplayName("解析评测服务响应：总分、维度、问题与引擎代号均能还原")
@@ -104,10 +105,9 @@ class HttpEvaluationTransportTest {
             HttpEvaluationTransport httpTransport =
                     new HttpEvaluationTransport(
                             properties,
-                            new ObjectMapper()
-                                    .configure(
-                                            DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
-                                            false));
+                            JsonMapper.builder()
+                                    .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                                    .build());
 
             EvaluationResult result =
                     httpTransport.evaluate(

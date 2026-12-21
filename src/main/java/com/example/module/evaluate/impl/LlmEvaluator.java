@@ -8,8 +8,6 @@ import com.example.module.evaluate.IssueItem;
 import com.example.module.evaluate.IssueLevel;
 import com.example.module.evaluate.TrialContext;
 import com.example.module.evaluate.config.LlmProperties;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -19,11 +17,14 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 大模型评测器（可选）：调用 OpenAI 兼容接口做文本语义评测（见 docs/技术方案.md 第 6.2 节）
@@ -234,7 +235,7 @@ public class LlmEvaluator implements Evaluator {
 
     private IssueLevel parseLevel(String value) {
         try {
-            return IssueLevel.valueOf(value.trim().toUpperCase());
+            return IssueLevel.valueOf(value.trim().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
             return IssueLevel.WARN;
         }

@@ -60,7 +60,7 @@ public class TrialController {
 
     @GetMapping
     @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).TRIAL_READ)")
-    public Result<PageResult<TrialVO>> page(
+    public Result<PageResult<TrialVO>> pageTrials(
             @RequestParam(required = false) Long taskId,
             @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "1") long pageNum,
@@ -68,13 +68,13 @@ public class TrialController {
         if (pageNum < 1 || pageSize < 1 || pageSize > 100) {
             throw new BizException(ResultCode.BAD_REQUEST, "分页参数不合法：pageNum≥1，1≤pageSize≤100");
         }
-        return Result.ok(trialService.page(taskId, status, pageNum, pageSize, currentUser()));
+        return Result.ok(trialService.pageTrials(taskId, status, pageNum, pageSize, currentUser()));
     }
 
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).TRIAL_READ)")
-    public Result<TrialDetailVO> detail(@PathVariable Long id) {
-        return Result.ok(trialService.detail(id, currentUser()));
+    public Result<TrialDetailVO> getDetail(@PathVariable Long id) {
+        return Result.ok(trialService.getDetail(id, currentUser()));
     }
 
     /**

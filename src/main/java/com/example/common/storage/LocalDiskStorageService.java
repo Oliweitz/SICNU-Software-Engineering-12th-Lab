@@ -45,7 +45,10 @@ public class LocalDiskStorageService implements StorageService {
         String relativePath = MediaUploadPolicy.relativePath(category, extension);
         Path target = resolveWithinRoot(relativePath);
         try {
-            Files.createDirectories(target.getParent());
+            Path parent = target.getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
             try (InputStream in = file.getInputStream()) {
                 Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
             }
@@ -116,7 +119,10 @@ public class LocalDiskStorageService implements StorageService {
     public void saveFile(String relativePath, Path source) {
         Path target = resolveWithinRoot(relativePath);
         try {
-            Files.createDirectories(target.getParent());
+            Path parent = target.getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
             Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException e) {
             log.error("写入服务端生成文件失败：path={}", relativePath, e);
@@ -124,14 +130,14 @@ public class LocalDiskStorageService implements StorageService {
         }
     }
 
-    /** 解析并校验路径必须落在根目录内 */
+    /** 解析并校验路径必须落在根目录内（统一走 {@link PathSecurity}） */
     private Path resolveWithinRoot(String relativePath) {
-        Path resolved = root.resolve(relativePath).normalize();
-        if (!resolved.startsWith(root)) {
+        try {
+            return PathSecurity.resolveWithin(root, relativePath, "非法的文件路径");
+        } catch (BizException e) {
             // 典型载荷：../../etc/passwd、..\\windows\\win.ini
             log.warn("拦截疑似路径穿越的存储访问：{}", relativePath);
-            throw new BizException(ResultCode.BAD_REQUEST, "非法的文件路径");
+            throw e;
         }
-        return resolved;
     }
 }

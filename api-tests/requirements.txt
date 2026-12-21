@@ -1,2 +1,4 @@
 pytest>=8.0
 requests>=2.31
+# 安全补丁：requests 间接依赖的旧版 certifi 存在证书校验相关漏洞（OSV 2026-12-21），显式抬升下限
+certifi>=2026.11.20

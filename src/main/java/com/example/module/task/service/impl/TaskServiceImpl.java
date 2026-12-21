@@ -31,8 +31,6 @@ import com.example.module.trial.mapper.TrialMapper;
 import com.example.module.user.entity.SysUser;
 import com.example.module.user.mapper.UserMapper;
 import com.example.security.LoginUser;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -44,6 +42,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /** 试讲任务实现 */
 @Service
@@ -73,7 +73,7 @@ public class TaskServiceImpl implements TaskService {
     private final ObjectMapper objectMapper;
 
     @Override
-    public PageResult<TaskVO> page(TaskQuery query, LoginUser current) {
+    public PageResult<TaskVO> pageTasks(TaskQuery query, LoginUser current) {
         LambdaQueryWrapper<Task> wrapper = Wrappers.lambdaQuery();
         if (StringUtils.hasText(query.getKeyword())) {
             wrapper.like(Task::getTitle, query.getKeyword().trim());
@@ -119,7 +119,7 @@ public class TaskServiceImpl implements TaskService {
     }
 
     @Override
-    public TaskVO detail(Long id, LoginUser current) {
+    public TaskVO getDetail(Long id, LoginUser current) {
         Task task = findTask(id);
         ensureVisible(task, current);
         return enrich(List.of(task), current).get(0);

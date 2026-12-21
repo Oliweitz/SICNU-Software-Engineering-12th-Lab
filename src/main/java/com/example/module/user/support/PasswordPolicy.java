@@ -2,6 +2,7 @@ package com.example.module.user.support;
 
 import com.example.common.BizException;
 import com.example.common.ResultCode;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -36,7 +37,7 @@ public final class PasswordPolicy {
         if (raw == null || raw.length() < 6 || raw.length() > 32) {
             throw new BizException(ResultCode.BAD_REQUEST, "密码长度须为 6-32 位");
         }
-        if (COMMON_WEAK.contains(raw.toLowerCase())) {
+        if (COMMON_WEAK.contains(raw.toLowerCase(Locale.ROOT))) {
             throw new BizException(ResultCode.BAD_REQUEST, "密码过于简单，请更换");
         }
         if (raw.matches("^\\d+$")) {

@@ -16,6 +16,7 @@ import com.example.module.trial.service.TrialService;
 import com.example.security.LoginUser;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.Locale;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -51,8 +52,9 @@ public class LiveStreamService {
      */
     public LiveStreamVO stream(Long trialId, LoginUser current) {
         // 复用试讲详情的权限校验：无权查看会直接抛 403，这里不需要重复实现可见性规则
-        TrialDetailVO detail = trialService.detail(trialId, current);
-        Long studentId = detail.getTrial() == null ? null : detail.getTrial().getStudentId();
+        TrialDetailVO trialDetail = trialService.getDetail(trialId, current);
+        Long studentId =
+                trialDetail.getTrial() == null ? null : trialDetail.getTrial().getStudentId();
 
         if (!LiveUrls.configured(properties)) {
             return LiveStreamVO.unavailable(trialId);
@@ -101,7 +103,7 @@ public class LiveStreamService {
      * @return 物理路径 + Content-Type + 下载文件名
      */
     public TrialMediaFile loadRecording(Long trialId, LoginUser current) {
-        trialService.detail(trialId, current);
+        trialService.getDetail(trialId, current);
         Trial trial = trialMapper.selectById(trialId);
         if (trial == null || !StringUtils.hasText(trial.getLiveRecordingPath())) {
             throw new BizException(ResultCode.NOT_FOUND, "该试讲还没有直播回放");
@@ -130,6 +132,6 @@ public class LiveStreamService {
     private static String extensionOf(String path) {
         int slash = path.lastIndexOf('/');
         int dot = path.lastIndexOf('.');
-        return dot > slash ? path.substring(dot + 1).toLowerCase() : "";
+        return dot > slash ? path.substring(dot + 1).toLowerCase(Locale.ROOT) : "";
     }
 }

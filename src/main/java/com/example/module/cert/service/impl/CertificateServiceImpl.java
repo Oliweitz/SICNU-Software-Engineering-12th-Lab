@@ -7,6 +7,7 @@ import com.example.common.BizException;
 import com.example.common.PageResult;
 import com.example.common.ResultCode;
 import com.example.common.enums.Role;
+import com.example.common.storage.PathSecurity;
 import com.example.module.cert.dto.CertificateVO;
 import com.example.module.cert.entity.Certificate;
 import com.example.module.cert.mapper.CertificateMapper;
@@ -29,6 +30,7 @@ import java.nio.file.Paths;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -119,7 +121,7 @@ public class CertificateServiceImpl implements CertificateService {
         try {
             Path base = Paths.get(baseDir).toAbsolutePath().normalize();
             Path file = base.resolve(relativePath).normalize();
-            if (file.startsWith(base)) {
+            if (PathSecurity.isWithin(base, file)) {
                 Files.deleteIfExists(file);
             }
         } catch (Exception e) {
@@ -128,7 +130,7 @@ public class CertificateServiceImpl implements CertificateService {
     }
 
     @Override
-    public PageResult<CertificateVO> page(
+    public PageResult<CertificateVO> pageCertificates(
             String type, Long taskId, long pageNum, long pageSize, LoginUser current) {
         LambdaQueryWrapper<Certificate> wrapper = Wrappers.lambdaQuery();
         if (StringUtils.hasText(type)) {
@@ -156,7 +158,7 @@ public class CertificateServiceImpl implements CertificateService {
     }
 
     @Override
-    public CertificateVO detail(Long id, LoginUser current) {
+    public CertificateVO getDetail(Long id, LoginUser current) {
         return enrich(List.of(findVisible(id, current))).get(0);
     }
 
@@ -165,8 +167,10 @@ public class CertificateServiceImpl implements CertificateService {
             throws IOException {
         Certificate certificate = findVisible(id, current);
         Path base = Paths.get(baseDir).toAbsolutePath().normalize();
-        Path file = base.resolve(certificate.getFilePath()).normalize();
-        if (!file.startsWith(base) || !Files.exists(file)) {
+        Path file =
+                PathSecurity.requireWithin(
+                        base, base.resolve(certificate.getFilePath()), "非法的文件路径");
+        if (!Files.exists(file)) {
             throw new BizException(ResultCode.NOT_FOUND, "证书文件不存在");
         }
         SysUser student = userMapper.selectById(certificate.getStudentId());
@@ -190,14 +194,14 @@ public class CertificateServiceImpl implements CertificateService {
             Long trialId, SysUser student, Task task, String type, double score)
             throws IOException {
         Path base = Paths.get(baseDir).toAbsolutePath().normalize();
-        Path directory = base.resolve("certs");
+        Path directory = PathSecurity.resolveWithin(base, "certs", "非法的文件路径");
         Files.createDirectories(directory);
 
         String fileName =
                 "cert-"
                         + trialId
                         + "-"
-                        + type.toLowerCase()
+                        + type.toLowerCase(Locale.ROOT)
                         + "-"
                         + UUID.randomUUID().toString().substring(0, 8)
                         + ".html";

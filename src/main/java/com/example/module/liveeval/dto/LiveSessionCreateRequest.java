@@ -4,7 +4,7 @@ import lombok.Data;
 
 /** 创建课堂讲解评测会话请求：试讲稿可选（填写后用于字错率 CER 对比） */
 @Data
-public class CreateSessionRequest {
+public class LiveSessionCreateRequest {
 
     private String scriptText;
 

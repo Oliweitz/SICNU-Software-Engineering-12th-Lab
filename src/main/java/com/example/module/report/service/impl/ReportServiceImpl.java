@@ -19,14 +19,14 @@ import com.example.module.trial.mapper.TrialMapper;
 import com.example.module.user.entity.SysUser;
 import com.example.module.user.mapper.UserMapper;
 import com.example.security.LoginUser;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /** 评测报告查询实现（只读） */
 @Service

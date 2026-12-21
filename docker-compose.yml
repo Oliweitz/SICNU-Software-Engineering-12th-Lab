@@ -1,0 +1,148 @@
+# ============================================================
+# 师范专业 AI 试讲台系统 —— 全栈容器部署（一键启动）
+#   MySQL 8（执行 docs/init.sql 初始化）
+#   Redis 6380（AOF，认证缓存 + 业务热点缓存；仅容器网络可达）
+#   Elasticsearch 9.5.7（全文检索；仅容器网络可达）
+#   backend-1 / backend-2（同一镜像双实例，Nginx least_conn 负载均衡）
+#   nginx（前端静态资源 + /api 反向代理 + /ws WebSocket 代理）
+#
+# 使用：
+#   powershell -ExecutionPolicy Bypass -File scripts/docker-up.ps1
+#   # 或 docker compose up -d --build
+#   # 访问 http://localhost:8080 （可用 HTTP_PORT 改宿主机端口）
+#   # 演示账号：admin/admin123、teacher/teacher123、student/student123
+# ============================================================
+name: ai-trial-platform
+
+x-backend-env: &backend-env
+  SPRING_PROFILES_ACTIVE: dev
+  DB_URL: "jdbc:mysql://mysql:3306/ai_trial_platform?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true"
+  DB_USERNAME: root
+  DB_PASSWORD: ${AI_TRIAL_DOCKER_DB_PASSWORD:-AiTrialDocker@2026}
+  REDIS_HOST: redis
+  REDIS_PORT: "6380"
+  # 认证缓存 + 业务热点缓存都走 Redis（演示分布式共享 / 缓存策略）
+  CACHE_TYPE: redis
+  ASR_ENABLED: "false"
+  STORAGE_BASE_DIR: /app/uploads
+  SEARCH_ENABLED: "true"
+  ELASTICSEARCH_URIS: http://elasticsearch:9200
+  # 配置项 ENC(...) 解密主密钥（默认值仅与 application.yml 中已加密的 jwt.secret 对应；
+  # 生产请同时覆盖 JWT_SECRET 明文或重新加密后用独立 CONFIG_CRYPTO_KEY）
+  CONFIG_CRYPTO_KEY: ${CONFIG_CRYPTO_KEY:-ai-trial-dev-config-master-key-2026}
+  PARAM_CRYPTO_ENABLED: "true"
+
+x-backend-base: &backend-base
+  build:
+    context: .
+    dockerfile: deploy/docker/Dockerfile.backend
+  image: ai-trial-backend:local
+  depends_on:
+    mysql:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    elasticsearch:
+      condition: service_healthy
+  volumes:
+    - uploads-data:/app/uploads
+  healthcheck:
+    test: ["CMD-SHELL", "curl -sf http://127.0.0.1:8080/actuator/health >/dev/null || exit 1"]
+    interval: 10s
+    timeout: 5s
+    retries: 15
+    start_period: 30s
+  restart: unless-stopped
+
+services:
+  mysql:
+    image: ${MYSQL_IMAGE:-docker.1ms.run/library/mysql:8.0}
+    container_name: ai-trial-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${AI_TRIAL_DOCKER_DB_PASSWORD:-AiTrialDocker@2026}
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+08:00
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./docs/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+      start_period: 20s
+    restart: unless-stopped
+
+  redis:
+    image: ${REDIS_IMAGE:-docker.1ms.run/library/redis:7-alpine}
+    container_name: ai-trial-redis
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
+    volumes:
+      - ./deploy/redis/redis-docker.conf:/usr/local/etc/redis/redis.conf:ro
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-p", "6380", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  elasticsearch:
+    image: ${ES_IMAGE:-docker.1ms.run/library/elasticsearch:9.5.7}
+    container_name: ai-trial-es-stack
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - xpack.security.http.ssl.enabled=false
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    volumes:
+      - es-stack-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:9200/_cluster/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    restart: unless-stopped
+
+  backend-1:
+    <<: *backend-base
+    container_name: ai-trial-backend-1
+    environment:
+      <<: *backend-env
+      INSTANCE_ID: backend-1
+
+  backend-2:
+    <<: *backend-base
+    container_name: ai-trial-backend-2
+    environment:
+      <<: *backend-env
+      INSTANCE_ID: backend-2
+      # 双实例启动时只让 backend-1 做演示数据初始化 / ES 启动对账 / 定时对账，避免并发冲突
+      AUTH_SEED_ENABLED: "false"
+      SEARCH_RECONCILE_ENABLED: "false"
+      SEARCH_RECONCILE_ON_STARTUP: "false"
+
+  nginx:
+    build:
+      context: .
+      dockerfile: deploy/docker/Dockerfile.frontend
+    image: ai-trial-frontend:local
+    container_name: ai-trial-nginx
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+    depends_on:
+      backend-1:
+        condition: service_healthy
+      backend-2:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  mysql-data:
+  redis-data:
+  es-stack-data:
+  uploads-data:

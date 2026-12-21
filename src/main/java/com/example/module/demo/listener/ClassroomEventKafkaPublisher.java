@@ -2,7 +2,6 @@ package com.example.module.demo.listener;
 
 import com.example.module.classroom.dto.ClassroomEventVO;
 import com.example.module.classroom.event.ClassroomEventRecordedEvent;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PreDestroy;
 import java.time.ZoneId;
 import java.util.LinkedHashMap;
@@ -18,6 +17,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.context.event.EventListener;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 把虚拟课堂行为事件桥接到 Kafka（仅 demo-kafka profile）

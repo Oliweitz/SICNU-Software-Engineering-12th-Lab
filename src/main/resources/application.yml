@@ -25,6 +25,11 @@ spring:
       # 必须大于消费者 XREADGROUP 的 poll-timeout（默认 1s），否则阻塞读会被客户端判超时
       timeout: ${REDIS_TIMEOUT:5s}
       connect-timeout: ${REDIS_CONNECT_TIMEOUT:2s}
+  # Elasticsearch 全文检索（deploy/es/docker-compose.yml 一键启动；不可用时 /api/v1/search 自动降级数据库 LIKE）
+  elasticsearch:
+    uris: ${ELASTICSEARCH_URIS:http://127.0.0.1:9200}
+    connection-timeout: ${ELASTICSEARCH_CONNECT_TIMEOUT:3s}
+    socket-timeout: ${ELASTICSEARCH_SOCKET_TIMEOUT:10s}
   servlet:
     multipart:
       # 试讲音视频上传（视频上限 200MB，见 storage.limits）；ASR 转写接口自身再校验 10MB
@@ -67,8 +72,9 @@ mybatis-plus:
 # 业务自定义配置（对应 security 模块，迭代 1 使用）
 # ------------------------------------------------------------
 jwt:
-  # ⚠️ 生产环境务必通过环境变量 JWT_SECRET 覆盖，勿提交真实密钥
-  secret: ${JWT_SECRET:software-engineering-course-design-secret-key-2026}
+  # 敏感配置加密：ENC(...) 为 AES-GCM 密文，由 EncryptedConfigEnvironmentPostProcessor 用主密钥
+  # CONFIG_CRYPTO_KEY（app.config.crypto.key）透明解密；环境变量 JWT_SECRET 优先级更高可直接覆盖
+  secret: ENC(YZqXwgCTgBDc3vUf/kLoBOrZVrKuQBXCi5lSJgh0EN6tUo6JUcLGCnTc9QCB6vZaecg/QHHzZkvYL9FJFQhhzTXzbT32m0KdXOrg2VCS)
   # 登录有效期（小时）
   expire-hours: 24
   # 请求头名称
@@ -176,6 +182,31 @@ app:
   # memory = 进程内（默认，单机开发）；redis = 多实例共享，重启不丢
   cache:
     type: ${CACHE_TYPE:memory}
+    # 业务热点缓存策略（HotDataCache）：静态热点=字典，查询热点=题库/资源分页
+    # 演示/生产建议 CACHE_TYPE=redis（Redis 6380）；设计说明见 docs/缓存与全文检索设计.md
+    business:
+      enabled: ${CACHE_BUSINESS_ENABLED:true}
+      # 静态热点 TTL（字典类型/字典项）
+      static-ttl: ${CACHE_STATIC_TTL:30m}
+      # 查询热点 TTL（题库/资源分页列表）
+      query-ttl: ${CACHE_QUERY_TTL:60s}
+      # 空值哨兵 TTL：防缓存穿透，不存在的键也短暂缓存
+      empty-ttl: ${CACHE_EMPTY_TTL:30s}
+      # 热点重建互斥锁 TTL 与等待参数：防缓存击穿
+      lock-ttl: ${CACHE_LOCK_TTL:5s}
+      lock-wait-millis: ${CACHE_LOCK_WAIT_MS:300}
+      lock-poll-millis: ${CACHE_LOCK_POLL_MS:20}
+      # TTL 抖动比例（±20%）：防缓存雪崩
+      jitter-ratio: ${CACHE_JITTER_RATIO:0.2}
+  # 全文检索（Elasticsearch，deploy/es/docker-compose.yml 一键启动；不可用时 /api/v1/search 自动降级数据库 LIKE）
+  search:
+    enabled: ${SEARCH_ENABLED:true}
+    default-page-size: ${SEARCH_DEFAULT_PAGE_SIZE:10}
+    max-page-size: ${SEARCH_MAX_PAGE_SIZE:50}
+    track-total-hits-up-to: ${SEARCH_TRACK_TOTAL_HITS:10000}
+    reconcile-enabled: ${SEARCH_RECONCILE_ENABLED:true}
+    reconcile-on-startup: ${SEARCH_RECONCILE_ON_STARTUP:true}
+    reconcile-cron: "${SEARCH_RECONCILE_CRON:0 */10 * * * ?}"
   # Nacos 服务注册（微服务拆分阶段 3）：默认关闭；启用网关 + Nacos 联调时置 NACOS_ENABLED=true
   nacos:
     enabled: ${NACOS_ENABLED:false}
@@ -300,6 +331,9 @@ management:
     redis:
       # Redis 仅承载可靠日志与可选认证缓存，故障时应用可降级运行；
       # 不纳入 /actuator/health 聚合，避免探活把降级误判为宕机
+      enabled: false
+    elasticsearch:
+      # ES 不可用时 /api/v1/search 自动降级数据库 LIKE，不纳入健康聚合避免探活误判宕机
       enabled: false
 
 logging:

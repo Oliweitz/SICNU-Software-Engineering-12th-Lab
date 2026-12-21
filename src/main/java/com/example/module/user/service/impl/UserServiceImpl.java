@@ -64,7 +64,7 @@ public class UserServiceImpl implements UserService {
 
     @Override
     public UserProfileVO getProfile(Long userId) {
-        return toVO(findUser(userId));
+        return toVo(findUser(userId));
     }
 
     @Override
@@ -83,7 +83,7 @@ public class UserServiceImpl implements UserService {
                         .set(SysUser::getRealName, request.getRealName().trim())
                         .set(SysUser::getMajor, major)
                         .set(SysUser::getGrade, grade));
-        return toVO(findUser(userId));
+        return toVo(findUser(userId));
     }
 
     @Override
@@ -343,7 +343,7 @@ public class UserServiceImpl implements UserService {
         return result;
     }
 
-    private UserProfileVO toVO(SysUser user) {
+    private UserProfileVO toVo(SysUser user) {
         return UserProfileVO.builder()
                 .id(user.getId())
                 .username(user.getUsername())

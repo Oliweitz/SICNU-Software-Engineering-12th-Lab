@@ -16,10 +16,10 @@ import java.util.List;
  */
 public interface ClazzService {
 
-    PageResult<ClazzVO> page(
+    PageResult<ClazzVO> pageClazzes(
             String keyword, String course, long pageNum, long pageSize, LoginUser current);
 
-    ClazzVO detail(Long id, LoginUser current);
+    ClazzVO getDetail(Long id, LoginUser current);
 
     Long create(ClazzSaveRequest request, LoginUser current);
 

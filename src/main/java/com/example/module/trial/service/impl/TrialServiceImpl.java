@@ -51,9 +51,6 @@ import com.example.module.trial.service.TrialService;
 import com.example.module.user.entity.SysUser;
 import com.example.module.user.mapper.UserMapper;
 import com.example.security.LoginUser;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.file.Path;
@@ -63,6 +60,7 @@ import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -78,6 +76,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /** 试讲提交与查询实现 */
 @Slf4j
@@ -250,7 +251,7 @@ public class TrialServiceImpl implements TrialService {
         }
 
         SysUser student = userMapper.selectById(current.getId());
-        return toReportVO(report, trial, task, student);
+        return toReportVo(report, trial, task, student);
     }
 
     /** 评测或落报告失败时物理删除刚插入的试讲记录，允许用户重试且不占用唯一键 */
@@ -263,7 +264,7 @@ public class TrialServiceImpl implements TrialService {
     }
 
     @Override
-    public PageResult<TrialVO> page(
+    public PageResult<TrialVO> pageTrials(
             Long taskId, String status, long pageNum, long pageSize, LoginUser current) {
         LambdaQueryWrapper<Trial> wrapper = Wrappers.lambdaQuery();
         if (taskId != null) {
@@ -291,7 +292,7 @@ public class TrialServiceImpl implements TrialService {
     }
 
     @Override
-    public TrialDetailVO detail(Long id, LoginUser current) {
+    public TrialDetailVO getDetail(Long id, LoginUser current) {
         Trial trial = findTrial(id);
         Task task = findTask(trial.getTaskId());
         ensureVisible(trial, task, current);
@@ -304,7 +305,7 @@ public class TrialServiceImpl implements TrialService {
                                 .eq(EvaluationReport::getTrialId, trial.getId()));
         return TrialDetailVO.builder()
                 .trial(views.get(0))
-                .report(report == null ? null : toReportVO(report, trial, task, student))
+                .report(report == null ? null : toReportVo(report, trial, task, student))
                 .build();
     }
 
@@ -432,7 +433,7 @@ public class TrialServiceImpl implements TrialService {
                 result.getEvaluators(),
                 result.getTotalScore());
         SysUser student = userMapper.selectById(trial.getStudentId());
-        return toReportVO(report, trial, task, student);
+        return toReportVo(report, trial, task, student);
     }
 
     @Override
@@ -693,7 +694,7 @@ public class TrialServiceImpl implements TrialService {
     /** 由扩展名推断响应 Content-Type（下载 / 播放用） */
     private String contentTypeOf(String relativePath, MediaKind kind) {
         int dot = relativePath.lastIndexOf('.');
-        String extension = dot < 0 ? "" : relativePath.substring(dot + 1).toLowerCase();
+        String extension = dot < 0 ? "" : relativePath.substring(dot + 1).toLowerCase(Locale.ROOT);
         return switch (extension) {
             case "wav" -> "audio/wav";
             case "mp3" -> "audio/mpeg";
@@ -718,7 +719,8 @@ public class TrialServiceImpl implements TrialService {
 
     /** 下载文件名：trial-<id>-<kind>.<ext>，不暴露服务器上的 UUID 文件名 */
     private String fileNameOf(Path path) {
-        return path.getFileName().toString();
+        Path fileName = path.getFileName();
+        return fileName == null ? "file" : fileName.toString();
     }
 
     private List<TrialVO> enrich(List<Trial> trials) {
@@ -806,7 +808,7 @@ public class TrialServiceImpl implements TrialService {
                 .toList();
     }
 
-    private ReportVO toReportVO(EvaluationReport report, Trial trial, Task task, SysUser student) {
+    private ReportVO toReportVo(EvaluationReport report, Trial trial, Task task, SysUser student) {
         return ReportVO.builder()
                 .id(report.getId())
                 .trialId(trial.getId())
@@ -958,8 +960,8 @@ public class TrialServiceImpl implements TrialService {
             return Map.of();
         }
         Map<String, Integer> values = new LinkedHashMap<>();
-        node.fields()
-                .forEachRemaining(
+        node.properties()
+                .forEach(
                         entry -> {
                             if (entry.getValue().isNumber()) {
                                 values.put(entry.getKey(), entry.getValue().asInt());

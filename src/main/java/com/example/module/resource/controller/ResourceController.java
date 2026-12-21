@@ -45,14 +45,14 @@ public class ResourceController {
 
     @GetMapping
     @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).RESOURCE_READ)")
-    public Result<PageResult<ResourceVO>> page(ResourceQuery query) {
+    public Result<PageResult<ResourceVO>> pageResources(ResourceQuery query) {
         validatePage(query.getPageNum(), query.getPageSize());
         return Result.ok(resourceService.pageResources(query));
     }
 
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).RESOURCE_READ)")
-    public Result<ResourceVO> detail(@PathVariable Long id) {
+    public Result<ResourceVO> getResource(@PathVariable Long id) {
         return Result.ok(resourceService.getResource(id));
     }
 

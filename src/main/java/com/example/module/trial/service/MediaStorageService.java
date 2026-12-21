@@ -2,6 +2,7 @@ package com.example.module.trial.service;
 
 import com.example.common.BizException;
 import com.example.common.ResultCode;
+import com.example.common.storage.PathSecurity;
 import com.example.module.evaluate.support.MediaFileLocator;
 import java.io.IOException;
 import java.io.InputStream;
@@ -103,7 +104,10 @@ public class MediaStorageService implements MediaFileLocator {
     private StoredFile write(MultipartFile file, String relativePath, String extension) {
         Path target = resolve(relativePath);
         try {
-            Files.createDirectories(target.getParent());
+            Path parent = target.getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
             try (InputStream input = file.getInputStream()) {
                 Files.copy(input, target);
             }
@@ -119,11 +123,7 @@ public class MediaStorageService implements MediaFileLocator {
             throw new BizException(ResultCode.NOT_FOUND, "音视频文件不存在");
         }
         Path base = Paths.get(baseDir).toAbsolutePath().normalize();
-        Path target = base.resolve(relativePath).normalize();
-        if (!target.startsWith(base)) {
-            throw new BizException(ResultCode.BAD_REQUEST, "非法的文件路径");
-        }
-        return target;
+        return PathSecurity.resolveWithin(base, relativePath, "非法的文件路径");
     }
 
     /** 删除文件（覆盖上传或清理时用）；不存在或删除失败返回 false，不抛异常 */

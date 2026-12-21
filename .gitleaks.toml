@@ -1,0 +1,16 @@
+title = "ai-trial-platform gitleaks 配置"
+
+# 继承 gitleaks 默认规则集；只在下方对已知的文档占位值做窄范围豁免
+[extend]
+useDefault = true
+
+# 历史提交（26d45e1 / 0e3898d 等）的 README / 文档里出现过本地联调示例令牌
+# "local-demo-token"：它是公开的占位值、并非真实凭据，2026-12-21 起当前工作区已全部
+# 改为 <your-token> 占位。历史提交无法改写，因此仅对「同时满足：匹配该占位值 且
+# 路径为文档/README」的命中小范围豁免；其他任何密钥命中仍按默认规则报告。
+[[allowlists]]
+description = "历史文档中的本地联调示例占位令牌（误报，非真实凭据）"
+condition = "AND"
+regexTarget = "match"
+regexes = ['''local-demo-token''']
+paths = ['''^(docs/.*\.md|.*README\.md|\.gitleaks\.toml)$''']

@@ -43,8 +43,9 @@ public class LiveHookController {
     private Map<String, Object> toMap(LiveHookService.HookResult result) {
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("code", result.code());
-        if (result.msg() != null) {
-            response.put("msg", result.msg());
+        if (result.message() != null) {
+            // 对外 JSON 字段名保持 SRS 回调约定 "msg"，内部 record 组件命名为 message
+            response.put("msg", result.message());
         }
         return response;
     }

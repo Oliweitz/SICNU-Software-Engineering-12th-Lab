@@ -88,7 +88,10 @@ public class MinioStorageService implements StorageService {
             return cached;
         }
         try {
-            Files.createDirectories(cached.getParent());
+            Path parent = cached.getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
             try (InputStream in = getObject(relativePath)) {
                 Files.copy(in, cached, StandardCopyOption.REPLACE_EXISTING);
             }
@@ -218,13 +221,9 @@ public class MinioStorageService implements StorageService {
         return properties.getMinio().getBucket();
     }
 
-    /** 缓存目录内解析，禁止路径穿越 */
+    /** 缓存目录内解析，禁止路径穿越（统一走 {@link PathSecurity}） */
     private Path resolveWithinCache(String relativePath) {
-        Path resolved = cacheRoot.resolve(relativePath).normalize();
-        if (!resolved.startsWith(cacheRoot)) {
-            throw new BizException(ResultCode.BAD_REQUEST, "非法的文件路径");
-        }
-        return resolved;
+        return PathSecurity.resolveWithin(cacheRoot, relativePath, "非法的文件路径");
     }
 
     private static String contentTypeOf(String relativePath) {

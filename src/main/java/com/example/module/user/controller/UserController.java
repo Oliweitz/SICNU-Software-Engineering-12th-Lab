@@ -64,7 +64,7 @@ public class UserController {
     /** 用户分页（管理员：登录名 / 真实姓名模糊搜索；includeDeleted=true 时含已删除账号） */
     @GetMapping
     @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).USER_READ)")
-    public Result<PageResult<UserSummaryVO>> page(
+    public Result<PageResult<UserSummaryVO>> pageUsers(
             @RequestParam(required = false) String keyword,
             @RequestParam(defaultValue = "1") long pageNum,
             @RequestParam(defaultValue = "10") long pageSize,

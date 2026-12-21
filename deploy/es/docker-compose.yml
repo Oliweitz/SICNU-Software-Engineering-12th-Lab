@@ -1,0 +1,20 @@
+# 全文检索 Elasticsearch（单节点开发/演示）
+# 启动：docker compose -f deploy/es/docker-compose.yml up -d
+# 停止：docker compose -f deploy/es/docker-compose.yml down
+# 若 Docker Hub 不可达，可设置 ES_IMAGE 使用镜像源（默认已指向 docker.1ms.run）
+services:
+  elasticsearch:
+    image: ${ES_IMAGE:-docker.1ms.run/library/elasticsearch:9.5.7}
+    container_name: ai-trial-es
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - xpack.security.http.ssl.enabled=false
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    ports:
+      - "127.0.0.1:9200:9200"
+    volumes:
+      - es-data:/usr/share/elasticsearch/data
+    restart: unless-stopped
+volumes:
+  es-data:

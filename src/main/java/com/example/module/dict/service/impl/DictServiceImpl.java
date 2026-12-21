@@ -3,6 +3,7 @@ package com.example.module.dict.service.impl;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.example.common.BizException;
 import com.example.common.ResultCode;
+import com.example.common.cache.HotDataCache;
 import com.example.module.dict.dto.DictItemAdminVO;
 import com.example.module.dict.dto.DictItemSaveRequest;
 import com.example.module.dict.dto.DictItemVO;
@@ -20,30 +21,44 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
+import tools.jackson.core.type.TypeReference;
 
-/** 数据字典实现 */
+/** 数据字典实现（静态热点：类型/字典项读取走 {@link HotDataCache}，写操作在事务提交后失效缓存） */
 @Service
 @RequiredArgsConstructor
 public class DictServiceImpl implements DictService {
+
+    /** 字典类型列表缓存键（静态热点） */
+    static final String CACHE_TYPES = "cache:dict:types";
+
+    /** 某字典启用项列表缓存键前缀（静态热点） */
+    static final String CACHE_ITEMS_PREFIX = "cache:dict:items:";
 
     private final SysDictTypeMapper dictTypeMapper;
 
     private final SysDictItemMapper dictItemMapper;
 
+    private final HotDataCache cache;
+
     @Override
     public List<DictTypeVO> listTypes() {
-        return dictTypeMapper
-                .selectList(
-                        Wrappers.<SysDictType>lambdaQuery().orderByAsc(SysDictType::getDictType))
-                .stream()
-                .map(
-                        type ->
-                                DictTypeVO.builder()
-                                        .dictType(type.getDictType())
-                                        .dictName(type.getDictName())
-                                        .remark(type.getRemark())
-                                        .build())
-                .toList();
+        return cache.getOrLoadStatic(
+                CACHE_TYPES,
+                new TypeReference<List<DictTypeVO>>() {},
+                () ->
+                        dictTypeMapper
+                                .selectList(
+                                        Wrappers.<SysDictType>lambdaQuery()
+                                                .orderByAsc(SysDictType::getDictType))
+                                .stream()
+                                .map(
+                                        type ->
+                                                DictTypeVO.builder()
+                                                        .dictType(type.getDictType())
+                                                        .dictName(type.getDictName())
+                                                        .remark(type.getRemark())
+                                                        .build())
+                                .toList());
     }
 
     @Override
@@ -51,22 +66,31 @@ public class DictServiceImpl implements DictService {
         if (!StringUtils.hasText(dictType)) {
             return List.of();
         }
-        return dictItemMapper
-                .selectList(
-                        Wrappers.<SysDictItem>lambdaQuery()
-                                .eq(SysDictItem::getDictType, dictType)
-                                .eq(SysDictItem::getEnabled, 1)
-                                .orderByAsc(SysDictItem::getSortNo)
-                                .orderByAsc(SysDictItem::getId))
-                .stream()
-                .map(
-                        item ->
-                                DictItemVO.builder()
-                                        .value(item.getItemValue())
-                                        .label(item.getItemLabel())
-                                        .sortNo(item.getSortNo())
-                                        .build())
-                .toList();
+        String normalized = dictType.trim();
+        return cache.getOrLoadStatic(
+                itemsKey(normalized),
+                new TypeReference<List<DictItemVO>>() {},
+                () ->
+                        dictItemMapper
+                                .selectList(
+                                        Wrappers.<SysDictItem>lambdaQuery()
+                                                .eq(SysDictItem::getDictType, normalized)
+                                                .eq(SysDictItem::getEnabled, 1)
+                                                .orderByAsc(SysDictItem::getSortNo)
+                                                .orderByAsc(SysDictItem::getId))
+                                .stream()
+                                .map(
+                                        item ->
+                                                DictItemVO.builder()
+                                                        .value(item.getItemValue())
+                                                        .label(item.getItemLabel())
+                                                        .sortNo(item.getSortNo())
+                                                        .build())
+                                .toList());
+    }
+
+    private static String itemsKey(String dictType) {
+        return CACHE_ITEMS_PREFIX + dictType;
     }
 
     @Override
@@ -104,6 +128,7 @@ public class DictServiceImpl implements DictService {
             // 唯一键包含逻辑删除行：历史删除记录仍占用编码，故提示「含已删除记录」
             throw new BizException(ResultCode.BAD_REQUEST, "字典类型已存在（含已删除记录）：" + dictType);
         }
+        cache.evictAfterCommit(CACHE_TYPES);
     }
 
     @Override
@@ -120,6 +145,7 @@ public class DictServiceImpl implements DictService {
                         .eq(SysDictType::getId, type.getId())
                         .set(SysDictType::getDictName, request.getDictName().trim())
                         .set(SysDictType::getRemark, normalize(request.getRemark())));
+        cache.evictAfterCommit(CACHE_TYPES);
     }
 
     @Override
@@ -132,6 +158,7 @@ public class DictServiceImpl implements DictService {
         dictItemMapper.delete(
                 Wrappers.<SysDictItem>lambdaQuery()
                         .eq(SysDictItem::getDictType, type.getDictType()));
+        cache.evictAfterCommit(CACHE_TYPES, itemsKey(type.getDictType()));
     }
 
     @Override
@@ -148,6 +175,7 @@ public class DictServiceImpl implements DictService {
         } catch (DuplicateKeyException e) {
             throw new BizException(ResultCode.BAD_REQUEST, "字典项已存在（含已删除记录）：" + item.getItemValue());
         }
+        cache.evictAfterCommit(itemsKey(type.getDictType()));
     }
 
     @Override
@@ -160,12 +188,14 @@ public class DictServiceImpl implements DictService {
                         .set(SysDictItem::getItemLabel, request.getItemLabel().trim())
                         .set(SysDictItem::getSortNo, normalizeSortNo(request.getSortNo()))
                         .set(SysDictItem::getEnabled, normalizeEnabled(request.getEnabled())));
+        cache.evictAfterCommit(itemsKey(item.getDictType()));
     }
 
     @Override
     public void deleteItem(String dictType, String itemValue) {
         SysDictItem item = requireItem(dictType, itemValue);
         dictItemMapper.deleteById(item.getId());
+        cache.evictAfterCommit(itemsKey(item.getDictType()));
     }
 
     /** 按编码定位字典类型，不存在抛 404 */

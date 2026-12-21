@@ -16,7 +16,7 @@ public interface ReviewService {
 
     ReviewVO create(ReviewCreateRequest request, LoginUser current);
 
-    PageResult<ReviewVO> page(ReviewQuery query, LoginUser current);
+    PageResult<ReviewVO> pageReviews(ReviewQuery query, LoginUser current);
 
     /**
      * 上传 / 覆盖语音点评（仅该批阅的教师或管理员）

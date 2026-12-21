@@ -1,7 +1,7 @@
 # 师范专业 AI 试讲台系统
 
 > 软件工程课程设计 · 2024 级 · 选题：**师范专业 AI 试讲台系统**
-> 当前工作区：迭代 0~3 核心业务闭环、迭代 4 达标证书/虚拟课堂/音视频上传回放、系统日志中心已落地 · 根工程单元测试 **274/274**（后端在线时另含 15 项接口契约，共 **289 项**）+ 独立评测服务 **4/4** + 网关 **7/7** 通过 · 日志可靠写入（Redis Streams）、本地 SenseVoice ASR 转写、**音视频上传/回放 + ASR 异步任务（V22）+ 报告轮询/自动重评测**与 **LlmEvaluator 可选语义评测**已落地 · 迭代 4 已全部完成 · 迭代 5 小组训练、教姿教态客观分析管线、薄弱项推荐、教师语音点评、认证状态 Redis 缓存、直播观摩、令牌版本、远程评测客户端、**独立评测服务 evaluation-service** 与 H5 响应式适配已落地 · 课堂讲解实时评测（实时语音 + MediaPipe 姿态）已落库并写回正式试讲报告，虚拟课堂行为汇总/薄弱项题库匹配/评分细则模板导入/资源附件上传下载已补齐 · **板书字迹整洁度分析、逐句建议与语音示范、薄弱项站内推送已补齐** · **直播观摩闭环（SRS 部署 + HMAC 推流鉴权 + 录制归档 + hls.js 播放）、视频姿态分析（浏览器 MediaPipe → 正式报告）与跟读训练（语音语调纠正）已补齐** · **2D 虚拟课堂场景（讲台视角/黑板/PPT/板书区）+ 语音实时互动、微服务阶段 3/4（Gateway + Nacos + TraceId + 扩容压测）已补齐，需求核对表 54/54 全部 ✅（3D 渲染不做）**
+> 当前工作区：迭代 0~3 核心业务闭环、迭代 4 达标证书/虚拟课堂/音视频上传回放、系统日志中心已落地 · 根工程单元测试 **307/307**（后端在线时另含 15 项接口契约，共 **322 项**）+ 独立评测服务 **4/4** + 网关 **7/7** 通过 · 日志可靠写入（Redis Streams）、本地 SenseVoice ASR 转写、**音视频上传/回放 + ASR 异步任务（V22）+ 报告轮询/自动重评测**与 **LlmEvaluator 可选语义评测**已落地 · 迭代 4 已全部完成 · 迭代 5 小组训练、教姿教态客观分析管线、薄弱项推荐、教师语音点评、认证状态 Redis 缓存、**Redis 业务热点缓存（防穿透/击穿/雪崩）与 Elasticsearch 全文检索（search_after 深分页）**、**Docker 全栈一键部署（Nginx 负载均衡双后端 + Redis + MySQL + ES）**、**配置 ENC 加密与 @DecryptField 参数解密校验**、**WebSocket 握手前置鉴权**、直播观摩、令牌版本、远程评测客户端、**独立评测服务 evaluation-service** 与 H5 响应式适配已落地 · 课堂讲解实时评测（实时语音 + MediaPipe 姿态）已落库并写回正式试讲报告，虚拟课堂行为汇总/薄弱项题库匹配/评分细则模板导入/资源附件上传下载已补齐 · **板书字迹整洁度分析、逐句建议与语音示范、薄弱项站内推送已补齐** · **直播观摩闭环（SRS 部署 + HMAC 推流鉴权 + 录制归档 + hls.js 播放）、视频姿态分析（浏览器 MediaPipe → 正式报告）与跟读训练（语音语调纠正）已补齐** · **2D 虚拟课堂场景（讲台视角/黑板/PPT/板书区）+ 语音实时互动、微服务阶段 3/4（Gateway + Nacos + TraceId + 扩容压测）已补齐，需求核对表 54/54 全部 ✅（3D 渲染不做）**
 
 面向师范类专业学生的 AI 虚拟试讲训练与考核平台：用虚拟学生 + AI 多维度评测替代/辅助真实课堂试讲，
 覆盖课前磨课、技能训练、教学评价、达标认证全流程。适用场景：微格教学、教师资格证面试训练、
@@ -11,9 +11,10 @@
 
 | 层次 | 选型 |
 |---|---|
-| 后端 | Spring Boot 3.5.16 + MyBatis-Plus 3.5.12 + Spring Security(JWT, jjwt 0.12.6) |
+| 后端 | Spring Boot 4.2.1（Spring Framework 7 / Jackson 3）+ MyBatis-Plus 3.5.19 + Spring Security 7（JWT, jjwt 0.12.6） |
 | 数据库 | MySQL 8.x（本工程在 8.0.45 上验证） |
-| 缓存 / 消息队列 | Redis 6.2（项目专用 6380，AOF always；Redis Streams 消费组用于日志可靠写入） |
+| 缓存 / 消息队列 | Redis 6.2（项目专用 6380，AOF always；Redis Streams 消费组用于日志可靠写入；业务热点缓存 `HotDataCache` 支持 `CACHE_TYPE=redis`，含空值哨兵/互斥重建/TTL 抖动） |
+| 全文检索 | Elasticsearch 9.5.7 + Spring Data Elasticsearch 6.2.1（`ai_trial_search` 索引；`cjk` 中文分词 / `multi_match` 相关性排序 / `search_after` 深分页；ES 不可用时自动降级数据库 LIKE） |
 | 语音识别 | 本地 SenseVoiceSmall（int8）+ sherpa-onnx Node sidecar（127.0.0.1:8765，CPU 推理） |
 | 文件存储 | 本地磁盘（默认）或 MinIO 对象存储（`common/storage/StorageService` 接口，`storage.type` 切换；上传后 FFmpeg 转码 MP4/WAV） |
 | 实时通信 | Spring WebSocket（虚拟课堂文字事件流） |
@@ -47,6 +48,9 @@
 | [微服务拆分方案.md](docs/微服务拆分方案.md) | 模块化单体的拆分路线、evaluate-service 契约与阶段计划（含实施状态） | 微服务演进论证 |
 | [本地ASR接入指南.md](docs/本地ASR接入指南.md) | SenseVoice sidecar、模型下载、接口与权限、验证步骤 | ASR 接入说明 |
 | [日志与审计部署指南.md](docs/日志与审计部署指南.md) | Redis Streams 可靠写入、消费组重试、死信、分区与指标 | 日志运维说明 |
+| [缓存与全文检索设计.md](docs/缓存与全文检索设计.md) | Redis 热点缓存（穿透/击穿/雪崩、事务后失效、版本号同步）与 Elasticsearch 全文检索（映射/分词/相关性/search_after/索引一致性/降级） | 缓存与全文检索**实现与答辩说明** |
+| [系统部署与安全增强.md](docs/系统部署与安全增强.md) | Docker 全栈部署（MySQL/Redis/ES/双后端/Nginx 负载均衡/一键脚本）、ENC 配置加密、`@DecryptField` 参数解密校验、WebSocket 握手前置鉴权、验证结论 | 部署与安全增强**操作与答辩说明** |
+| [binlog数据恢复手册.md](docs/binlog数据恢复手册.md) | MySQL binlog（ROW+FULL）行级精准恢复 + 整库时间点回放、`scripts/binlog-recover.ps1` 用法与演练步骤 | 数据恢复运维手册 |
 
 > **摘要与权威源的关系**：技术方案 §5 是表结构的**摘要**——允许不完整，**不允许与 `init.sql` 矛盾**。
 > 凡摘要中出现的字段，必须真实存在于 `init.sql`。
@@ -62,6 +66,10 @@
 > `mysql -u root -p -e "SHOW DATABASES LIKE 'ai_trial_platform';"`
 
 ```bash
+# 0. 启动 MySQL 8（停用抢占 3306 的禅道 mysqlzt、把 bind-address=127.0.0.1 持久化进 my.ini、
+#    启动 MYSQL80 并复验仅监听回环；自动请求 UAC 提权。仅检查可加 -VerifyOnly）
+powershell -ExecutionPolicy Bypass -File scripts/start-mysql.ps1
+
 # 1. 初始化数据库（仅首次，需 MySQL 8.x）
 mysql -u root -p < docs/init.sql
 #    已有 V21 数据库只执行增量，切勿重跑 init.sql：
@@ -77,7 +85,12 @@ export DB_PASSWORD=你的密码
 powershell -ExecutionPolicy Bypass -File scripts/start-redis.ps1
 #    未启动 Redis 也能起服务，但日志会退化为「同步直写 DB」并在日志中告警
 
-# 4. 启动后端（8080）
+# 3.1 启动 Elasticsearch（全文检索，127.0.0.1:9200；未启动时 /api/v1/search 自动降级数据库 LIKE）
+powershell -ExecutionPolicy Bypass -File scripts/start-es.ps1
+
+# 4. 启动后端（8080；演示 Redis 共享缓存 / 热点缓存请先设置 CACHE_TYPE=redis）
+#    PowerShell: $env:CACHE_TYPE="redis" 或 Git Bash: export CACHE_TYPE=redis
+export CACHE_TYPE=redis
 mvn spring-boot:run
 
 # 5. 健康检查
@@ -97,9 +110,23 @@ npm run dev
 # 浏览器访问 http://localhost:5173
 ```
 
+### Docker 全栈一键部署（答辩推荐）
+
+需要 Docker Desktop 已启动；一条命令构建并启动 MySQL + Redis + Elasticsearch + 双后端 + Nginx（含负载均衡/动静分离）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/docker-up.ps1
+# 访问 http://localhost:8080 （本地 8080 被占用可加 -Port 18080）
+# 查看负载均衡：多次请求并观察 X-Upstream 响应头在 backend-1 / backend-2 间交替
+# 停止：powershell -ExecutionPolicy Bypass -File scripts/docker-down.ps1
+```
+
+详见 [docs/系统部署与安全增强.md](docs/系统部署与安全增强.md)。
+
 > **可选增强（不影响启动）**：
 > ① 安装 FFmpeg 后，上传的音视频会异步转码——视频统一转 H.264/AAC MP4（Safari 也能回放），音频转 16kHz WAV（供 ASR 与音量评测）；未安装时自动跳过并保留原文件。
 > ② 如需对象存储，启动 MinIO 后设置 `STORAGE_TYPE=minio`、`MINIO_ENDPOINT`、`MINIO_ACCESS_KEY`、`MINIO_SECRET_KEY`（可选 `MINIO_BUCKET`，默认 `ai-trial`，不存在会自动创建）；默认仍使用本地磁盘。
+> ③ Redis 缓存策略见 [缓存与全文检索设计.md](docs/缓存与全文检索设计.md)：`CACHE_TYPE=redis` 时图形验证码/验证码冷却走 Redis 共享，字典（静态热点）与题库/资源分页（查询热点）走 `HotDataCache`（空值防穿透、互斥锁防击穿、TTL 抖动防雪崩、写后版本/键失效）；全文检索页面 `/search`（顶部「全文检索」入口）基于 Elasticsearch，索引随题库/资源写操作增量同步并定时对账，ES 不可用时自动降级数据库 LIKE。
 
 **演示账号（仅 dev 自动创建，生产必须关闭 `auth.seed.enabled` 并修改密码）**：
 
@@ -122,8 +149,8 @@ npm run dev
 `auth.code.expose-in-response` / `auth.captcha.expose-in-response`。
 
 > **本机若安装了禅道**：其自带的 MariaDB 服务 `mysqlzt` 会占用 3306，导致项目 MySQL 8（`MYSQL80`）无法启动。
-> 需先停止 `mysqlzt` 再启动 `MYSQL80`（管理员 PowerShell）：
-> `Stop-Service mysqlzt -Force; Start-Service MYSQL80`。详见 [docs/环境配置.md](docs/环境配置.md) 3.1 节。
+> 直接使用上面第 0 步的 `scripts/start-mysql.ps1`（会自动停 `mysqlzt`、启动 `MYSQL80` 并复验 `bind-address=127.0.0.1`，
+> 避免监听地址被重置回 `0.0.0.0`）。详见 [docs/环境配置.md](docs/环境配置.md) 3.1 节。
 
 > **PowerShell 用户注意两处语法差异**：① PowerShell 不支持 `<` 输入重定向
 > （报「`<`运算符是为将来使用而保留的」），第 1 步改用 mysql 客户端内置的 `source`：
@@ -387,6 +414,9 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
 > 视频姿态关键点（`trial.pose_frames_json`）与跟读训练（新建 `shadowing_record`）落库，
 > 并在实库幂等执行两遍验证；实库为 **27 表 / 254 列 / 80 个索引（105 个索引列）**；
 > 用临时库从 `init.sql` 全新建库与实库做列 / 索引 / 注释逐项 diff：**0 差异**。
+> 2026-12-21 已把 **V22（`V22__asr_task.sql`）** 落到本地实库（幂等执行两遍，新增 `asr_task` 表）：
+> 实库 **28 表**；`POST/GET /api/v1/trials/{id}/asr-task` 实测可用。后端已升级 **Spring Boot 4.2.1**，
+> 重启后 `/actuator/health` 返回 UP、登录与核心接口正常；Playwright 8/8、pytest 接口冒烟 5 通过 / 1 跳过。
 > 同轮接口 E2E 已验证：SRS 推流令牌鉴权（合法放行 / 伪造拒绝）、ffmpeg 推流 → 直播中状态 →
 > HLS 播放列表 → 下播 DVR 自动归档 MP4 并可 Range 回放；浏览器视频姿态帧上报后教姿教态维度
 > 由自评 62.5 更新为客观 100（`HYBRID`）；跟读训练对 SenseVoice 样例音频返回 CER 0、
@@ -414,7 +444,7 @@ mvn spotless:check      # 检查格式是否合规（CI 使用）
   + `LlmEvaluator` 8 项、`PostureEvaluator` 13 项、`PostureMetrics` 与 `WeaknessAdvisor` 11 项、
   `WeaknessQuestionMatcher` 3 项（薄弱维度题型映射、单维度限额与补足、空输入）；
   另加证书规则 3 项、虚拟课堂脚本 3 项、日志 13 项（分区/脱敏/编解码/导出冒烟等）、
-  存储 9 项（白名单/体积上限/路径穿越/资源附件白名单）、存储转码 9 项（产物路径/降级/跳过条件/本地写入）、媒体存储 2 项（扩展名/Content-Type）、小组任务可见性 2 项、令牌版本校验 2 项、缓存 7 项、直播 17 项（地址拼装 3 + WHIP/观看页地址 3 + 推流令牌 5 + SRS 状态解析 3 + Hook 鉴权/录制归档 3）、远程评测客户端 6 项（含真实 HTTP 令牌/TraceId/小写维度契约与指标断言）、维度 JSON 契约 2 项、远程评测配置前缀 1 项、语音点评媒体存储 1 项、日志异步管道 4 项、课堂讲解实时评测 5 项（含持久化幂等）、板书图像分析 3 项、板书评测器 4 项、逐句建议 5 项、薄弱项通知 2 项、音高/语调指标 6 项、跟读评分辅助 3 项、课堂实时互动回复 5 项（虚拟学生回答与纪律提醒模板）等；根工程 **274 项** + 独立 `evaluation-service` **4 项** + 网关 `gateway-service` **7 项**（TraceId/路由映射/限流器/Nacos 解析）测试全部通过
+  存储 9 项（白名单/体积上限/路径穿越/资源附件白名单）、存储转码 9 项（产物路径/降级/跳过条件/本地写入）、媒体存储 2 项（扩展名/Content-Type）、小组任务可见性 2 项、令牌版本校验 2 项、缓存 7 项 + 业务热点缓存策略 9 项（Cache-Aside/空值哨兵/互斥重建/TTL 抖动/缓存故障降级等）、全文检索 4 项（ES 降级检索/过滤/参数校验/分页上限）、配置/参数加密 8 项（AES-GCM ENC 配置透明解密、RSA-OAEP 加解密/明文兼容、@DecryptField 解密后校验）、WebSocket 握手前置鉴权 4 项（缺参/非法令牌 401、无权限 403、合法握手 attributes）、直播 17 项（地址拼装 3 + WHIP/观看页地址 3 + 推流令牌 5 + SRS 状态解析 3 + Hook 鉴权/录制归档 3）、远程评测客户端 6 项（含真实 HTTP 令牌/TraceId/小写维度契约与指标断言）、维度 JSON 契约 2 项、远程评测配置前缀 1 项、语音点评媒体存储 1 项、日志异步管道 4 项、课堂讲解实时评测 5 项（含持久化幂等）、板书图像分析 3 项、板书评测器 4 项、逐句建议 5 项、薄弱项通知 2 项、音高/语调指标 6 项、跟读评分辅助 3 项、课堂实时互动回复 5 项（虚拟学生回答与纪律提醒模板）等；根工程 **307 项**（另有 15 项需在线后端的契约测试，共 322 项）+ 独立 `evaluation-service` **4 项** + 网关 `gateway-service` **7 项**（TraceId/路由映射/限流器/Nacos 解析）测试全部通过；`mvn -Psecurity-scan compile spotbugs:check` 静态安全扫描 0 告警
 
 > `RuleEvaluator`、`AsrEvaluator`、`VolumeEvaluator`、`LlmEvaluator` 已落地；`PostureEvaluator`
 > 已实现关键点客观分析管线：报告页可用浏览器 MediaPipe 分析试讲视频并上报关键点帧（`/posture-frames`），

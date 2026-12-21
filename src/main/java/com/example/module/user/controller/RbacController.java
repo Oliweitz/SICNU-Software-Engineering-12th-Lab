@@ -18,6 +18,7 @@ import com.example.security.LoginUser;
 import com.example.security.UserContext;
 import jakarta.validation.Valid;
 import java.util.List;
+import java.util.Locale;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -123,7 +124,7 @@ public class RbacController {
 
     private Role parseRole(String roleCode) {
         try {
-            return Role.valueOf(roleCode.toUpperCase());
+            return Role.valueOf(roleCode.toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
             throw new BizException(ResultCode.BAD_REQUEST, "角色码不合法：" + roleCode);
         }

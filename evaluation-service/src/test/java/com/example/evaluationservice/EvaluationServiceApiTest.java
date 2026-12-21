@@ -9,18 +9,18 @@ import com.example.module.evaluate.EvaluationEngine;
 import com.example.module.evaluate.EvaluationResult;
 import com.example.module.evaluate.TrialContext;
 import com.example.module.evaluate.client.EvaluationServiceHeaders;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.client.TestRestTemplate;
-import org.springframework.http.HttpEntity;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpMethod;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import tools.jackson.databind.ObjectMapper;
 
 /** 独立评测服务的 HTTP 契约、令牌校验与 Spring 装配冒烟测试。 */
 @SpringBootTest(
@@ -48,7 +48,15 @@ class EvaluationServiceApiTest {
             }
             """;
 
-    @Autowired private TestRestTemplate restTemplate;
+    private static final Duration TIMEOUT = Duration.ofSeconds(10);
+
+    /**
+     * 使用 JDK 原生 HttpClient 做真实 HTTP 调用：Spring Boot 4 起 TestRestTemplate 已标记弃用且需要额外引入 restclient
+     * 模块，原生客户端无额外依赖，同时仍走真实内嵌 Tomcat（含过滤器链、JSON 编解码）。
+     */
+    private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(TIMEOUT).build();
+
+    @LocalServerPort private int port;
 
     @Autowired private EvaluationEngine evaluationEngine;
 
@@ -57,73 +65,73 @@ class EvaluationServiceApiTest {
     @Test
     @DisplayName("携带正确令牌：返回与本地引擎一致的结果，支持小写维度权重")
     void evaluatesWithValidToken() throws Exception {
-        ResponseEntity<EvaluationResult> response = post(SAMPLE_REQUEST, "test-evaluation-token");
+        HttpResponse<String> response = post(SAMPLE_REQUEST, "test-evaluation-token");
 
-        assertEquals(HttpStatus.OK, response.getStatusCode());
-        assertNotNull(response.getBody());
-        assertTrue(response.getBody().evaluated());
-        assertTrue(response.getBody().getTotalScore() > 0);
+        assertEquals(200, response.statusCode());
+        assertNotNull(response.body());
+        EvaluationResult result = objectMapper.readValue(response.body(), EvaluationResult.class);
+        assertTrue(result.evaluated());
+        assertTrue(result.getTotalScore() > 0);
         assertTrue(
-                response.getBody().getDimensions().stream()
+                result.getDimensions().stream()
                         .anyMatch(dimension -> "content".equals(dimension.getKey())));
-        assertFalse(response.getBody().getEvaluators().isEmpty());
+        assertFalse(result.getEvaluators().isEmpty());
 
         EvaluationResult local =
                 evaluationEngine.evaluate(
                         objectMapper.readValue(SAMPLE_REQUEST, TrialContext.class));
-        assertEquals(local.getTotalScore(), response.getBody().getTotalScore(), 0.001);
-        assertEquals(local.getDimensions(), response.getBody().getDimensions());
-        assertEquals(local.getEvaluators(), response.getBody().getEvaluators());
+        assertEquals(local.getTotalScore(), result.getTotalScore(), 0.001);
+        assertEquals(local.getDimensions(), result.getDimensions());
+        assertEquals(local.getEvaluators(), result.getEvaluators());
     }
 
     @Test
     @DisplayName("缺少或错误的令牌：HTTP 401，且不进入评测引擎")
-    void rejectsInvalidToken() {
-        assertEquals(HttpStatus.UNAUTHORIZED, post(SAMPLE_REQUEST, null).getStatusCode());
-        assertEquals(HttpStatus.UNAUTHORIZED, post(SAMPLE_REQUEST, "wrong-token").getStatusCode());
+    void rejectsInvalidToken() throws Exception {
+        assertEquals(401, post(SAMPLE_REQUEST, null).statusCode());
+        assertEquals(401, post(SAMPLE_REQUEST, "wrong-token").statusCode());
     }
 
     @Test
     @DisplayName("健康检查无需令牌")
-    void healthEndpointIsPublic() {
-        ResponseEntity<String> response =
-                restTemplate.getForEntity("/actuator/health", String.class);
+    void healthEndpointIsPublic() throws Exception {
+        HttpResponse<String> response =
+                HTTP.send(
+                        HttpRequest.newBuilder(uri("/actuator/health"))
+                                .timeout(TIMEOUT)
+                                .GET()
+                                .build(),
+                        HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
 
-        assertEquals(HttpStatus.OK, response.getStatusCode());
-        assertNotNull(response.getBody());
-        assertTrue(response.getBody().contains("UP"));
+        assertEquals(200, response.statusCode());
+        assertNotNull(response.body());
+        assertTrue(response.body().contains("UP"));
     }
 
     @Test
     @DisplayName("非法 JSON：返回 400 的 Result 错误体")
-    void rejectsMalformedBody() {
-        HttpHeaders headers = headers("test-evaluation-token");
-        ResponseEntity<String> response =
-                restTemplate.exchange(
-                        "/api/v1/evaluations",
-                        HttpMethod.POST,
-                        new HttpEntity<>("{not-json", headers),
-                        String.class);
+    void rejectsMalformedBody() throws Exception {
+        HttpResponse<String> response = post("{not-json", "test-evaluation-token");
 
-        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
-        assertNotNull(response.getBody());
-        assertTrue(response.getBody().contains("\"code\":1001"));
+        assertEquals(400, response.statusCode());
+        assertNotNull(response.body());
+        assertTrue(response.body().contains("\"code\":1001"));
     }
 
-    private ResponseEntity<EvaluationResult> post(String body, String token) {
-        return restTemplate.exchange(
-                "/api/v1/evaluations",
-                HttpMethod.POST,
-                new HttpEntity<>(body, headers(token)),
-                EvaluationResult.class);
-    }
-
-    private HttpHeaders headers(String token) {
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.APPLICATION_JSON);
+    private HttpResponse<String> post(String body, String token) throws Exception {
+        HttpRequest.Builder builder =
+                HttpRequest.newBuilder(uri("/api/v1/evaluations"))
+                        .timeout(TIMEOUT)
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
         if (token != null) {
-            headers.set(EvaluationServiceHeaders.TOKEN, token);
+            builder.header(EvaluationServiceHeaders.TOKEN, token);
         }
-        return headers;
+        return HTTP.send(
+                builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+    }
+
+    private URI uri(String path) {
+        return URI.create("http://127.0.0.1:" + port + path);
     }
 }

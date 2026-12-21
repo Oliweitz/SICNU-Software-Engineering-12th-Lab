@@ -3,6 +3,7 @@ package com.example.module.evaluate.client;
 import com.example.module.evaluate.EvaluationResult;
 import com.example.module.evaluate.TrialContext;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -39,6 +40,7 @@ public class RemoteEvaluationClient implements EvaluationClient {
 
     @Override
     public EvaluationResult evaluate(TrialContext ctx) {
+        Objects.requireNonNull(ctx, "TrialContext 不能为空");
         long start = System.nanoTime();
         try {
             EvaluationResult result = transport.evaluate(ctx);
@@ -51,10 +53,7 @@ public class RemoteEvaluationClient implements EvaluationClient {
                 throw e;
             }
             record("fallback", start);
-            log.warn(
-                    "远程评测服务不可用，本次回退本地规则评测：taskId={}, reason={}",
-                    ctx == null ? null : ctx.getTaskId(),
-                    e.getMessage());
+            log.warn("远程评测服务不可用，本次回退本地规则评测：taskId={}, reason={}", ctx.getTaskId(), e.getMessage());
             return localFallback.evaluate(ctx);
         }
     }

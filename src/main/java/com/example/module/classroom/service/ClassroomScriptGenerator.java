@@ -1,10 +1,10 @@
 package com.example.module.classroom.service;
 
 import com.example.module.classroom.dto.ClassroomScriptEvent;
+import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * 虚拟学生课堂脚本生成器
@@ -12,6 +12,11 @@ import java.util.concurrent.ThreadLocalRandom;
  * <p>状态机简化为「行为权重池」：专注占多数，穿插走神、举手、提问、小声说话。 脚本在创建会话时一次性生成并落库，WebSocket 按 delayMs 逐条回放，保证可复盘。
  */
 public final class ClassroomScriptGenerator {
+
+    /**
+     * 行为抽取使用 SecureRandom（ThreadLocalRandom 会被 FindSecBugs PREDICTABLE_RANDOM 标记； 此处事件量极小，无性能顾虑）
+     */
+    private static final SecureRandom RANDOM = new SecureRandom();
 
     private static final String[] BEHAVIOR_POOL = {
         "FOCUS", "FOCUS", "FOCUS", "FOCUS", "DISTRACT", "RAISE_HAND", "ASK", "WHISPER"
@@ -34,22 +39,21 @@ public final class ClassroomScriptGenerator {
         boolean hasAsk = false;
         boolean hasHand = false;
         for (int i = 0; i < eventCount; i++) {
-            String behavior =
-                    BEHAVIOR_POOL[ThreadLocalRandom.current().nextInt(BEHAVIOR_POOL.length)];
+            String behavior = BEHAVIOR_POOL[RANDOM.nextInt(BEHAVIOR_POOL.length)];
             hasAsk |= "ASK".equals(behavior);
             hasHand |= "RAISE_HAND".equals(behavior);
             events.add(
                     ClassroomScriptEvent.builder()
-                            .studentNo(ThreadLocalRandom.current().nextInt(count) + 1)
+                            .studentNo(RANDOM.nextInt(count) + 1)
                             .behavior(behavior)
-                            .delayMs(1200 + ThreadLocalRandom.current().nextInt(1600))
+                            .delayMs(1200 + RANDOM.nextInt(1600))
                             .payload(Map.of("content", DEFAULT_PAYLOADS.get(behavior)))
                             .build());
         }
         if (!hasAsk) {
             events.add(
                     ClassroomScriptEvent.builder()
-                            .studentNo(ThreadLocalRandom.current().nextInt(count) + 1)
+                            .studentNo(RANDOM.nextInt(count) + 1)
                             .behavior("ASK")
                             .delayMs(1500)
                             .payload(Map.of("content", DEFAULT_PAYLOADS.get("ASK")))
@@ -58,7 +62,7 @@ public final class ClassroomScriptGenerator {
         if (!hasHand) {
             events.add(
                     ClassroomScriptEvent.builder()
-                            .studentNo(ThreadLocalRandom.current().nextInt(count) + 1)
+                            .studentNo(RANDOM.nextInt(count) + 1)
                             .behavior("RAISE_HAND")
                             .delayMs(1400)
                             .payload(Map.of("content", DEFAULT_PAYLOADS.get("RAISE_HAND")))

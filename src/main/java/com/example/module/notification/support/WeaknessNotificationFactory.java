@@ -53,16 +53,16 @@ public final class WeaknessNotificationFactory {
         StringBuilder content = new StringBuilder("本次试讲发现 ");
         content.append(weaknesses.size()).append(" 项待提高：");
         for (int i = 0; i < weaknesses.size(); i++) {
-            DimensionScore item = weaknesses.get(i);
+            DimensionScore weakness = weaknesses.get(i);
             if (i > 0) {
                 content.append("；");
             }
             content.append("「")
-                    .append(item.getName())
+                    .append(weakness.getName())
                     .append("」")
-                    .append(formatScore(item.getScore()))
+                    .append(formatScore(weakness.getScore()))
                     .append(" 分（建议：")
-                    .append(TIPS.getOrDefault(item.getKey(), "针对该维度加强练习"))
+                    .append(TIPS.getOrDefault(weakness.getKey(), "针对该维度加强练习"))
                     .append("）");
         }
         content.append("。可前往统计分析查看推荐题库，或回到报告查看逐句建议与语音示范。");

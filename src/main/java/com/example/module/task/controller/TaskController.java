@@ -44,7 +44,7 @@ public class TaskController {
 
     @GetMapping
     @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).TASK_READ)")
-    public Result<PageResult<TaskVO>> page(
+    public Result<PageResult<TaskVO>> pageTasks(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) Long clazzId,
             @RequestParam(required = false) String status,
@@ -57,13 +57,13 @@ public class TaskController {
         query.setStatus(status);
         query.setPageNum(pageNum);
         query.setPageSize(pageSize);
-        return Result.ok(taskService.page(query, currentUser()));
+        return Result.ok(taskService.pageTasks(query, currentUser()));
     }
 
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority(T(com.example.common.constants.PermissionCodes).TASK_READ)")
-    public Result<TaskVO> detail(@PathVariable Long id) {
-        return Result.ok(taskService.detail(id, currentUser()));
+    public Result<TaskVO> getDetail(@PathVariable Long id) {
+        return Result.ok(taskService.getDetail(id, currentUser()));
     }
 
     @PostMapping

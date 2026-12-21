@@ -1,7 +1,10 @@
 import { ref } from 'vue'
 import { getCaptcha } from '../api/auth'
 
-/** 图形验证码状态：每次使用后调用 refresh() 换新 */
+/**
+ * 图形验证码状态：每次调用返回一组独立状态（各发送通道各自 refresh、互不影响）；
+ * 服务端验证码一次性使用，每次使用后调用 refresh() 换新。
+ */
 export function useCaptcha() {
   const captchaId = ref('')
   const captchaCode = ref('')

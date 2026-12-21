@@ -218,16 +218,16 @@ public final class VolumeMetrics {
         int dataLength = 0;
         int offset = 12;
         while (offset + 8 <= wav.length) {
-            long size = readUInt32LE(wav, offset + 4);
+            long size = readUInt32Le(wav, offset + 4);
             int body = offset + 8;
             if (body > wav.length) {
                 return null;
             }
             if (isChunk(wav, offset, "fmt ") && size >= 16 && body + 16 <= wav.length) {
-                audioFormat = readUInt16LE(wav, body);
-                channels = readUInt16LE(wav, body + 2);
-                sampleRate = (int) readUInt32LE(wav, body + 4);
-                bitsPerSample = readUInt16LE(wav, body + 14);
+                audioFormat = readUInt16Le(wav, body);
+                channels = readUInt16Le(wav, body + 2);
+                sampleRate = (int) readUInt32Le(wav, body + 4);
+                bitsPerSample = readUInt16Le(wav, body + 14);
             } else if (isChunk(wav, offset, "data")) {
                 dataOffset = body;
                 dataLength = (int) Math.min(size, wav.length - body);
@@ -261,11 +261,11 @@ public final class VolumeMetrics {
                 && bytes[offset + 3] == id.charAt(3);
     }
 
-    private static int readUInt16LE(byte[] bytes, int offset) {
+    private static int readUInt16Le(byte[] bytes, int offset) {
         return (bytes[offset] & 0xFF) | ((bytes[offset + 1] & 0xFF) << 8);
     }
 
-    private static long readUInt32LE(byte[] bytes, int offset) {
+    private static long readUInt32Le(byte[] bytes, int offset) {
         return (bytes[offset] & 0xFFL)
                 | ((bytes[offset + 1] & 0xFFL) << 8)
                 | ((bytes[offset + 2] & 0xFFL) << 16)

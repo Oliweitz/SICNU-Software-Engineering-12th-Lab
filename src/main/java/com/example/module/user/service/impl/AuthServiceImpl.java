@@ -147,7 +147,8 @@ public class AuthServiceImpl implements AuthService {
     @Override
     @Transactional
     public void register(RegisterRequest request) {
-        captchaService.verify(request.getCaptchaId(), request.getCaptchaCode());
+        // 注册提交不再重复校验图形验证码：短信/邮箱验证码已在发送时校验过一次图形验证码，
+        // 且一次性验证码本身已证明联系方式归属与人机操作；避免同一流程反复刷新填写图形验证码。
         if (!request.getPassword().equals(request.getConfirmPassword())) {
             throw new BizException(ResultCode.BAD_REQUEST, "两次输入的密码不一致");
         }
