@@ -1,10 +1,12 @@
 package com.example.module.user.controller;
 
 import com.example.common.Result;
+import com.example.config.crypto.ParamCrypto;
 import com.example.module.user.dto.CaptchaVO;
 import com.example.module.user.dto.CodeLoginRequest;
 import com.example.module.user.dto.LoginRequest;
 import com.example.module.user.dto.LoginResponse;
+import com.example.module.user.dto.ParamKeyVO;
 import com.example.module.user.dto.RegisterRequest;
 import com.example.module.user.dto.ResetPasswordRequest;
 import com.example.module.user.dto.SendCodeRequest;
@@ -42,10 +44,21 @@ public class AuthController {
 
     private final CaptchaService captchaService;
 
+    private final ParamCrypto paramCrypto;
+
     /** 图形验证码（无需登录） */
     @GetMapping("/captcha")
     public Result<CaptchaVO> captcha() {
         return Result.ok(captchaService.generate());
+    }
+
+    /** 接口参数加密公钥（前端用 RSA-OAEP-SHA-256 加密登录密码；未启用时 publicKey 为 null） */
+    @GetMapping("/param-key")
+    public Result<ParamKeyVO> paramKey() {
+        return Result.ok(
+                new ParamKeyVO(
+                        ParamCrypto.ALGORITHM,
+                        paramCrypto.isEnabled() ? paramCrypto.publicKeyBase64() : null));
     }
 
     /** 账号密码登录 */

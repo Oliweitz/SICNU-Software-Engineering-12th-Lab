@@ -54,8 +54,6 @@ export interface RegisterPayload {
   emailCode?: string
   major?: string
   grade?: string
-  captchaId: string
-  captchaCode: string
 }
 
 export interface ResetPasswordPayload {
@@ -72,6 +70,17 @@ async function post<T>(url: string, payload?: unknown): Promise<T> {
 
 export async function getCaptcha(): Promise<CaptchaVO> {
   const response = await http.get<ApiResult<CaptchaVO>>('/auth/captcha')
+  return response.data.data
+}
+
+export interface ParamKeyVO {
+  algorithm: string
+  publicKey?: string | null
+}
+
+/** 接口参数加密公钥（RSA-OAEP-SHA-256）：前端用于加密登录密码，后端通过 @DecryptField 解密后再校验 */
+export async function getParamKey(): Promise<ParamKeyVO> {
+  const response = await http.get<ApiResult<ParamKeyVO>>('/auth/param-key')
   return response.data.data
 }
 

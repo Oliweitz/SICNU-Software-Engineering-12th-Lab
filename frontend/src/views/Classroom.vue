@@ -765,10 +765,24 @@ function closeSocketSilently() {
   }
 }
 
+async function probeSessionAccess(sessionId: number): Promise<boolean> {
+  try {
+    const headers: Record<string, string> = {}
+    if (auth.token) {
+      headers.Authorization = `Bearer ${auth.token}`
+    }
+    const response = await fetch(`/api/v1/classrooms/${sessionId}/events`, { headers })
+    return ![401, 403, 404].includes(response.status)
+  } catch {
+    return true
+  }
+}
+
 function connectWebSocket(sessionId: number) {
   clearReconnectTimer()
   closeSocketSilently()
   const ws = new WebSocket(classroomWebSocketUrl(sessionId, auth.token))
+  let confirmed = false
   socket = ws
   ws.onopen = () => {
     if (socket !== ws) return
@@ -788,7 +802,8 @@ function connectWebSocket(sessionId: number) {
         occurredAt?: string
       }
       if (message.type === 'CONNECTED') {
-        // 以服务端 CONNECTED 作为连接成功的确认（握手被拒时 onopen 仍会触发）
+        // 以服务端 CONNECTED 作为连接成功的确认；握手阶段被 401/403 拒绝时不会收到该消息
+        confirmed = true
         reconnectAttempts = 0
         if (!connectedOnce) {
           connectedOnce = true
@@ -888,6 +903,29 @@ function connectWebSocket(sessionId: number) {
     }
     if (manualClose || !session.value || session.value.status !== 'RUNNING') {
       reconnecting.value = false
+      return
+    }
+    if (!confirmed && event.code === 1006) {
+      // 握手在升级前被 401/403 拒绝时浏览器只给 1006：用 REST 探测是否还有会话访问权，失权则停止重连
+      void probeSessionAccess(sessionId).then((allowed) => {
+        if (socket) return
+        if (!allowed) {
+          manualClose = true
+          reconnecting.value = false
+          connected.value = false
+          pushFeed({
+            time: '',
+            type: 'SYSTEM',
+            text: '连接被拒绝（登录状态可能已失效或无权限），请重新登录后再试',
+          })
+          return
+        }
+        if (manualClose || !session.value || session.value.status !== 'RUNNING') {
+          reconnecting.value = false
+          return
+        }
+        scheduleReconnect(sessionId)
+      })
       return
     }
     scheduleReconnect(sessionId)

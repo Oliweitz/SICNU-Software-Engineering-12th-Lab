@@ -72,8 +72,9 @@ mybatis-plus:
 # 业务自定义配置（对应 security 模块，迭代 1 使用）
 # ------------------------------------------------------------
 jwt:
-  # ⚠️ 生产环境务必通过环境变量 JWT_SECRET 覆盖，勿提交真实密钥
-  secret: ${JWT_SECRET:software-engineering-course-design-secret-key-2026}
+  # 敏感配置加密：ENC(...) 为 AES-GCM 密文，由 EncryptedConfigEnvironmentPostProcessor 用主密钥
+  # CONFIG_CRYPTO_KEY（app.config.crypto.key）透明解密；环境变量 JWT_SECRET 优先级更高可直接覆盖
+  secret: ENC(YZqXwgCTgBDc3vUf/kLoBOrZVrKuQBXCi5lSJgh0EN6tUo6JUcLGCnTc9QCB6vZaecg/QHHzZkvYL9FJFQhhzTXzbT32m0KdXOrg2VCS)
   # 登录有效期（小时）
   expire-hours: 24
   # 请求头名称
