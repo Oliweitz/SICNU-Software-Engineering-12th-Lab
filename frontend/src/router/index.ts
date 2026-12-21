@@ -144,6 +144,16 @@ const router = createRouter({
       meta: { requiresAuth: true, title: '跟读训练' },
     },
     {
+      path: '/search',
+      name: 'search',
+      component: () => import('../views/Search.vue'),
+      meta: {
+        requiresAuth: true,
+        permission: 'resource:read',
+        title: '全文检索',
+      },
+    },
+    {
       path: '/reports/:trialId',
       name: 'report-detail',
       component: () => import('../views/ReportDetail.vue'),

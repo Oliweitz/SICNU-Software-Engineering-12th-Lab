@@ -24,6 +24,8 @@ defineProps<{
   showUserLink?: boolean
   /** 当前就在数据字典时隐藏自身入口 */
   showDictLink?: boolean
+  /** 当前就在全文检索页时隐藏自身入口 */
+  hideSearchLink?: boolean
 }>()
 
 const router = useRouter()
@@ -121,6 +123,14 @@ function logout() {
     <div class="user-menu">
       <el-button v-if="homeLink !== false" text type="primary" @click="router.push('/')">
         ← 返回工作台
+      </el-button>
+      <el-button
+        v-if="!hideSearchLink && auth.hasPermission('resource:read')"
+        text
+        type="primary"
+        @click="router.push('/search')"
+      >
+        全文检索
       </el-button>
       <el-button
         v-if="showPermissionLink !== false && auth.hasPermission('permission:manage')"

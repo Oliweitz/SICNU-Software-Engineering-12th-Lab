@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.example.common.BizException;
 import com.example.common.PageResult;
 import com.example.common.ResultCode;
+import com.example.common.cache.HotDataCache;
 import com.example.common.storage.MediaKind;
 import com.example.common.storage.StorageService;
 import com.example.common.storage.StoredFile;
@@ -24,19 +25,23 @@ import com.example.module.resource.entity.Resource;
 import com.example.module.resource.mapper.QuestionBankMapper;
 import com.example.module.resource.mapper.ResourceMapper;
 import com.example.module.resource.service.ResourceService;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.example.module.search.document.SearchBizType;
+import com.example.module.search.event.ResourceSearchEvent;
 import java.nio.file.Path;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.MediaType;
 import org.springframework.http.MediaTypeFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
-/** 题库与教学资源实现 */
+/** 题库与教学资源实现（题库/资源分页查询走查询热点缓存，写操作通过版本号失效） */
 @Service
 @RequiredArgsConstructor
 public class ResourceServiceImpl implements ResourceService {
@@ -44,6 +49,16 @@ public class ResourceServiceImpl implements ResourceService {
     private static final String RUBRIC = "RUBRIC";
 
     private static final String RESOURCE_FILE_CATEGORY = "resource-files";
+
+    private static final String RESOURCE_CACHE_VERSION = "cache:resource:version";
+
+    private static final String QUESTION_CACHE_VERSION = "cache:qbank:version";
+
+    private static final TypeReference<PageResult<ResourceVO>> RESOURCE_PAGE_TYPE =
+            new TypeReference<>() {};
+
+    private static final TypeReference<PageResult<QuestionBankVO>> QUESTION_PAGE_TYPE =
+            new TypeReference<>() {};
 
     private final ResourceMapper resourceMapper;
 
@@ -55,8 +70,25 @@ public class ResourceServiceImpl implements ResourceService {
 
     private final StorageService storageService;
 
+    private final HotDataCache hotDataCache;
+
+    private final ApplicationEventPublisher eventPublisher;
+
+    private void publishSearchEvent(SearchBizType type, Long id, boolean deleted) {
+        eventPublisher.publishEvent(new ResourceSearchEvent(type, id, deleted));
+    }
+
     @Override
     public PageResult<ResourceVO> pageResources(ResourceQuery query) {
+        long version = hotDataCache.version(RESOURCE_CACHE_VERSION);
+        return hotDataCache.getOrLoadQuery(
+                resourceCacheKey(query, version),
+                RESOURCE_PAGE_TYPE,
+                page -> page.getRecords() == null || page.getRecords().isEmpty(),
+                () -> queryResources(query));
+    }
+
+    private PageResult<ResourceVO> queryResources(ResourceQuery query) {
         LambdaQueryWrapper<Resource> wrapper = Wrappers.lambdaQuery();
         if (StringUtils.hasText(query.getType())) {
             wrapper.eq(Resource::getType, query.getType().trim());
@@ -77,12 +109,31 @@ public class ResourceServiceImpl implements ResourceService {
                 resourceMapper.selectPage(
                         new Page<>(query.getPageNum(), query.getPageSize()), wrapper);
         return new PageResult<>(
-                page.getTotal(), page.getRecords().stream().map(this::toVO).toList());
+                page.getTotal(), page.getRecords().stream().map(this::toVo).toList());
+    }
+
+    private static String resourceCacheKey(ResourceQuery query, long version) {
+        return "cache:resource:page:"
+                + version
+                + ":"
+                + norm(query.getType())
+                + ":"
+                + norm(query.getSubject())
+                + ":"
+                + norm(query.getKeyword())
+                + ":"
+                + query.getPageNum()
+                + ":"
+                + query.getPageSize();
+    }
+
+    private static String norm(String value) {
+        return value == null ? "" : value.trim();
     }
 
     @Override
     public ResourceVO getResource(Long id) {
-        return toVO(findResource(id));
+        return toVo(findResource(id));
     }
 
     @Override
@@ -92,6 +143,8 @@ public class ResourceServiceImpl implements ResourceService {
         Resource resource = new Resource();
         applyResource(resource, request);
         resourceMapper.insert(resource);
+        hotDataCache.bumpVersionAfterCommit(RESOURCE_CACHE_VERSION);
+        publishSearchEvent(SearchBizType.RESOURCE, resource.getId(), false);
         return resource.getId();
     }
 
@@ -102,6 +155,8 @@ public class ResourceServiceImpl implements ResourceService {
         validateResource(request);
         applyResource(resource, request);
         resourceMapper.updateById(resource);
+        hotDataCache.bumpVersionAfterCommit(RESOURCE_CACHE_VERSION);
+        publishSearchEvent(SearchBizType.RESOURCE, resource.getId(), false);
     }
 
     @Override
@@ -109,6 +164,8 @@ public class ResourceServiceImpl implements ResourceService {
     public void deleteResource(Long id) {
         findResource(id);
         resourceMapper.deleteById(id);
+        hotDataCache.bumpVersionAfterCommit(RESOURCE_CACHE_VERSION);
+        publishSearchEvent(SearchBizType.RESOURCE, id, true);
     }
 
     @Override
@@ -119,6 +176,8 @@ public class ResourceServiceImpl implements ResourceService {
         String previous = resource.getFilePath();
         resource.setFilePath(stored.relativePath());
         resourceMapper.updateById(resource);
+        hotDataCache.bumpVersionAfterCommit(RESOURCE_CACHE_VERSION);
+        publishSearchEvent(SearchBizType.RESOURCE, resource.getId(), false);
         // 仅清理本接口上传的旧附件，不触碰管理员手工填写的路径
         if (StringUtils.hasText(previous)
                 && previous.startsWith(RESOURCE_FILE_CATEGORY + "/")
@@ -129,7 +188,7 @@ public class ResourceServiceImpl implements ResourceService {
                 // 旧附件清理失败不影响新附件生效
             }
         }
-        return toVO(resource);
+        return toVo(resource);
     }
 
     @Override
@@ -155,6 +214,15 @@ public class ResourceServiceImpl implements ResourceService {
 
     @Override
     public PageResult<QuestionBankVO> pageQuestions(QuestionBankQuery query) {
+        long version = hotDataCache.version(QUESTION_CACHE_VERSION);
+        return hotDataCache.getOrLoadQuery(
+                questionCacheKey(query, version),
+                QUESTION_PAGE_TYPE,
+                page -> page.getRecords() == null || page.getRecords().isEmpty(),
+                () -> queryQuestions(query));
+    }
+
+    private PageResult<QuestionBankVO> queryQuestions(QuestionBankQuery query) {
         LambdaQueryWrapper<QuestionBank> wrapper = Wrappers.lambdaQuery();
         if (StringUtils.hasText(query.getSubject())) {
             wrapper.eq(QuestionBank::getSubject, query.getSubject().trim());
@@ -178,12 +246,29 @@ public class ResourceServiceImpl implements ResourceService {
                 questionBankMapper.selectPage(
                         new Page<>(query.getPageNum(), query.getPageSize()), wrapper);
         return new PageResult<>(
-                page.getTotal(), page.getRecords().stream().map(this::toVO).toList());
+                page.getTotal(), page.getRecords().stream().map(this::toVo).toList());
+    }
+
+    private static String questionCacheKey(QuestionBankQuery query, long version) {
+        return "cache:qbank:page:"
+                + version
+                + ":"
+                + norm(query.getSubject())
+                + ":"
+                + norm(query.getStage())
+                + ":"
+                + norm(query.getType())
+                + ":"
+                + norm(query.getKeyword())
+                + ":"
+                + query.getPageNum()
+                + ":"
+                + query.getPageSize();
     }
 
     @Override
     public QuestionBankVO getQuestion(Long id) {
-        return toVO(findQuestion(id));
+        return toVo(findQuestion(id));
     }
 
     @Override
@@ -193,6 +278,8 @@ public class ResourceServiceImpl implements ResourceService {
         QuestionBank question = new QuestionBank();
         applyQuestion(question, request);
         questionBankMapper.insert(question);
+        hotDataCache.bumpVersionAfterCommit(QUESTION_CACHE_VERSION);
+        publishSearchEvent(SearchBizType.QUESTION, question.getId(), false);
         return question.getId();
     }
 
@@ -203,6 +290,8 @@ public class ResourceServiceImpl implements ResourceService {
         validateQuestion(request);
         applyQuestion(question, request);
         questionBankMapper.updateById(question);
+        hotDataCache.bumpVersionAfterCommit(QUESTION_CACHE_VERSION);
+        publishSearchEvent(SearchBizType.QUESTION, question.getId(), false);
     }
 
     @Override
@@ -210,6 +299,8 @@ public class ResourceServiceImpl implements ResourceService {
     public void deleteQuestion(Long id) {
         findQuestion(id);
         questionBankMapper.deleteById(id);
+        hotDataCache.bumpVersionAfterCommit(QUESTION_CACHE_VERSION);
+        publishSearchEvent(SearchBizType.QUESTION, id, true);
     }
 
     private void validateResource(ResourceSaveRequest request) {
@@ -285,7 +376,7 @@ public class ResourceServiceImpl implements ResourceService {
         return question;
     }
 
-    private ResourceVO toVO(Resource resource) {
+    private ResourceVO toVo(Resource resource) {
         return ResourceVO.builder()
                 .id(resource.getId())
                 .type(resource.getType())
@@ -298,7 +389,7 @@ public class ResourceServiceImpl implements ResourceService {
                 .build();
     }
 
-    private QuestionBankVO toVO(QuestionBank question) {
+    private QuestionBankVO toVo(QuestionBank question) {
         return QuestionBankVO.builder()
                 .id(question.getId())
                 .subject(question.getSubject())
