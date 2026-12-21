@@ -1,4 +1,11 @@
 <script setup lang="ts">
+/* 页面导读（小组训练）：
+ * - 班级列表：loadRows()；班级内成员：openMembers() / loadMembers()；
+ * - 小组抽屉：openGroups(row) → loadGroups() → api/clazz.ts 的小组 CRUD；
+ * - 小组成员：loadGroupMembers()、addGroupMembers()、removeGroupMember()；
+ * - 后端对应 ClazzGroupController / ClazzGroupServiceImpl；任务可见性、提交资格由后端 TaskAudience 等校验；
+ * - 本页只负责交互与展示，任务发给哪个组由 Tasks.vue 在发布时选择。
+ */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AppHeader from '../components/AppHeader.vue'

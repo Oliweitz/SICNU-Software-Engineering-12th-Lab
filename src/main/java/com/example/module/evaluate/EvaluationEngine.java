@@ -31,6 +31,14 @@ import org.springframework.stereotype.Component;
 @Component
 public class EvaluationEngine {
 
+    /*
+     * 代码导读（评测引擎汇总）：
+     * - 构造时注入全部 Evaluator；evaluate() 逐个调用，收集维度分、问题项与 mediaAnalysis；
+     * - 同一维度可以由多个评测器共同贡献（例如教学表达：规则文本 60 + ASR 40）；
+     * - mergeContributions() 按各评测器 contributions() 声明的权重累加，再按有效权重求平均；
+     * - 没有任何评测器产出的维度不进入报告；完全没有维度时 evaluated() 为 false，调用方不得落报告，
+     *   以免把“未评测”当成真实 0 分。
+     */
     /**
      * rubric 未配置时的默认维度权重（与 docs/init.sql 中 {@code RUBRIC} 种子模板一致）
      *

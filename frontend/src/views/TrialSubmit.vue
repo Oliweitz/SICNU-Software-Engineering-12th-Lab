@@ -1,4 +1,11 @@
 <script setup lang="ts">
+/* 页面导读（试讲提交）：
+ * - 提交入口：submit() → submitTrial()，先拿到初始规则评测报告；
+ * - 媒体：音频/视频分别上传到 /trials/{id}/media；
+ * - ASR：音频上传后调用 startAsrTask() 走后端异步任务，报告页会轮询并在完成后刷新；
+ * - 仅上传视频时仍调用 reEvaluateTrial()，把视频纳入教姿教态/板书等同步重评；
+ * - 自评 posture 是教姿教态的保底输入；媒体上传失败时不阻塞初始报告查看。
+ */
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'

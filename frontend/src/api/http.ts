@@ -1,3 +1,9 @@
+/* 代码导读（前端统一 HTTP 层）：
+ * - baseURL 为 /api/v1；请求拦截器从 localStorage 读取 auth_token 并加 Bearer；
+ * - 响应拦截器统一处理 code != 0、401 会话过期跳转登录、403 权限提示等；
+ * - 某些可选增强请求可在配置里传 silent: true，跳过全局错误提示，由页面自行降级；
+ * - 其他 api/*.ts 都通过此实例发请求，不能直接绕过它访问后端。
+ */
 import axios, { type AxiosError } from 'axios'
 import { ElMessage } from 'element-plus'
 

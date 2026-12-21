@@ -22,6 +22,14 @@ import java.util.Optional;
  */
 public final class PostureMetrics {
 
+    /*
+     * 代码导读（教姿教态指标）：
+     * - 纯函数：输入 PoseFrame 序列，输出四项指标与总分，不读写数据库、不调用服务；
+     * - 有效帧不足 2 帧返回 empty，由 PostureEvaluator 回退自评；
+     * - 四项权重：直立度 0.30、走动 0.30、手势 0.25、朝向 0.15（见 evaluate 内的加权公式）；
+     * - 单项指标缺失时用 60 分保守值参与加权，避免半身出画被判 0；
+     * - 所有角度、扣分与阈值规则集中在各私有方法中，答辩时可直接对照公式说明。
+     */
     /** 2D/3D 姿态估计常用的关键点名称（与百度人体关键点、MediaPipe Pose 的命名对齐） */
     public static final String LEFT_SHOULDER = "left_shoulder";
 

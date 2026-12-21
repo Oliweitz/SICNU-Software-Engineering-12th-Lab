@@ -59,6 +59,14 @@ import org.springframework.util.StringUtils;
 @RequiredArgsConstructor
 public class StatsServiceImpl implements StatsService {
 
+    /*
+     * 代码导读（统计与薄弱项）：
+     * - 页面入口：Stats.vue；接口 stats/class、stats/student、stats/global 都在 StatsController；
+     * - studentStats(): 读取学生全部报告 → dimensionAverages() → WeaknessAdvisor.analyze() → recommendQuestions()；
+     * - 薄弱项只取均分低于 80 分的维度，按分数升序最多 3 项，并为每项生成可解释的 reason；
+     * - 推荐题先按学生专业查题库，空结果回退全库；具体匹配交给 WeaknessQuestionMatcher；
+     * - ensureStudentAccess/ensureClassAccess 做数据范围校验，不依赖前端隐藏入口。
+     */
     private static final BigDecimal PASS_SCORE = BigDecimal.valueOf(60);
 
     private static final BigDecimal EXCELLENT_SCORE = BigDecimal.valueOf(85);

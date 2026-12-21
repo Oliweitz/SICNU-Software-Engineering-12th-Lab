@@ -1,4 +1,11 @@
 <script setup lang="ts">
+/* 页面导读（任务发布与小组选择）：
+ * - 列表：loadRows()；新建/编辑：openCreate() / openEdit()；
+ * - 选组：loadGroupOptions(clazzId) 按班级加载小组，groupName 显示在任务卡片；
+ * - 提交：buildPayload() 把 groupId 写入 TaskSaveRequest，groupId 为空表示全班任务；
+ * - 后端对应 TaskController / TaskServiceImpl；学生任务列表和详情可见性都在后端判断；
+ * - 切换班级时清空不适用于新班级的小组选择，避免把旧小组 id 发到后端。
+ */
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'

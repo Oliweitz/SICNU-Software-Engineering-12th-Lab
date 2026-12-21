@@ -15,6 +15,13 @@ import org.springframework.util.StringUtils;
 @RequiredArgsConstructor
 public class AsrContextBinder {
 
+    /*
+     * 代码导读（异步 ASR 结果绑定）：
+     * - 评测上下文构建时，按 trialId + 当前 audioPath 查最近一次 ASR 任务；
+     * - 只有音频未更换时才绑定转写，避免旧音频的识别结果混入新报告；
+     * - 转写文本、耗时、语言、任务状态和错误会进入 TrialContext，供 AsrEvaluator 生成普通话分或 asrNote；
+     * - 老库缺表/缺列时捕获 DataAccessException，降级为不绑定 ASR，不阻塞规则评测。
+     */
     private final AsrTaskMapper asrTaskMapper;
 
     /** 必须同时使用 trialId 与原始 audioPath 查询：音频替换后，旧任务文本不得混入新一次评测。 转写完成但报告刷新失败的任务也会绑定，重试时可以直接复用文本。 */

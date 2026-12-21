@@ -47,6 +47,14 @@ import org.springframework.web.multipart.MultipartFile;
 @RequiredArgsConstructor
 public class ReviewServiceImpl implements ReviewService {
 
+    /*
+     * 代码导读（教师语音点评）：
+     * - 页面入口：Reviews.vue 上传/播放；ReportDetail.vue 回放；接口在 ReviewController；
+     * - 权限：Controller 管 review:manage；本类 ensureVisible 管试讲可见性，上传还要求教师本人或管理员；
+     * - 上传路径：media/review/{reviewId}/...，数据库 review.audio_path 只存相对路径；
+     * - 文件与数据库一致性：更新失败删新文件；事务提交后删旧文件，事务回滚删新文件；
+     * - 播放走 MediaStreamWriter 的 Range 输出；前端因需要 Authorization 头，先取 Blob 再播放。
+     */
     /** 语音点评单文件上限：20MB（前端同口径预校验） */
     private static final long REVIEW_AUDIO_MAX_BYTES = 20L * 1024 * 1024;
 

@@ -1,4 +1,10 @@
 <script setup lang="ts">
+/* 页面导读（教师语音点评）：
+ * - 教师视角：loadData() 拉待批阅试讲；openReview() 拉当前试讲已有批阅；
+ * - 文字批阅：submitReview() → createReview()；语音上传：submitAudio() → uploadReviewAudio()；
+ * - 语音播放：loadAudio() 先取 Blob 再生成 object URL，并保留错误重试状态；
+ * - 学生视角只读展示自己的点评；关闭弹窗、切换试讲或卸载时释放 Blob URL，并用序号丢弃过期响应。
+ */
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, type UploadFile } from 'element-plus'
 import AppHeader from '../components/AppHeader.vue'

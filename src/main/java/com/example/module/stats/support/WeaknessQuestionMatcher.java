@@ -21,6 +21,13 @@ import java.util.Map;
  */
 public final class WeaknessQuestionMatcher {
 
+    /*
+     * 代码导读（题库匹配）：
+     * - 优先题型由维度 key 映射：课堂互动 → 结构化面试题，其余 → 试讲题；
+     * - 同题型内按推荐关键词命中数排序；每个薄弱维度最多 2 题，总上限 5 题，并按题目去重；
+     * - 候选池由 StatsServiceImpl 先按专业过滤、空则回退全库；匹配器本身不再查库；
+     * - 纯函数、无 IO，便于验证题型优先级、关键词排序、配额与去重规则。
+     */
     /** 单次最多推荐的题目数 */
     public static final int MAX_RECOMMENDATIONS = 5;
 

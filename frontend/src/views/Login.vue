@@ -1,4 +1,11 @@
 <script setup lang="ts">
+/* 页面导读（登录）：
+ * - 密码登录：submitPassword() 校验表单 → login()，验证码一次性提交；
+ * - 图形验证码：useCaptcha() 管理 captchaId / image / debugCode，失败后 refresh；
+ * - 验证码登录：submitCode() 和 requestCode()（带倒计时、区分登录/注册/重置场景）；
+ * - 成功后 auth.setSession(session) 并根据 redirect 跳回来源页；
+ * - 后端对应 AuthController / AuthServiceImpl；验证码和失败计数状态在 CacheStore。
+ */
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'

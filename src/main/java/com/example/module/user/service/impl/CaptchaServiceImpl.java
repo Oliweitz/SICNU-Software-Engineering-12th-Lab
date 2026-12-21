@@ -29,6 +29,13 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class CaptchaServiceImpl implements CaptchaService {
 
+    /*
+     * 代码导读（图形验证码）：
+     * - generate(): 生成图片与 captchaId，验证码明文存 auth:captcha:{id}，TTL 来自 auth.captcha；
+     * - verify(): 用 getAndRemove 读取即删除，验证码无论对错都只能使用一次，校验失败后必须刷新；
+     * - 校验用常量时间比较，避免额外的时序泄漏；具体存储在内存还是 Redis 由 CacheStore 决定；
+     * - 开发环境 debugCode 随响应返回，生产由 auth.captcha.expose-in-response 关闭。
+     */
     /** 缓存键前缀：auth:captcha:{captchaId} */
     private static final String KEY_PREFIX = "auth:captcha:";
 

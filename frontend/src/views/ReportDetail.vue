@@ -1,4 +1,13 @@
 <script setup lang="ts">
+/* 页面导读（评测报告）：
+ * - 初次加载：loadReport() 取报告 → loadLive() 可选直播 → 批阅与语音 → 渲染雷达图 → 加载媒体 Blob；
+ * - ASR 异步：loadAsrState() 恢复当前任务，observeAsrTask() 轮询，成功后 refreshReportAfterAsr() 刷新；
+ *   轮询条件、超时和 AbortSignal 处理在 src/utils/asrTask.ts；
+ * - 教姿教态：analyzePosture() 用浏览器 MediaPipe 抽帧并提交，后端重评后刷新报告；
+ *   浏览器抽帧模型与关键点口径在 src/utils/poseVideo.ts；
+ * - 直播：loadLive() → setupLivePlayer()；Safari 原生 HLS，其他浏览器用 hls.js；失败时提示并回放；
+ * - 语音点评和媒体需要 Authorization，因此都以 Blob URL 播放；卸载时统一 revoke，并中止 ASR 轮询。
+ */
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, type InputInstance } from 'element-plus'
