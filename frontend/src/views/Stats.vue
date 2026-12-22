@@ -1,4 +1,11 @@
 <script setup lang="ts">
+/* 页面导读（统计与薄弱项）：
+ * - 权限：canClass / canGlobal 控制班级与全局统计入口，个人统计走 /stats/student；
+ * - 加载：loadClassStats()、loadStudentStats()、loadGlobalStats()；用序号丢弃过期响应；
+ * - 图表：renderDimensionChart() 渲染雷达图，renderProgressChart() 渲染进步曲线；
+ * - 薄弱项：模板中的 weakDimensions / recommendedQuestions 均来自 StudentStats；
+ * - 导出：exportScores() 调用 Blob 下载；后端对应 StatsController / StatsServiceImpl。
+ */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import * as echarts from 'echarts'

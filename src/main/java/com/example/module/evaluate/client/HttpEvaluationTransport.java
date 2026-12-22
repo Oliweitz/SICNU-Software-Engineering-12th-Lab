@@ -28,6 +28,13 @@ import tools.jackson.databind.ObjectMapper;
 @ConditionalOnProperty(name = "app.evaluate.remote.enabled", havingValue = "true")
 public class HttpEvaluationTransport implements RemoteEvaluationTransport {
 
+    /*
+     * 代码导读（远程评测 HTTP 契约）：
+     * - 请求：POST {baseUrl}/api/v1/evaluations，JSON 序列化 TrialContext；
+     * - 鉴权：X-Evaluation-Token；同时把当前 MDC traceId 透传给评测服务；
+     * - 超时来自 EvaluateRemoteProperties；连接超时在构造 HttpClient 时设置；
+     * - 任何非 200、网络异常、JSON 解析失败都转成 BizException，回退决策留给 RemoteEvaluationClient。
+     */
     private final EvaluateRemoteProperties properties;
 
     private final ObjectMapper objectMapper;

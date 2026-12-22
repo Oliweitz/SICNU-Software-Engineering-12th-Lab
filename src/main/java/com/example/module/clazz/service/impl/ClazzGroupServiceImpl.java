@@ -42,6 +42,15 @@ import org.springframework.util.StringUtils;
 @RequiredArgsConstructor
 public class ClazzGroupServiceImpl implements ClazzGroupService {
 
+    /*
+     * 代码导读（小组训练）：
+     * 1. 调用链：Classes.vue 的小组抽屉 → src/api/clazz.ts → ClazzGroupController → 本类；
+     * 2. 本类只维护 clazz_group 与 clazz_group_student：建组、改名、删组、成员分页、成员增删；
+     * 3. 权限分两层：ensureVisible 管班级可见性，requireAdminOrOwner 管管理员/班主任操作；
+     * 4. 建组检查同班重名；删组前查 task.group_id，仍有任务绑定就拒绝，避免任务失去目标；
+     * 5. 添加成员先确认学生在本班，重复关系直接跳过，保证重复调用幂等；
+     * 6. 学生任务列表/详情/提交的小组口径不在这里，分别由 TaskAudience、TaskServiceImpl、TrialServiceImpl 校验。
+     */
     private final ClazzGroupMapper groupMapper;
 
     private final ClazzGroupStudentMapper groupStudentMapper;

@@ -1,3 +1,8 @@
+/* 接口映射（任务）：
+ * - listTasks / getTask / createTask / updateTask / closeTask / deleteTask；
+ * - TaskSaveRequest.groupId 为空表示全班任务，非空表示只发给该小组；
+ * - 后端入口 TaskController → TaskServiceImpl：校验小组归属，并决定学生是否可见。
+ */
 import http, { type ApiResult } from './http'
 
 export interface PageResult<T> {

@@ -16,6 +16,14 @@ import java.util.Set;
  */
 public final class TaskAudience {
 
+    /*
+     * 代码导读（小组任务可见性判定）：
+     * - 学生任务列表：TaskServiceImpl.page 用 and(isNull(groupId).or().in(...)) 控制可见性；
+     * - 任务详情：TaskServiceImpl.ensureVisible 调用本方法；
+     * - 提交资格：TrialServiceImpl.submit 再查 clazz_group_student，保持同一口径；
+     * - 规则：taskGroupId == null → 全班可见；非空 → joinedGroupIds 必须包含它；
+     * - 纯函数、无 IO，便于单测覆盖“全班 / 本组 / 未入组”边界。
+     */
     private TaskAudience() {}
 
     /**

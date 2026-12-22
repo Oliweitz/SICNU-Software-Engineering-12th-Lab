@@ -86,6 +86,17 @@ import tools.jackson.databind.ObjectMapper;
 @RequiredArgsConstructor
 public class TrialServiceImpl implements TrialService {
 
+    /*
+     * 代码导读（试讲提交、媒体与重评测）：
+     * - 前端入口：TrialSubmit.vue 提交；Trials.vue 音视频抽屉；ReportDetail.vue 重新评测、板书与姿态；
+     * - submit(): 校验状态/截止时间 → 检查本班/本组资格 → 防重复提交 → 落 trial → 事务外初始评测 → 落报告；
+     * - reEvaluate() 先 ensureCanEditMedia()；reEvaluateInternal() 给异步 ASR 任务内部调用，两者共用 doReEvaluate()；
+     * - buildContext(): 从数据库重建试讲稿、环节、自评、媒体、板书指标和 poseFrames，并由 AsrContextBinder 绑定当前音频的 ASR 结果；
+     * - 异步 ASR 由 module/asr 下的 AsrTaskService 幂等创建、AsrTaskDispatcher 调度、AsrTaskRunner 执行，完成后回调 reEvaluateInternal()；
+     * - submitPostureFrames(): 保存浏览器抽帧后重评；uploadMedia(): 落文件并异步转码；
+     * - 事务边界：评测放事务外，报告落库用短事务；失败清理刚创建的 trial；
+     * - 证书、薄弱项通知是尽力而为，失败只记日志，不影响报告返回。
+     */
     private static final String STATUS_PUBLISHED = "PUBLISHED";
 
     private static final String TRIAL_SUBMITTED = "SUBMITTED";

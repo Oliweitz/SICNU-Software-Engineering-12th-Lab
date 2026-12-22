@@ -50,6 +50,15 @@ import tools.jackson.databind.ObjectMapper;
 @RequiredArgsConstructor
 public class TaskServiceImpl implements TaskService {
 
+    /*
+     * 代码导读（任务发布与可见性）：
+     * - 前端入口：Tasks.vue（发布任务、指定小组、切换班级）→ src/api/task.ts → TaskController → 本类；
+     * - 学生 page()：先按班级过滤，再用 and(...) 包住“全班任务 or 本组任务”的 OR 条件；
+     * - detail() 调 ensureVisible；学生分支最终落到 TaskAudience.visibleToStudent；
+     * - create/update 时 validateRequest() 校验 groupId 对应的组属于同一班级；
+     * - 教师分支只允许本人创建或本人负责班级的任务，管理员直通；
+     * - delete() 前检查是否已有试讲，避免删除带提交记录的任务。
+     */
     private static final String STATUS_PUBLISHED = "PUBLISHED";
 
     private static final String STATUS_CLOSED = "CLOSED";

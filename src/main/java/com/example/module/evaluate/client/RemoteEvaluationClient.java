@@ -30,6 +30,13 @@ import org.springframework.stereotype.Component;
 @ConditionalOnProperty(name = "app.evaluate.remote.enabled", havingValue = "true")
 public class RemoteEvaluationClient implements EvaluationClient {
 
+    /*
+     * 代码导读（远程评测客户端）：
+     * - 仅 app.evaluate.remote.enabled=true 时装配；容器里同时存在本地实现，@Primary 保证业务注入本类；
+     * - evaluate(): 调 transport；异常时 fallback=true 回退本机本地评测，fallback=false 原样抛出用于联调；
+     * - success / failure / fallback 三种结果都会写入 Micrometer 指标（请求数与耗时）；
+     * - 业务只依赖 EvaluationClient 接口，不关心当前是本地还是远程实现。
+     */
     private final RemoteEvaluationTransport transport;
 
     private final LocalEvaluationClient localFallback;

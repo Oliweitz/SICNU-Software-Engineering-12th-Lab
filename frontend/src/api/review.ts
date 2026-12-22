@@ -1,3 +1,8 @@
+/* 接口映射（教师语音点评）：
+ * - listReviews / createReview；uploadReviewAudio（multipart，字段名 file）；
+ * - fetchReviewAudioBlob：用 responseType=blob 读取音频，供页面生成 object URL 播放；
+ * - 后端入口 ReviewController；音频接口需要 Authorization 并支持 Range。
+ */
 import http, { type ApiResult } from './http'
 
 export interface PageResult<T> {

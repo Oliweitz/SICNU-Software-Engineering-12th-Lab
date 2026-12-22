@@ -1,4 +1,11 @@
 <script setup lang="ts">
+/* 页面导读（试讲列表与音视频维护）：
+ * - 列表：loadRows()；
+ * - 音视频抽屉：openMedia() → loadMediaDetail()（试讲详情 + 当前 ASR 任务）→ loadMediaBlob()；
+ * - 上传：uploadMedia() 调 /trials/{id}/media；
+ * - 重评：有音频走 startAsrTask() + pollCurrentAsr() 异步链路；只有视频才走同步 reEvaluateTrial()；
+ * - 轮询用 AbortController 在关闭抽屉/切换试讲/卸载时取消；Blob URL 在关闭或更换时 revoke。
+ */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, type UploadFile } from 'element-plus'

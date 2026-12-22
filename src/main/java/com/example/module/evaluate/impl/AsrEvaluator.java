@@ -34,6 +34,14 @@ import org.springframework.util.StringUtils;
 @RequiredArgsConstructor
 public class AsrEvaluator implements Evaluator {
 
+    /*
+     * 代码导读（普通话评测）：
+     * - 语音识别已拆成异步任务，本类只消费 TrialContext 中由 AsrContextBinder 绑定的转写文本与耗时；
+     * - 没有音频、转写为空、任务仍在等待/执行、失败或参考文本过短时，走 skipped() 不产出普通话分；
+     * - 有效时计算 CER（编辑距离 / 参考文本长度），按 3%/5%/10%/15%/25% 分档；
+     * - 本类只向教学表达 EXPRESSION 维度贡献 40 权重，RuleEvaluator 贡献其余 60，最终由引擎加权；
+     * - 失败路径只写 asrNote 并记 WARN，不让整个评测报告失败。
+     */
     /** 教学表达维度内普通话分所占的贡献权重（其余 60 由 RuleEvaluator 的文本分承担） */
     private static final int EXPRESSION_WEIGHT = 40;
 

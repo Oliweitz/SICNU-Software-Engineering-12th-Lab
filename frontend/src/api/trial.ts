@@ -1,3 +1,10 @@
+/* 接口映射（试讲与评测）：
+ * - submitTrial / listTrials / getTrial / getReport；
+ * - uploadTrialMedia（multipart，kind 在 query）/ fetchTrialMediaBlob（带 Authorization 的 Blob）；
+ * - startAsrTask / getAsrTask：异步语音识别任务；fetchLiveRecordingBlob：直播录制回放；
+ * - submitPostureFrames：浏览器姿态关键点上报；reEvaluateTrial：同步重评测（视频/板书）；
+ * - MEDIA_TIMEOUT 单独放宽媒体上传、下载与重评测，避免 Axios 全局超时先打断。
+ */
 import http, { type ApiResult } from './http'
 
 export interface PageResult<T> {

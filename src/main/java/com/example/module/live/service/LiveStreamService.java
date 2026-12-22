@@ -33,6 +33,14 @@ import org.springframework.util.StringUtils;
 @RequiredArgsConstructor
 public class LiveStreamService {
 
+    /*
+     * 代码导读（直播观摩）：
+     * - 页面入口：ReportDetail.vue 的直播面板；接口在 LiveController；权限复用 trialService.detail；
+     * - 未部署时返回 available=false，报告的回放与教师点评不受影响；
+     * - 已部署时返回 HLS 观看地址、SRS 实时状态、观看页/录制回放地址；
+     * - 只有试讲本人能拿到带时效 HMAC 令牌的 RTMP/WHIP 推流地址，其他可见用户只看到观看地址；
+     * - loadRecording() 读取 SRS DVR 归档时仍先调 trialService.detail 做可见性校验。
+     */
     private final TrialService trialService;
 
     private final LiveProperties properties;

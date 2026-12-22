@@ -12,6 +12,14 @@ import org.springframework.util.StringUtils;
  */
 public final class LiveUrls {
 
+    /*
+     * 代码导读（直播地址拼装）：
+     * - 纯函数：配置前缀 + 流名 trial-{id} 生成 RTMP/HLS/WHIP/watch 地址；
+     * - trimSlash 统一清除尾部斜杠，避免生成双斜杠；
+     * - rtmpApp 从 RTMP 地址解析 SRS 应用名，非法值回退 live；
+     * - watchUrl 未配置公网观看前缀时回退 HLS 主机；
+     * - 单测覆盖默认关闭、地址缺失、地址拼装和斜杠归一化。
+     */
     private LiveUrls() {}
 
     /** 是否具备推流/观看条件（开关打开且两个地址前缀都配了） */

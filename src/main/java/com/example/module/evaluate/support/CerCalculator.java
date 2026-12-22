@@ -13,6 +13,13 @@ import java.util.regex.Pattern;
  */
 public final class CerCalculator {
 
+    /*
+     * 代码导读（CER 计算）：
+     * - normalize(): 去掉 [板书] 等标记、标点与空白并转小写，避免格式差异抬高字错率；
+     * - cer(): Levenshtein 编辑距离 / 参考文本长度，结果截断到 0~1；参考为空按 1.0 处理；
+     * - editDistance(): 替换/删除/插入代价均为 1，用两行滚动数组，空间复杂度 O(min(m,n))；
+     * - 实现无 Spring/IO 依赖，便于直接列出“同字、替换、漏字、多字”四类单测。
+     */
     /** 方括号标记：[板书] [环节] … */
     private static final Pattern MARKER = Pattern.compile("\\[[^]]*]");
 

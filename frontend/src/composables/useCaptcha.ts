@@ -1,3 +1,8 @@
+/* 代码导读（验证码状态）：
+ * - refresh(): 调 getCaptcha() 获取新的 captchaId、图片 data URL 与调试用 debugCode；
+ * - 图形验证码一次性使用，校验失败后页面必须再次 refresh，不能复用旧 captchaId；
+ * - Login.vue 等页面只绑定 captchaCode 和 refresh，不关心接口返回结构。
+ */
 import { ref } from 'vue'
 import { getCaptcha } from '../api/auth'
 

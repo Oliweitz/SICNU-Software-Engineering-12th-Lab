@@ -1,3 +1,10 @@
+/* 代码导读（H5 响应式）：
+ * - 三档断点：sm ≤ 640、md ≤ 900、lg ≤ 1200；页面宽度约定为 var(--page-*)、留白为 --page-inline；
+ * - .table-scroll 做横向滚动容器，保留全部业务列，不通过隐藏列适配窄屏；
+ * - .el-dialog / .el-drawer / .el-message-box 用 max-width 兜底，避免窄屏溢出；
+ * - 640 以下把表单 label 与控件上下排、按钮保持 36px 可触控高度；
+ * - 各页面只在本文件约定之外做必要的局部 @media 微调。
+ */
 :root {
   --brand-900: #0d2b43;
   --brand-700: #14506f;

@@ -54,6 +54,14 @@ import org.springframework.util.StringUtils;
 @RequiredArgsConstructor
 public class AuthServiceImpl implements AuthService {
 
+    /*
+     * 代码导读（登录认证）：
+     * - 密码登录：captchaService.verify() 先消费图形验证码 → checkLocked → 校验密码 →
+     *   失败 recordFailure，成功 reset 并签发 JWT；
+     * - 验证码登录：verificationCodeService.verify(LOGIN scene) 通过后复用同一套用户/JWT 逻辑；
+     * - 图形验证码、短信/邮箱验证码、失败计数全部交给 CacheStore，本类不直接依赖 Redis；
+     * - 注册、找回密码、CAS/SSO 也统一走本类，保证认证口径集中。
+     */
     private static final String PASSWORD_LOGIN_FAILED = "用户名或密码错误";
 
     private static final String CODE_LOGIN_FAILED = "手机号/邮箱或验证码错误";

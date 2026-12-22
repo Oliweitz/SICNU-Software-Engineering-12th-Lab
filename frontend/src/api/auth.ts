@@ -1,3 +1,8 @@
+/* 接口映射（认证）：
+ * - getCaptcha / login / loginByCode / sendCode / register / resetPassword / exchangeCasTicket / getMe；
+ * - 前端只保存 captchaId、captchaCode 并随登录请求提交；验证码的一次消费与 TTL 在后端 CacheStore；
+ * - 登录态由 Pinia 的 auth store 管理，401 时 http.ts 统一清理并跳转登录页。
+ */
 import http, { type ApiResult } from './http'
 
 export interface CaptchaVO {

@@ -45,6 +45,14 @@ import org.springframework.util.StringUtils;
 @RequiredArgsConstructor
 public class PostureEvaluator implements Evaluator {
 
+    /*
+     * 代码导读（教姿教态）：
+     * - 优先级：TrialContext.poseFrames（浏览器 MediaPipe 抽帧）→ 外部 PoseEstimationClient → 自评量表；
+     * - 客观路径由 PostureMetrics 计算直立度、走动、手势、朝向；本类只负责映射分值与生成建议；
+     * - 未上传视频、服务未启用、帧数不足、客户端不可用时，会进入自评回退；
+     * - 自评 1~5 折算为 50~100；自评也没有时返回 empty，由 EvaluationEngine 不纳入该维度，避免“未测=0 分”；
+     * - 浏览器抽帧由 TrialServiceImpl.submitPostureFrames 落库，重评时经 buildContext 注入。
+     */
     /** 教姿教态维度独占权重 */
     private static final int POSTURE_WEIGHT = 100;
 

@@ -1,3 +1,8 @@
+/* 接口映射（统计）：
+ * - getClassStats / getStudentStats / getGlobalStats / exportClassScores（Blob）；
+ * - 薄弱项与推荐题由 StatsServiceImpl 生成，前端直接展示 weakDimensions / recommendedQuestions；
+ * - 学生个人统计只能看自己，数据范围由后端 ensureStudentAccess 校验。
+ */
 import http, { type ApiResult } from './http'
 
 export interface DimensionAvg {

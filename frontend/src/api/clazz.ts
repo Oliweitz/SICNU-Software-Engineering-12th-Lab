@@ -1,3 +1,9 @@
+/* 接口映射（小组训练）：
+ * 均经 http.ts 发往 /api/v1；后端入口 ClazzGroupController → ClazzGroupServiceImpl。
+ * - listClazzGroups / createClazzGroup / updateClazzGroup / deleteClazzGroup；
+ * - listGroupStudents / addGroupStudents / removeGroupStudent；
+ * - 班内小组可见性和成员操作权限由后端校验，前端只发请求和展示结果。
+ */
 import http, { type ApiResult } from './http'
 
 export interface PageResult<T> {

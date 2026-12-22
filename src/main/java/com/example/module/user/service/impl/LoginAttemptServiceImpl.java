@@ -21,6 +21,13 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class LoginAttemptServiceImpl implements LoginAttemptService {
 
+    /*
+     * 代码导读（登录失败锁定）：
+     * - 失败计数存 auth:login:fail:{username}，每次 increment 时设置同一窗口 TTL；
+     * - 达到阈值后写 auth:login:lock:{username}，并清掉 fail 计数；
+     * - checkLocked() 用 ttl() 计算剩余锁定分钟；登录成功后 reset() 清空计数和锁；
+     * - 用户名统一 trim + 小写，避免大小写或空格绕过失败计数。
+     */
     /** 失败计数键前缀 */
     private static final String FAIL_PREFIX = "auth:login:fail:";
 

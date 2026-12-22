@@ -16,6 +16,13 @@ import java.util.Map;
  */
 public final class WeaknessAdvisor {
 
+    /*
+     * 代码导读（薄弱项判定）：
+     * - 输入各维度均分，过滤低于 80 的项，按分数升序，最多取 3 项；
+     * - 输出 Weakness(key, name, avgScore, reason)，reason 包含阈值和练习建议；
+     * - 纯函数，不读数据库、不调大模型，便于单测覆盖空输入、全达标、超 3 项等边界；
+     * - 阈值和数量上限定义在类顶部常量中，修改口径只改一处。
+     */
     /** 薄弱项判定线：维度均分低于该值即视为薄弱（及格线 60，优秀线 85，取中间偏上作为「待提高」线） */
     public static final double WEAKNESS_THRESHOLD = 80.0;
 

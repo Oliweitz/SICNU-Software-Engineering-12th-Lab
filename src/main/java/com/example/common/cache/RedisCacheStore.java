@@ -23,6 +23,14 @@ import org.springframework.stereotype.Component;
 @ConditionalOnProperty(name = "app.cache.type", havingValue = "redis")
 public class RedisCacheStore implements CacheStore {
 
+    /*
+     * 代码导读（认证缓存的 Redis 实现）：
+     * - CacheStore 的 Redis 实现，只在 app.cache.type=redis 时装配；默认由内存实现兜底；
+     * - 图形验证码用 getAndRemove（GETDEL）保证一次消费；短信/邮箱验证码用 Lua 比较并删除；
+     * - Lua 把“比较 + 删除”放在 Redis 单线程中原子执行，避免并发请求同时消费同一验证码；
+     * - increment 首次自增时设置 TTL，供登录失败计数；重发冷却使用 putIfAbsent 占位；
+     * - 只存字符串，命令与 CacheStore 方法一一对应，便于在答辩时对照 Redis 命令说明。
+     */
     /** 原子比较并删除（Lua 在 Redis 端单线程执行，保证并发下只有一个请求校验成功） */
     private static final DefaultRedisScript<Long> COMPARE_AND_REMOVE_SCRIPT =
             new DefaultRedisScript<>(
